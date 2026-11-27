@@ -94,6 +94,10 @@ Für die Updateprüfung wird ein Rezept aus der Vorversion geöffnet. Mit densel
 
 ## Qualität und Stapelzuverlässigkeit
 
+**Geplante Leistungseinstellungen.** Ein großer Stapel soll die verfügbare CPU-Kapazität für einen möglichst kurzen Gesamtlauf nutzen können. Neben einer automatischen Einstellung ist eine manuelle Obergrenze für die Rechenthreads des gesamten Auftrags vorgesehen. Parallel laufende Bildaufträge und Codec-Arbeit teilen sich dieses Budget. Die Automatik berücksichtigt den verfügbaren Arbeitsspeicher und den Speicherbedarf der gleichzeitig verarbeiteten Bilder.
+
+**Geplante Leistungsprüfung.** Einen reproduzierbaren Stapel mit 1.000 Bildern bei gleichen Einstellungen mit einem, acht und, soweit verfügbar, sechzehn Rechenthreads vergleichen. Gesamtlaufzeit, Bilder pro Sekunde und maximalen Speicherbedarf für einen Icon-Export und einen Fotoexport getrennt messen und die Bildqualität prüfen. Als möglicher weiterer Versuch kommt GPU-beschleunigtes Skalieren infrage. Der Vergleich mit der parallelen CPU-Verarbeitung umfasst Einlesen, Datentransfers, Skalieren, Komprimieren, Prüfen und Schreiben. Eine GPU-Implementierung ist offen.
+
 Die folgenden Werte stammen vom lokalen Windows-x64-Release-Build vom 27. November 2026 mit Oxipng 10.2.1. Jede Zeile verwendet dasselbe deterministisch erzeugte Bild mit 257 × 129 Pixeln für beide Presets. Gemessen wurde die Zeit vom Start des CLI-Prozesses bis zum Empfang des Berichts, einschließlich Lesen, Prüfen und Schreiben. Die Zeiten sind Mediane aus je drei Läufen mit freien Zielpfaden und hängen vom Rechner ab.
 
 | Referenz | Quelle in Bytes | `fast` in Bytes | Zeit | `thorough` in Bytes | Zeit |
