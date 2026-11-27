@@ -277,6 +277,7 @@ pub(crate) struct ResizeSource {
     icc: Option<IccProfile>,
     exif: Option<crate::exif::Exif>,
     xmp: Option<crate::xmp::Packet>,
+    conflicting_xmp: bool,
 }
 
 impl ResizeSource {
@@ -303,11 +304,11 @@ impl ResizeSource {
                 (image, intent, "png", metadata)
             };
         let exif = metadata.exif.map(crate::exif::Exif::parse).transpose()?;
-        let xmp = metadata.xmp.map(crate::xmp::Packet::parse).transpose()?;
-        let orientation = exif
-            .as_ref()
-            .and_then(|e| e.orientation)
-            .or_else(|| xmp.as_ref().and_then(|p| p.orientation));
+        let embedded = exif.as_ref().and_then(crate::exif::Exif::embedded_xmp);
+        let exif_orientation = exif.as_ref().and_then(|e| e.orientation);
+        let (xmp, conflicting_xmp) =
+            crate::xmp::read_sources(metadata.xmp, embedded, exif_orientation)?;
+        let orientation = exif_orientation.or_else(|| xmp.as_ref().and_then(|p| p.orientation));
         if let Some(orientation) = orientation {
             image.pixels = crate::exif::orient(image.pixels, orientation);
         }
@@ -326,6 +327,7 @@ impl ResizeSource {
             icc,
             exif,
             xmp,
+            conflicting_xmp,
         })
     }
 
@@ -336,20 +338,16 @@ impl ResizeSource {
         height: u32,
     ) -> Result<Metadata> {
         let mut result = Metadata::default();
-        if !settings.omit_both() {
-            ensure!(
-                !self.exif.as_ref().is_some_and(|e| e.has_embedded_xmp()),
-                "XMP in EXIF-Tag 700 ist für die getrennte Metadatenübernahme nicht unterstützt"
-            );
-        }
-        if settings.exif {
-            result.exif = self
-                .exif
-                .as_ref()
-                .map(|e| e.normalized(width, height))
-                .transpose()?;
+        if settings.exif
+            && let Some(exif) = &self.exif
+        {
+            result.exif = exif.normalized(width, height)?;
         }
         if settings.xmp {
+            ensure!(
+                !self.conflicting_xmp,
+                "Abweichende XMP-Pakete im Bildformat und in EXIF-Tag 700"
+            );
             result.xmp = self
                 .xmp
                 .as_ref()

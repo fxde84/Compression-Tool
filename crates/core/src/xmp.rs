@@ -36,6 +36,37 @@ pub(crate) struct Packet {
     pub orientation: Option<u8>,
 }
 
+/// Keep the orientation available to outputs that omit XMP, even when two copies
+/// differ in descriptive fields. An output retaining XMP must have one unambiguous packet.
+pub(crate) fn read_sources(
+    native: Option<Vec<u8>>,
+    embedded: Option<&[u8]>,
+    exif_orientation: Option<u8>,
+) -> Result<(Option<Packet>, bool)> {
+    let bytes = match (native, embedded) {
+        (Some(bytes), Some(tag)) if bytes != tag => {
+            let native = Packet::parse(bytes)?;
+            let embedded = Packet::parse(tag.to_vec())?;
+            if let (Some(first), Some(second)) = (native.orientation, embedded.orientation) {
+                ensure!(
+                    exif_orientation.is_some() || first == second,
+                    "Widersprüchliche XMP-Ausrichtungen im Bildformat und in EXIF-Tag 700"
+                );
+            }
+            let packet = if native.orientation.is_some() {
+                native
+            } else {
+                embedded
+            };
+            return Ok((Some(packet), true));
+        }
+        (Some(bytes), _) => bytes,
+        (None, Some(tag)) => tag.to_vec(),
+        (None, None) => return Ok((None, false)),
+    };
+    Ok((Some(Packet::parse(bytes)?), false))
+}
+
 fn attribute_range(text: &str, attr: Attribute) -> Range<usize> {
     let full = attr.range();
     let quote = text[full.clone()].find(['\'', '"']).unwrap();

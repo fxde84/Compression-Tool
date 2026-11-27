@@ -1,12 +1,23 @@
 use anyhow::{Context, Result, ensure};
 use fast_image_resize::images::Image;
+use std::collections::HashSet;
 use std::ops::Range;
+
+struct EmbeddedXmp {
+    entry: usize,
+    data: Range<usize>,
+}
+
+fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
+    a.start < b.end && b.start < a.end
+}
 
 /// Keep the original TIFF layout so that offsets in private camera fields stay valid.
 pub(crate) struct Exif {
     bytes: Vec<u8>,
     little: bool,
     primary: Range<usize>,
+    xmp: Option<EmbeddedXmp>,
     pub orientation: Option<u8>,
 }
 
@@ -22,10 +33,31 @@ impl Exif {
             bytes,
             little,
             primary: 0..0,
+            xmp: None,
             orientation: None,
         };
         exif.primary = exif.directory(exif.long(4))?;
         for entry in exif.primary.clone().step_by(12) {
+            if exif.short(entry) == 700 {
+                ensure!(exif.xmp.is_none(), "Doppelter EXIF-Tag 700 für XMP");
+                ensure!(
+                    matches!(exif.short(entry + 2), 1 | 7),
+                    "XMP in EXIF-Tag 700 erfordert BYTE oder UNDEFINED"
+                );
+                let size = exif.long(entry + 4) as usize;
+                ensure!(
+                    (1..=crate::xmp::MAX_BYTES).contains(&size),
+                    "XMP in EXIF-Tag 700 muss zwischen 1 Byte und 8 MiB enthalten"
+                );
+                let data = exif
+                    .value_range(entry, size)
+                    .context("Ungültiger Datenbereich für XMP in EXIF-Tag 700")?;
+                ensure!(
+                    size <= 4 || !overlaps(&data, &(exif.primary.start - 2..exif.primary.end + 4)),
+                    "XMP überlappt das EXIF-Hauptverzeichnis"
+                );
+                exif.xmp = Some(EmbeddedXmp { entry, data });
+            }
             if exif.short(entry) == 0x0112 {
                 ensure!(
                     exif.orientation.is_none(),
@@ -105,14 +137,97 @@ impl Exif {
         Ok(())
     }
 
-    pub fn has_embedded_xmp(&self) -> bool {
-        self.primary
-            .clone()
-            .step_by(12)
-            .any(|entry| self.short(entry) == 700)
+    fn value_range(&self, entry: usize, size: usize) -> Result<Range<usize>> {
+        if size <= 4 {
+            return Ok(entry + 8..entry + 8 + size);
+        }
+        let offset = self.long(entry + 8) as usize;
+        ensure!(
+            offset >= 8 && size <= self.bytes.len().saturating_sub(offset),
+            "Ungültiger EXIF-Datenoffset"
+        );
+        Ok(offset..offset + size)
     }
 
-    pub fn normalized(&self, width: u32, height: u32) -> Result<Vec<u8>> {
+    pub fn embedded_xmp(&self) -> Option<&[u8]> {
+        self.xmp.as_ref().map(|xmp| &self.bytes[xmp.data.clone()])
+    }
+
+    // Before clearing packet bytes, verify that reachable directory tables and field values
+    // do not also own those bytes or point into the IFD0 table being compacted.
+    fn check_xmp_layout(&self, xmp: &EmbeddedXmp) -> Result<()> {
+        let primary = self.primary.start - 2..self.primary.end + 4;
+        let check = |range: &Range<usize>| -> Result<()> {
+            ensure!(
+                !overlaps(range, &primary) && !overlaps(range, &xmp.data),
+                "EXIF-Daten überlappen XMP oder das EXIF-Hauptverzeichnis"
+            );
+            Ok(())
+        };
+        let mut pending = vec![self.long(4)];
+        let mut seen = HashSet::new();
+        let mut budget = self.bytes.len();
+        while let Some(offset) = pending.pop() {
+            if !seen.insert(offset) {
+                continue;
+            }
+            let entries = self.directory(offset)?;
+            let table = entries.start - 2..entries.end + 4;
+            budget = budget
+                .checked_sub(table.len())
+                .context("Überlappende EXIF-Verzeichnisse")?;
+            if table != primary {
+                check(&table)?;
+                let next = self.long(entries.end);
+                if next != 0 {
+                    pending.push(next);
+                }
+            }
+            for entry in entries.step_by(12).filter(|&e| e != xmp.entry) {
+                ensure!(
+                    self.short(entry) != 700,
+                    "Zusätzliches XMP in einem EXIF-Unterverzeichnis"
+                );
+                let kind = self.short(entry + 2);
+                let unit = match kind {
+                    1 | 2 | 6 | 7 => 1,
+                    3 | 8 => 2,
+                    4 | 9 | 11 | 13 => 4,
+                    5 | 10 | 12 => 8,
+                    _ => anyhow::bail!("Unbekannter EXIF-Feldtyp {kind} beim Trennen von XMP"),
+                };
+                let size = (self.long(entry + 4) as usize)
+                    .checked_mul(unit)
+                    .context("EXIF-Feld zu groß")?;
+                let data = self.value_range(entry, size)?;
+                if size > 4 {
+                    check(&data)?;
+                }
+                if kind == 13 || matches!(self.short(entry), 330 | 34665 | 34853 | 40965) {
+                    ensure!(matches!(kind, 4 | 13), "Ungültiger EXIF-Verzeichniszeiger");
+                    if size > 4 {
+                        budget = budget
+                            .checked_sub(size)
+                            .context("Zu viele EXIF-Verzeichniszeiger")?;
+                    }
+                    pending.extend(
+                        data.step_by(4)
+                            .map(|pos| self.long(pos))
+                            .filter(|&p| p != 0),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn normalized(&self, width: u32, height: u32) -> Result<Option<Vec<u8>>> {
+        if let Some(xmp) = &self.xmp {
+            if self.primary.len() == 12 {
+                return Ok(None);
+            }
+            self.check_xmp_layout(xmp)?;
+        }
         let mut out = self.bytes.clone();
         let mut sub_ifd = None;
         for entry in self.primary.clone().step_by(12) {
@@ -149,7 +264,26 @@ impl Exif {
         }
         // The original thumbnail may describe a different crop. Unlink IFD1 without moving private data.
         out[self.primary.end..self.primary.end + 4].fill(0);
-        Ok(out)
+        if let Some(xmp) = &self.xmp {
+            let count_pos = self.primary.start - 2;
+            let count = self.short(count_pos) - 1;
+            out[count_pos..self.primary.start].copy_from_slice(&if self.little {
+                count.to_le_bytes()
+            } else {
+                count.to_be_bytes()
+            });
+            let end = self.primary.end + 4;
+            out.copy_within(xmp.entry + 12..end, xmp.entry);
+            out[end - 12..end].fill(0);
+            if xmp.data.len() > 4 {
+                if matches!(&out[xmp.data.end..], [] | [0]) {
+                    out.truncate(xmp.data.start);
+                } else {
+                    out[xmp.data.clone()].fill(0);
+                }
+            }
+        }
+        Ok(Some(out))
     }
 }
 

@@ -164,10 +164,18 @@ Bei gewählter Übernahme nennt `resize.metadata_output` im Plan die tatsächlic
 
 | Block | Übernahme beim Formatwechsel |
 | --- | --- |
-| EXIF | PNG-eXIf, JPEG-APP1 und WebP-EXIF transportieren den TIFF-Block. Ein vorhandener Orientierungseintrag in IFD0 wird auf 1 gesetzt. Vorhandene Felder für Breite und Höhe in IFD0 sowie PixelXDimension und PixelYDimension im EXIF-Unterverzeichnis erhalten die Ausgabemaße. Kameradaten, Aufnahmezeit und private Felder behalten ihre Position im Block. Der Verweis auf die ursprüngliche Vorschau (IFD1) entfällt, da sie einen anderen Ausschnitt zeigen kann. Ihre Bytes können im EXIF-Block verbleiben. |
+| EXIF | PNG-eXIf, JPEG-APP1 und WebP-EXIF transportieren den TIFF-Block. Ein vorhandener Orientierungseintrag in IFD0 wird auf 1 gesetzt. Vorhandene Felder für Breite und Höhe in IFD0 sowie PixelXDimension und PixelYDimension im EXIF-Unterverzeichnis erhalten die Ausgabemaße. Kameradaten, Aufnahmezeit und private Felder bleiben erhalten. Werte, auf die ein TIFF-Offset verweist, behalten ihre Position. Der Verweis auf die ursprüngliche Vorschau (IFD1) entfällt, da sie einen anderen Ausschnitt zeigen kann. Ihre Bytes können im EXIF-Block verbleiben. |
 | XMP | PNG liest komprimiertes oder unkomprimiertes iTXt mit dem Schlüssel `XML:com.adobe.xmp` und schreibt unkomprimiertes iTXt. JPEG verwendet Standard-XMP und bei Bedarf Adobe Extended XMP in APP1. WebP verwendet den XMP-Chunk. Der Kern normalisiert vorhandene TIFF-Orientierungs- und Bildmaßfelder sowie die EXIF-Pixelmaße der Bildbeschreibung. Andere Inhalte einschließlich Namen, Rechteangaben, Sprachvarianten und eigener Namensräume behält das Paket. [PNG-Textmetadaten](https://www.w3.org/TR/png-3/#11keywords) |
 
-Die Planung prüft das zusammengeführte UTF-8-XMP bis 8 MiB mit bis zu 250.000 XML-Knoten. Sie meldet beschädigte Verzeichnisse und ungültige Drehhinweise. Die getrennte Übernahme unterstützt eigenständige XMP-Pakete. XMP innerhalb von EXIF-Tag 700 meldet die Planung bei aktivierter Übernahme. JPEG-EXIF muss einschließlich Kennung in ein APP1-Segment mit höchstens 65.533 Nutzbytes passen.
+Die Planung prüft das zusammengeführte UTF-8-XMP bis 8 MiB mit bis zu 250.000 XML-Knoten. Sie meldet beschädigte Verzeichnisse und ungültige Drehhinweise. JPEG-EXIF muss einschließlich Kennung in ein APP1-Segment mit höchstens 65.533 Nutzbytes passen.
+
+#### XMP in EXIF-Tag 700
+
+Enthält das TIFF-Hauptverzeichnis (IFD0) ein UTF-8-Paket in Tag 700 vom Typ `BYTE` oder `UNDEFINED`, steuert `resize.metadata.xmp` dessen Übernahme. Ein gewähltes Ziel erhält das Paket im XMP-Feld seines Bildformats. Bei gewählter EXIF-Übernahme entfernt der Kern den Tag und seine Paketbytes aus dem TIFF-Block. War Tag 700 der einzige Eintrag, entfällt der leere EXIF-Block. [Adobe XMP Specification, Part 3, Abschnitt 1.1.6](https://developer.adobe.com/xmp/docs/xmp-specifications/)
+
+Steht dasselbe Paket auch im XMP-Feld der Quelle, genügt eine bytegleiche Kopie. Bei abweichenden Paketen meldet die Planung für Ziele mit XMP-Übernahme einen Konflikt. Ohne XMP-Übernahme ist der Export möglich, wenn die sichtbare Ausrichtung eindeutig ist. Eine vorhandene EXIF-Ausrichtung hat Vorrang. Fehlt sie, müssen vorhandene XMP-Drehhinweise übereinstimmen.
+
+Beim Entfernen eines Pakets am Blockende wird der EXIF-Block kürzer. Liegen weitere Daten dahinter, überschreibt der Kern die Paketbytes mit Nullen, damit vorhandene Offsets etwa zu Herstellerdaten gültig bleiben. Übersteigt der verbleibende EXIF-Block die JPEG-Segmentgrenze, meldet die Planung das bei gewählter EXIF-Übernahme.
 
 #### Adobe Extended XMP
 

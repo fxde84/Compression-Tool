@@ -44,6 +44,8 @@ jobs:
         run: python tests/integration/cancel_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Adobe Extended XMP über Formatwechsel prüfen
         run: python tests/integration/extended_xmp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Eingebettetes XMP aus EXIF-Tag 700 prüfen
+        run: python tests/integration/embedded_xmp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Lizenzhinweise zum Build beilegen
         shell: python
         run: |
