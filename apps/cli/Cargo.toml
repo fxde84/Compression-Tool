@@ -1,0 +1,10 @@
+[package]
+name = "compression-tool"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+compression-core = { path = "../../crates/core" }
+serde_json = "1"
