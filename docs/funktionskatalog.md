@@ -41,6 +41,16 @@ Beim Website-Export aus dem Icon Maker liefert ein Pack beispielsweise 512 × 51
 - Dasselbe Pack als ZIP ergibt dieselbe Ausgabe wie der Ordnerimport. Das gespeicherte Rezept funktioniert auch für ein weiteres Pack. Ein Rezept mit acht Zielgrößen und acht zugeordneten Ordnern läuft ebenfalls mit einem Start.
 - Ein zweiter Durchgang prüft die optionale Umbenennung. Führen zwei Quellen laut Vorlage zum selben Zielpfad, zeigt die Vorschau beide Quellen und den betroffenen Pfad. Beim Komprimieren eines bereits sortierten Packs bleiben gleichnamige Icons in ihren jeweiligen Größenordnern.
 
+### Bestätigte Anforderung für eigene Namensrezepte
+
+Jeder Anwender kann ein eigenes Benennungsschema erstellen, speichern, für weitere Stapel wiederverwenden und bei Bedarf bearbeiten. Die Vorlage kombiniert frei angeordneten Text mit wählbaren Variablen. Eigene Stichwörter wie „Web“ sowie Leerzeichen, Bindestriche und Unterstriche lassen sich an der gewünschten Stelle eingeben. Eine Vorschau zeigt an den gewählten Dateien, wie sich eine Änderung auf die Zielnamen auswirkt.
+
+Für Fotos sind der einmal pro Stapel eingegebene Titel und der Titel aus den Metadaten jedes Bildes getrennte Bausteine. Ebenso lassen sich Datum und Uhrzeit der Aufnahme oder des Exports wählen. Weitere Bausteine sind Originalname, Zielgröße, Zielformat und eine laufende Nummer. So kann dasselbe Rezept einen gemeinsamen Albumtitel und unterschiedliche Bildtitel kombinieren. Die Regeln für fehlende Metadaten sind noch offen.
+
+**Geplante Abnahme**
+
+Zwei Kamerafotos erhalten den gemeinsamen Stapeltitel „Sommerreise“. Ihre Metadatentitel lauten „Steg“ und „Hafen“, das frei eingetragene Stichwort lautet „Web“. Die Vorlage aus Stapeltitel, Bildtitel und Stichwort mit Unterstrichen ergibt bei JPEG-Ausgabe `Sommerreise_Steg_Web.jpg` und `Sommerreise_Hafen_Web.jpg`. Nach dem Speichern und erneuten Öffnen wird die Reihenfolge geändert und ein Datumsbaustein ergänzt. An Fotos mit unterschiedlichem Aufnahmedatum und gleichem Exportdatum müssen Vorschau und Ausgabe jeweils das gewählte Datum zeigen.
+
 ## Qualität und Stapelzuverlässigkeit
 
 Die folgenden Werte stammen vom lokalen Windows-x64-Release-Build vom 27. November 2026 mit Oxipng 10.2.1. Jede Zeile verwendet dasselbe deterministisch erzeugte Bild mit 257 × 129 Pixeln für beide Presets. Gemessen wurde die Zeit vom Start des CLI-Prozesses bis zum Empfang des Berichts, einschließlich Lesen, Prüfen und Schreiben. Die Zeiten sind Mediane aus je drei Läufen mit freien Zielpfaden und hängen vom Rechner ab.
