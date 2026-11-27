@@ -1,5 +1,6 @@
 mod avif_image;
 mod exif;
+mod heic_image;
 mod icc;
 mod job;
 mod jpeg_image;
@@ -204,7 +205,11 @@ fn prepare_original(
     preset: Preset,
     quality: Option<u8>,
 ) -> Result<(Plan, Reference)> {
-    if let Some(settings) = ResizeSettings::for_conversion(&source.bytes, destination) {
+    ensure!(
+        !matches!(extension(destination).as_str(), "heic" | "heif"),
+        "HEIC ist derzeit als Eingabeformat verfügbar"
+    );
+    if let Some(settings) = ResizeSettings::for_conversion(&source.bytes, destination, quality) {
         let image = resize::ResizeSource::read(source)?;
         let plan = image.prepare(source, destination, preset, quality, settings)?;
         return Ok((plan, Reference::Resize(Box::new(image))));

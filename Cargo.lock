@@ -90,6 +90,7 @@ dependencies = [
  "anyhow",
  "crc32fast",
  "fast_image_resize",
+ "heifer",
  "lcms2",
  "libavif-sys",
  "libwebp-sys",
@@ -335,6 +336,35 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+
+[[package]]
+name = "heifer"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3614bd55f9e59651c4b72b0767a015d27dcaae5c77daa96cc26653eee00e05b"
+dependencies = [
+ "heifer-hevc-dec",
+ "heifer-isobmff",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "heifer-hevc-dec"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37466056d874f111cadb6c3c1a296f25c8a71d1f34617627bebe7fc90fcacccc"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "heifer-isobmff"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6017abd814f20c907dce5ba67845bffe79036cf1c63eddd211d04507c111548"
+dependencies = [
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "indexmap"

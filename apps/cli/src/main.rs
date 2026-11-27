@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF oder AVIF ausgeben. Verlustfrei ist Standard. WebP- und AVIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF oder AVIF ausgeben. Einseitige HEIC-Fotos werden als Quelle unterstützt. Verlustfrei ist Standard. WebP- und AVIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -53,7 +53,8 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
             "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)", "optimize_webp_lossless": "libwebp", "reencode_webp_lossy": "libwebp", "convert_png_to_webp_lossless": "libwebp", "convert_png_to_webp_lossy": "libwebp", "resize_to_png_lossless": "oxipng 10.2.1", "resize_to_avif_lossless": "libavif/libaom", "resize_to_avif_lossy": "libavif/libaom", "resize_to_tiff_lossless": "tiff 0.11.3 (Deflate)", "resize_to_jpeg_lossy": "libjpeg-turbo (turbojpeg 1.5.1)", "resize_to_webp_lossless": "libwebp", "resize_to_webp_lossy": "libwebp"},
             "webp": {"animated": false, "png_sources": ["Rgb8", "Rgba8"], "metadata": ["ICC", "EXIF", "XMP"], "default_mode": "lossless", "lossless_exact": true, "lossy_quality": {"min": 0, "max": 100}},
             "resize": {
-                "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff"],
+                "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff", "heic"],
+                "heic": {"input_only": true, "bit_depths": [8], "single_primary_image": true, "sdr": true, "container_orientation": true, "icc": true, "exif": true, "xmp": true},
                 "output_formats": ["png", "jpeg", "webp", "tiff", "avif"], "size_modes": ["percent", "width", "height", "box"],
                 "png_16bit": {"source_color_types": ["Grayscale", "GrayscaleAlpha", "Rgb", "Rgba"], "output_formats": ["png", "tiff"], "output_bit_depth": 16},
                 "avif": {"output_only": true, "animated": false, "bit_depths": [8], "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "max_axis": 32768},
@@ -106,6 +107,12 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
         [cmd, source, dest, options @ ..] if cmd == "plan" || cmd == "run" => {
             let mut preset = None;
             let mut quality = None;
+            let extension = Path::new(dest)
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let jpeg_target = matches!(extension.as_str(), "jpg" | "jpeg" | "jpe");
             for pair in options.chunks(2) {
                 match pair {
                     [flag, name] if flag == "--preset" && preset.is_none() => {
@@ -115,13 +122,15 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                             _ => bail!(USAGE),
                         });
                     }
+                    [flag, value] if flag == "--jpeg-quality" && quality.is_none() => {
+                        ensure!(jpeg_target, "--jpeg-quality erfordert ein JPEG-Ziel");
+                        quality =
+                            Some(value.to_str().and_then(|s| s.parse::<u8>().ok()).context(
+                                "JPEG-Qualität muss eine ganze Zahl von 1 bis 100 sein",
+                            )?);
+                    }
                     [flag, value] if flag == "--avif-lossy" && quality.is_none() => {
-                        ensure!(
-                            Path::new(dest)
-                                .extension()
-                                .is_some_and(|e| e.eq_ignore_ascii_case("avif")),
-                            "--avif-lossy erfordert ein AVIF-Ziel"
-                        );
+                        ensure!(extension == "avif", "--avif-lossy erfordert ein AVIF-Ziel");
                         quality =
                             Some(value.to_str().and_then(|s| s.parse::<u8>().ok()).context(
                                 "AVIF-Qualität muss eine ganze Zahl von 0 bis 100 sein",
@@ -129,11 +138,10 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                     }
                     [flag, value] if flag == "--webp-lossy" && quality.is_none() => {
                         ensure!(
-                            !Path::new(dest)
-                                .extension()
-                                .is_some_and(|e| e.eq_ignore_ascii_case("avif")),
+                            extension != "avif",
                             "Für AVIF die Option --avif-lossy verwenden"
                         );
+                        ensure!(!jpeg_target, "Für JPEG die Option --jpeg-quality verwenden");
                         quality =
                             Some(value.to_str().and_then(|s| s.parse::<u8>().ok()).context(
                                 "WebP-Qualität muss eine ganze Zahl von 0 bis 100 sein",

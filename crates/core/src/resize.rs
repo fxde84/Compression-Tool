@@ -115,6 +115,8 @@ pub struct Resize {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_orientation: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heic_container_orientation: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_output: Option<MetadataOutput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xmp_conflicts_resolved: Option<usize>,
@@ -159,9 +161,16 @@ fn check_axis(value: u32) -> Result<()> {
 }
 
 impl ResizeSettings {
-    pub(crate) fn for_conversion(source: &[u8], destination: &std::path::Path) -> Option<Self> {
+    pub(crate) fn for_conversion(
+        source: &[u8],
+        destination: &std::path::Path,
+        quality: Option<u8>,
+    ) -> Option<Self> {
+        let ext = extension(destination);
         (tiff_image::has_signature(source)
-            || matches!(extension(destination).as_str(), "tif" | "tiff" | "avif"))
+            || crate::heic_image::has_signature(source)
+            || matches!(ext.as_str(), "tif" | "tiff" | "avif")
+            || quality.is_some() && matches!(ext.as_str(), "jpg" | "jpeg" | "jpe"))
         .then_some(Self {
             size: Size::Percent { percent: 100.0 },
             allow_upscale: false,
@@ -343,6 +352,9 @@ impl ResizeSource {
             } else if bytes.starts_with(&[0xff, 0xd8]) {
                 let (image, metadata) = jpeg_image::for_resize(bytes)?;
                 (image, intent, "jpeg", metadata)
+            } else if crate::heic_image::has_signature(bytes) {
+                let (image, metadata) = crate::heic_image::decode(bytes)?;
+                (image, intent, "heic", metadata)
             } else if tiff_image::has_signature(bytes) {
                 let (image, metadata, orientation) = tiff_image::decode(bytes)?;
                 tiff_orientation = orientation;
@@ -361,7 +373,7 @@ impl ResizeSource {
         let raster_orientation = exif_orientation
             .or_else(|| xmp.as_ref().and_then(|p| p.common_orientation()))
             .unwrap_or(1);
-        if raster_orientation != 1 {
+        if format != "heic" && raster_orientation != 1 {
             image.pixels = crate::exif::orient(&image.pixels, raster_orientation);
         }
         let gray = matches!(
@@ -385,7 +397,7 @@ impl ResizeSource {
     }
 
     fn pending_rotation(&self, applied: Option<u8>) -> u8 {
-        if self.raster_orientation == 1 {
+        if self.format != "heic" && self.raster_orientation == 1 {
             applied.unwrap_or(1)
         } else {
             1
@@ -429,13 +441,18 @@ impl ResizeSource {
             self.format != "tiff" || !settings.metadata.exif,
             "EXIF-Übernahme aus TIFF wird noch nicht unterstützt"
         );
+        let rotation_hint = if self.format == "heic" {
+            Some(1)
+        } else {
+            exif_orientation
+        };
         let xmp_orientation = self
             .xmp
             .as_ref()
-            .map(|xmp| xmp.orientation(settings.metadata, exif_orientation))
+            .map(|xmp| xmp.orientation(settings.metadata, rotation_hint))
             .transpose()?
             .flatten();
-        let applied_orientation = xmp_orientation.map(|xmp| exif_orientation.unwrap_or(xmp));
+        let applied_orientation = xmp_orientation.map(|xmp| rotation_hint.unwrap_or(xmp));
         let (width, height) = crate::exif::oriented_size(
             pixels.width(),
             pixels.height(),
@@ -538,6 +555,7 @@ impl ResizeSource {
                 exif_orientation: exif_orientation.or_else(|| self.exif.as_ref().map(|_| 1)),
                 xmp_orientation,
                 applied_orientation,
+                heic_container_orientation: (self.format == "heic").then_some(true),
                 metadata_output: (settings.metadata.exif || settings.metadata.xmp).then_some(
                     MetadataOutput {
                         exif: metadata.exif.is_some(),

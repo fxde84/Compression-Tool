@@ -251,8 +251,11 @@ pub fn plan_job_cancellable(
         if let Ok(ref source) = source {
             for output in &mut input.outputs {
                 if output.resize.is_none() {
-                    output.resize =
-                        ResizeSettings::for_conversion(&source.bytes, &output.destination);
+                    output.resize = ResizeSettings::for_conversion(
+                        &source.bytes,
+                        &output.destination,
+                        output.quality,
+                    );
                 }
             }
         }

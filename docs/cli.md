@@ -1,4 +1,4 @@
-# Kommandozeile für PNG, JPEG, WebP, TIFF und AVIF
+# Kommandozeile für PNG, JPEG, WebP, TIFF, AVIF und HEIC
 
 Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB- oder RGBA-PNGs als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
 
@@ -117,6 +117,7 @@ Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je A
 | JPEG | Statische 8-Bit-DCT-JPEGs in RGB, YCbCr oder Graustufen, mit regulärem JFIF ohne Vorschaubild, Adobe-Farbraumkennung oder ICC-Profil. | Erneute Kodierung mit explizitem `quality` von 1 bis 100. RGB wird mit 4:4:4 geschrieben, profiliertes Grau als einkanaliges JPEG. `fast` schreibt sequenziell, `thorough` progressiv. Alpha und transparenter Rand führen zu einem Planungsfehler. |
 | WebP | Statische VP8- und VP8L-Bilder, auch mit RGB-ICC-Profil. | Ohne `quality` verlustfrei, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
 | AVIF | Derzeit nur Ausgabe. | Statische 8-Bit-Bilder in RGB oder Grau, auf Wunsch mit Alpha. Ohne Qualitätsangabe ist die Ausgabe pixelgenau. Ein explizites `quality` von 0 bis 100 aktiviert den Qualitätsmodus. Alle Alphawerte bleiben in beiden Modi exakt. |
+| HEIC/HEIF | HEVC-kodierte 8-Bit-SDR-Einzelbilder, auch aus Kacheln zusammengesetzte Fotos und Bilder mit unassoziiertem Alpha. | HEIC-Ausgabe ist geplant. |
 | TIFF | Klassische TIFF-Dateien mit einer Seite. Graustufen und RGB mit 8 oder 16 Bit pro Kanal und optionalem unassoziiertem Alpha. Zusammenhängende Kanäle, unter anderem unkomprimiert, Deflate oder LZW. | `.tif` und `.tiff` verwenden verlustfreies Deflate. `fast` und `thorough` wählen den Kompressionsaufwand. Farbtiefe, Transparenz und eingebettete ICC-Profile bleiben erhalten. |
 
 Für einen Scan in Originalgröße genügt `compression-tool run "Scan.tif" "Scan.png"`. Sobald Quelle oder Ziel TIFF ist, verwendet auch ein Auftrag ohne `resize` die Bildkonvertierung mit 100 Prozent. Die sichtbare Ausrichtung wird in die Pixel übernommen. Wer Aufnahmedaten benötigt, kann XMP über `resize.metadata.xmp` wählen. Der Export speichert das Paket in TIFF-Tag 700. Eine vollständige EXIF-Übernahme bei TIFF ist offen. Fordert ein Auftrag sie beim Lesen von TIFF oder für vorhandene EXIF-Daten beim Schreiben von TIFF an, meldet die Vorschau die Einschränkung. Druckauflösung und anwendungsspezifische Tags werden bei der Konvertierung verworfen.
@@ -130,6 +131,12 @@ Bilder ohne Farbprofil werden als sRGB interpretiert. Bei einem PNG mit sRGB-Ken
 Für die Skalierung eines 16-Bit-PNGs genügt ein gewöhnliches `resize`-Ziel mit der Endung `.png`. Der Plan erkennt die Farbtiefe automatisch. JPEG- und WebP-Ziele werden für diese Quellen bereits bei der Planung abgewiesen. PNG-Transparenzfarben (`tRNS`) werden mit allen 16 Bits verglichen und in einen Alphakanal aufgelöst. Ein transparenter Rand ergänzt bei Bedarf einen Alphakanal in derselben Farbtiefe. [PNG-Transparenzfarben](https://www.w3.org/TR/png-3/#11tRNS)
 
 Der Kern verarbeitet Quellen und Ziele nacheinander. Je Quelle entstehen alle Größen aus demselben unveränderten dekodierten Bild. Quelldatei und RGBA-Puffer für Eingabe und Ausgabe sind auf je 128 MiB begrenzt. Bei RGBA16 mit acht Bytes pro Pixel passen bis zu 16.777.216 Pixel in einen solchen Puffer, darunter 4000 × 4000. Die Achsengrenze liegt bei 65.535 Pixeln für PNG, 65.500 Pixeln für JPEG und 16.383 Pixeln für WebP-Ausgaben. Zusätzlich begrenzt der Plan die Faltungszwischenfläche auf 256 MiB und berücksichtigt dabei die Arbeitspräzision. Linearisierte Pixel, Alphagewichtung und Codecs benötigen weitere Arbeitspuffer.
+
+### HEIC-Eingabe
+
+Für ein Foto in Originalgröße genügt `compression-tool run "Aufnahme.heic" "Aufnahme.avif"`. Für JPEG wählt man die Qualität ausdrücklich, etwa mit `compression-tool run "Aufnahme.heic" "Aufnahme.jpg" --jpeg-quality 92`. In einem Stapel entspricht das `quality: 92` am JPEG-Ziel. Skalieren und die Auswahl von EXIF und XMP funktionieren wie bei den übrigen Quellen.
+
+Die sichtbare Ausrichtung kommt aus dem HEIF-Container. Ein zusätzlich gespeicherter EXIF- oder XMP-Drehhinweis wird beim Export auf 1 gesetzt, wenn der zugehörige Metadatenblock übernommen wird. Ein eingebettetes RGB-ICC-Profil begleitet die dekodierten Farbwerte. Ohne ICC rechnet der Leser unterstützte Farbkennzeichnungen wie Display P3 nach sRGB um. Die Planung meldet höhere Farbtiefen, HDR-Kennzeichnungen, zusätzliche Tiefen- oder HDR-Bilder, Sammlungen und Sequenzen. [HEIC-Referenztest](../tests/integration/heic_cli.py)
 
 ### ICC beim Skalieren
 
