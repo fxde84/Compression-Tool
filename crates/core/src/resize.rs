@@ -169,7 +169,7 @@ impl ResizeSettings {
         let ext = extension(destination);
         (tiff_image::has_signature(source)
             || crate::heic_image::has_signature(source)
-            || matches!(ext.as_str(), "tif" | "tiff" | "avif")
+            || matches!(ext.as_str(), "tif" | "tiff" | "avif" | "heic" | "heif")
             || quality.is_some() && matches!(ext.as_str(), "jpg" | "jpeg" | "jpe"))
         .then_some(Self {
             size: Size::Percent { percent: 100.0 },
@@ -298,7 +298,7 @@ impl Raster {
         }
     }
 
-    fn has_alpha(&self) -> bool {
+    pub(crate) fn has_alpha(&self) -> bool {
         matches!(
             self.color,
             png::ColorType::GrayscaleAlpha | png::ColorType::Rgba
@@ -476,6 +476,9 @@ impl ResizeSource {
         );
         let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
+            ("heic" | "heif", None) => Operation::ResizeToHeicLossless,
+            ("heic" | "heif", Some(0..=100)) => Operation::ResizeToHeicLossy,
+            ("heic" | "heif", _) => bail!("HEIC-Qualität muss zwischen 0 und 100 liegen"),
             ("avif", quality) => {
                 ensure!(
                     output_width.max(output_height)
@@ -525,7 +528,9 @@ impl ResizeSource {
             ("webp", Some(_)) => bail!("WebP-Qualität muss zwischen 0 und 100 liegen"),
             ("png", Some(_)) => bail!("PNG-Ausgabe unterstützt keine verlustbehaftete Qualität"),
             _ => {
-                bail!("Größenänderung erfordert eine PNG-, JPEG-, WebP-, TIFF- oder AVIF-Zieldatei")
+                bail!(
+                    "Größenänderung erfordert eine PNG-, JPEG-, WebP-, TIFF-, AVIF- oder HEIC-Zieldatei"
+                )
             }
         };
         if matches!(
@@ -611,6 +616,25 @@ impl ResizeSource {
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
+            Operation::ResizeToHeicLossless | Operation::ResizeToHeicLossy => {
+                let bytes = crate::heic_image::encode(
+                    &image,
+                    self.icc.as_ref().map(|p| p.bytes.as_slice()),
+                    &metadata,
+                    plan.preset,
+                    plan.quality,
+                )?;
+                (
+                    bytes,
+                    "heic",
+                    "heifer-hevc-enc",
+                    if plan.quality.is_some() {
+                        "lossy_verified"
+                    } else {
+                        "lossless_verified"
+                    },
+                )
+            }
             Operation::ResizeToAvifLossless | Operation::ResizeToAvifLossy => {
                 let bytes = crate::avif_image::encode(
                     &image,

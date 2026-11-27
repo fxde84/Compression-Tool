@@ -32,7 +32,7 @@ def check_orientations(binary, root):
         delta = np.abs(expected.astype(int) - np.array(reference(layout, 16)).astype(int))
         assert delta[8::16, 8::16].max() <= 3
         paths, specs = [], []
-        for ext in ("png", "avif", "jpg"):
+        for ext in ("png", "avif", "jpg", "heic"):
             dest = root / f"out-{orientation}.{ext}"
             spec = target(dest.name, "width", width=expected.shape[1],
                           quality=98 if ext == "jpg" else None)
@@ -54,7 +54,12 @@ def check_orientations(binary, root):
                 delta = np.abs(expected.astype(int) - actual.astype(int))
                 assert delta.max() <= (8 if path.suffix == ".jpg" else 2), (orientation, path, delta.max())
                 assert exported.info["icc_profile"] == profile
-                assert exported.getexif()[274] == 1
+                if path.suffix == ".heic":  # pillow-heif can remove the display orientation on open.
+                    raw = Image.Exif()
+                    raw.load(pillow_heif.open_heif(path).info["exif"])
+                    assert raw[274] == 1
+                else:
+                    assert exported.getexif()[274] == 1
                 assert exported.getexif().get_ifd(34665)[36867] == DATE
                 xmp = exported.info.get("xmp") or exported.info.get("XML:com.adobe.xmp")
                 assert xmp and "Flo" in str(xmp)
@@ -164,9 +169,10 @@ def check_camera_samples(binary, root, photo, auxiliary):
     recipe = root / "photo.json"
     local_source = root / "iphone-11.heic"
     shutil.copyfile(photo, local_source)
-    write_json(recipe, job((local_source.name, [spec])))
+    heic = root / "camera-copy.heic"
+    write_json(recipe, job((local_source.name, [spec, {**spec, "destination": heic.name}])))
     report = invoke(binary, "run", "--job", recipe)
-    assert report["outputs"][0]["verified"]
+    assert all(row["verified"] for row in report["outputs"])
     with Image.open(photo) as original, Image.open(dest) as exported:
         assert original.size == exported.size == (2566, 3313)
         assert exported.info["icc_profile"] == original.info["icc_profile"]
@@ -177,6 +183,12 @@ def check_camera_samples(binary, root, photo, auxiliary):
         mean, p99 = delta.mean(), np.percentile(delta, 99)
         print(f"Camera original vs libheif: mean {mean:.3f}, 99th percentile {p99:.0f} / 255")
         assert mean <= 0.8 and p99 <= 4
+        with Image.open(heic) as copy:
+            assert copy.size == exported.size and copy.info["bit_depth"] == 8
+            assert copy.convert("RGB").tobytes() == exported.convert("RGB").tobytes()
+            assert copy.info["icc_profile"] == original.info["icc_profile"]
+            assert copy.getexif().get_ifd(34665)[36867] == original.getexif().get_ifd(34665)[36867]
+            assert copy.info["xmp"] == exported.info["XML:com.adobe.xmp"].encode("utf-8")
     blocked = root / "unsupported" / "camera.png"
     err = invoke(binary, "run", auxiliary, blocked, code=1)
     assert "zusätzliches Bild" in err["message"] and not blocked.parent.exists()
@@ -197,4 +209,4 @@ if __name__ == "__main__":
         check_stills(binary, root)
         if args.camera_samples:
             check_camera_samples(binary, root, *args.camera_samples)
-    print("HEIC input: orientations, EXIF/XMP, ICC/Display P3, grid, alpha, JPEG/PNG/AVIF and input limits verified")
+    print("HEIC input: orientations, EXIF/XMP, ICC/Display P3, grid, alpha, JPEG/PNG/AVIF/HEIC and input limits verified")

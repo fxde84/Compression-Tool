@@ -43,7 +43,9 @@ Die Formatmatrix weist Lesen und Schreiben je Plattform getrennt aus. Unterstüt
 
 Beim 192 × 192 Pixel großen Referenzfoto ergab der lokale Lauf mit dem schnellen Preset 72.149 Byte für die pixelgenaue Ausgabe. Bei Qualität 85 waren es 11.365 Byte mit einer mittleren absoluten Abweichung von 2,317 je RGB-Kanal auf einer Skala von 0 bis 255. Bei Qualität 35 waren es 2.722 Byte und 7,609. Die Werte beziehen sich auf dieses Foto. [Fotoreferenz und Herkunft](../tests/fixtures/README.md)
 
-**HEIC-Eingabe.** Der Bildkern liest HEVC-kodierte 8-Bit-SDR-Einzelbilder. Ein zweiter Decoder liefert Vergleichspixel für das gekachelte Referenzfoto, alle acht sichtbaren Ausrichtungen und den Alphakanal. Zusätzliche Prüfungen decken Display P3, ICC-Profile, Aufnahmezeit und XMP ab. Als nächster separater Schritt folgt HEIC-Ausgabe mit Rücklesen im eigenen Import und Vergleich gegen einen unabhängigen Decoder. [Abnahmetest](../tests/integration/heic_cli.py)
+**HEIC-Eingabe.** Der Bildkern liest HEVC-kodierte 8-Bit-SDR-Einzelbilder. Ein zweiter Decoder liefert Vergleichspixel für das gekachelte Referenzfoto, alle acht sichtbaren Ausrichtungen und den Alphakanal. Zusätzliche Prüfungen decken Display P3, ICC-Profile, Aufnahmezeit und XMP ab. [Abnahmetest](../tests/integration/heic_cli.py)
+
+**HEIC-Ausgabe.** Die CLI schreibt Einzelbilder in Originalgröße und im Mehrgrößenauftrag. Der Standard erhält sämtliche 8-Bit-Kanalwerte. Im Qualitätsmodus bleiben alle Alphawerte exakt. Der Referenzlauf prüft ICC-Profile, große XMP-Pakete, EXIF-Ausrichtung und Kachelgrenzen. Beim Foto vom iPhone 11 Pro Max liest libheif aus dem neuen HEIC dieselben Pixel wie aus der PNG-Referenzausgabe des Bildkerns. [HEIC-Exporttest](../tests/integration/heic_export_cli.py) · [Kameraoriginale](../tests/fixtures/README.md)
 
 ## Gemeinsame Bedien- und Abnahmeregeln
 

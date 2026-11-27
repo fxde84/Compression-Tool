@@ -68,6 +68,8 @@ jobs:
             /heic/mobile/iphone_13_pro_max.HEIC
       - name: HEIC-Fotos mit unabhängigen Farb- und Ausrichtungsreferenzen prüfen
         run: python tests/integration/heic_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} --camera-samples target/heic-camera-samples/heic/IMG_5195.HEIC target/heic-camera-samples/heic/mobile/iphone_13_pro_max.HEIC
+      - name: HEIC-Export pixelgenau und mit Qualitätswahl unabhängig prüfen
+        run: python tests/integration/heic_export_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Alle acht EXIF-Ausrichtungen beim Skalieren und Formatwechsel prüfen
         run: python tests/integration/exif_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: PNG-Presets messen und beschädigte Stapelquellen prüfen

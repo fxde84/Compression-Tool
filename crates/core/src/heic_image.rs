@@ -9,6 +9,8 @@ use heifer::heifer_isobmff::{
     HeifFile,
     boxes::{ColorInfo, Property},
 };
+mod encode;
+pub(crate) use encode::encode;
 
 pub fn has_signature(bytes: &[u8]) -> bool {
     bytes.get(4..8) == Some(b"ftyp")
@@ -93,11 +95,22 @@ pub fn decode(bytes: &[u8]) -> Result<(Raster, Metadata)> {
         (image.width, image.height) == (info.width, info.height),
         "HEIC-Bildmaße widersprechen der Vorschau"
     );
+    let coded_item = tiles.first().copied().unwrap_or(id);
+    let mono = file
+        .hevc_config(coded_item)?
+        .is_some_and(|config| config.chroma_format == 0);
+    // A monochrome HEVC item may describe the expanded RGB samples with an RGB ICC profile.
+    let gray = mono
+        && metadata
+            .icc_profile
+            .as_ref()
+            .is_none_or(|p| p.get(16..20) == Some(b"GRAY"));
     let raster = Raster {
-        color: if image.has_alpha {
-            png::ColorType::Rgba
-        } else {
-            png::ColorType::Rgb
+        color: match (gray, image.has_alpha) {
+            (true, true) => png::ColorType::GrayscaleAlpha,
+            (true, false) => png::ColorType::Grayscale,
+            (false, true) => png::ColorType::Rgba,
+            (false, false) => png::ColorType::Rgb,
         },
         pixels: Image::from_vec_u8(image.width, image.height, image.data, PixelType::U8x4)?,
     };

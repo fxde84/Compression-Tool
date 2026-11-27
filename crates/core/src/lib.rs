@@ -52,6 +52,8 @@ pub enum Operation {
     ResizeToTiffLossless,
     ResizeToAvifLossless,
     ResizeToAvifLossy,
+    ResizeToHeicLossless,
+    ResizeToHeicLossy,
     ResizeToJpegLossy,
     ResizeToWebpLossless,
     ResizeToWebpLossy,
@@ -205,10 +207,6 @@ fn prepare_original(
     preset: Preset,
     quality: Option<u8>,
 ) -> Result<(Plan, Reference)> {
-    ensure!(
-        !matches!(extension(destination).as_str(), "heic" | "heif"),
-        "HEIC ist derzeit als Eingabeformat verfügbar"
-    );
     if let Some(settings) = ResizeSettings::for_conversion(&source.bytes, destination, quality) {
         let image = resize::ResizeSource::read(source)?;
         let plan = image.prepare(source, destination, preset, quality, settings)?;

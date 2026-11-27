@@ -4,7 +4,7 @@ Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalie
 
 ## Projektstand
 
-Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF und statisches AVIF in frei gewählten Größen kombinieren. TIFF lässt sich auch in Originalgröße konvertieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP- und AVIF-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF und HEIC in frei gewählten Größen kombinieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF- und HEIC-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
 ## CLI bauen und verwenden
 
@@ -18,6 +18,7 @@ cargo run --release --locked -- run "input/Motiv.png" "output/Motiv.webp"
 cargo run --release --locked -- run "input/Scan.png" "output/Scan.tif"
 cargo run --release --locked -- run "input/Foto.png" "output/Foto.avif"
 cargo run --release --locked -- run "input/Aufnahme.heic" "output/Aufnahme.jpg" --jpeg-quality 92
+cargo run --release --locked -- run "input/Foto.png" "output/Foto.heic"
 cargo run --release --locked -- run --job auftrag.json
 ```
 
@@ -25,7 +26,7 @@ Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgab
 
 Bei einem 16-Bit-Scan können PNG- und TIFF-Ziele die volle Farbtiefe, den Alphakanal und das eingebettete ICC-Profil übernehmen. Mehrseitige TIFFs meldet die CLI bereits bei der Planung. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
 
-Die CLI liest statische 8-Bit-SDR-Fotos aus HEIC/HEIF, auch gekachelte Aufnahmen. Beim Formatwechsel berücksichtigt sie die sichtbare Ausrichtung und die Farbkennzeichnung. [HEIC-Eingabe](docs/cli.md#heic-eingabe)
+Die CLI liest und schreibt statische 8-Bit-SDR-Bilder als HEIC/HEIF. Beim Export prüft sie die dekodierten Farb- und Alphawerte. Mit `--heic-lossy 85` lässt sich die Farbqualität für eine kleinere Datei wählen. Der Alphakanal bleibt exakt. [HEIC-Eingabe](docs/cli.md#heic-eingabe) · [HEIC-Ausgabe](docs/cli.md#heic-ausgabe)
 
 Eingebettete RGB- und Graustufen-ICC-Profile werden beim Skalieren automatisch berücksichtigt. PNG, JPEG und RGB-WebP übernehmen das Quellprofil. Beim Export eines profilierten Graustufenbildes nach WebP rechnet die CLI die Farben nach sRGB um. [ICC beim Skalieren](docs/cli.md#icc-beim-skalieren)
 
@@ -59,6 +60,7 @@ python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe
 python tests/integration/avif_cli.py target/release/compression-tool.exe
 python tests/integration/heic_cli.py target/release/compression-tool.exe
+python tests/integration/heic_export_cli.py target/release/compression-tool.exe
 python tests/integration/icc_resize_cli.py target/release/compression-tool.exe
 python tests/integration/exif_resize_cli.py target/release/compression-tool.exe
 python tests/integration/metadata_resize_cli.py target/release/compression-tool.exe
