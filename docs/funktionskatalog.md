@@ -35,6 +35,10 @@ Diese fünf Formate sind für den Ausbau vorgesehen. Die Reihenfolge beginnt bei
 
 Die Formatmatrix weist Lesen und Schreiben je Plattform getrennt aus. Unterstützte Farbtiefen, Profile, Metadaten, Seiten und Einzelbilder werden je Richtung nach ihrem Referenztest eingetragen. Für Photoshop dienen zunächst exportierte Bilder als Quelle.
 
+**TIFF im Bildkern und in der CLI.** Einseitige Graustufen- und RGB-Dateien lassen sich mit 8 und 16 Bit pro Kanal lesen, skalieren und mit Deflate schreiben. Der Referenztest verwendet acht Varianten eines gedrehten, rechteckigen Bildes. Er prüft mit unabhängigen Decodern die PNG- und TIFF-Ausgaben einschließlich ICC-Profil, niedriger Bits und Farbwerten unter transparenten Pixeln. Ein zweiseitiger Scan prüft die Meldung vor dem Schreiben. [TIFF-Test und Referenzbilder](../tests/integration/tiff_cli.py) · [Formate und Grenzen der CLI](cli.md#formate-bei-größenänderungen)
+
+**Nächster Codec-Versuch für AVIF.** Als Erstes dieselben 8-Bit-RGB- und RGBA-Farbfelder als Standbild ausgeben und unabhängig zurücklesen. Das verlustfreie Profil muss auch die niedrigen Bits, die Farben unter Alpha null und das ICC-Profil erhalten. Für den Qualitätsmodus zusätzlich Dateigröße und Farbabweichung einer Fotoreferenz erfassen. Höhere Farbtiefen erhalten einen eigenen Test vor der Freigabe.
+
 ## Gemeinsame Bedien- und Abnahmeregeln
 
 - Größenmodi umfassen Original, Prozent, Breite, Höhe, genaue Maße und Begrenzungsbox. Boxen unterstützen Einpassen, Auffüllen, Zuschneiden und bewusstes Strecken. Standardmäßig bleiben die Proportionen erhalten. Hochskalieren ist wählbar.

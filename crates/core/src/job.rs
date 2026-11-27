@@ -243,11 +243,19 @@ pub fn plan_job_cancellable(
     let mut inputs = Vec::with_capacity(job.inputs.len());
     let mut blocked_outputs = Vec::new();
     let mut first_error = None;
-    for (input, (source_path, destinations)) in job.inputs.into_iter().zip(paths) {
+    for (mut input, (source_path, destinations)) in job.inputs.into_iter().zip(paths) {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
         }
         let source = read_source(&source_path);
+        if let Ok(ref source) = source {
+            for output in &mut input.outputs {
+                if output.resize.is_none() {
+                    output.resize =
+                        crate::tiff_image::original_size(&source.bytes, &output.destination);
+                }
+            }
+        }
         let resize_source =
             read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
         let mut outputs = Vec::with_capacity(input.outputs.len());

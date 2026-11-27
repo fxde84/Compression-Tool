@@ -1,7 +1,7 @@
 use crate::icc::IccProfile;
 use crate::{
     Candidate, Operation, Plan, Preset, Report, Source, check_destination, extension, jpeg_image,
-    png_image, publish, should_skip, skipped, webp_image,
+    png_image, publish, should_skip, skipped, tiff_image, webp_image,
 };
 use crate::{Metadata, XmpConflictDetail, XmpOrientationConflict};
 use anyhow::{Result, bail, ensure};
@@ -303,6 +303,7 @@ impl Raster {
 
 pub(crate) struct ResizeSource {
     image: Raster,
+    source_orientation: Option<u8>,
     raster_orientation: u8,
     intent: png::SrgbRenderingIntent,
     format: &'static str,
@@ -315,6 +316,7 @@ impl ResizeSource {
     pub(crate) fn read(source: &Source) -> Result<Self> {
         let bytes = &source.bytes;
         let intent = png::SrgbRenderingIntent::Perceptual;
+        let mut tiff_orientation = None;
         let (mut image, intent, format, metadata) =
             if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
                 let mut image = webp_image::read(bytes)?;
@@ -330,13 +332,18 @@ impl ResizeSource {
             } else if bytes.starts_with(&[0xff, 0xd8]) {
                 let (image, metadata) = jpeg_image::for_resize(bytes)?;
                 (image, intent, "jpeg", metadata)
+            } else if tiff_image::has_signature(bytes) {
+                let (image, metadata, orientation) = tiff_image::decode(bytes)?;
+                tiff_orientation = orientation;
+                (image, intent, "tiff", metadata)
             } else {
                 let (image, intent, metadata) = png_image::for_resize(bytes)?;
                 (image, intent, "png", metadata)
             };
         let exif = metadata.exif.map(crate::exif::Exif::parse).transpose()?;
         let embedded = exif.as_ref().and_then(crate::exif::Exif::embedded_xmp);
-        let exif_orientation = exif.as_ref().and_then(|e| e.orientation);
+        let exif_orientation =
+            tiff_orientation.or_else(|| exif.as_ref().and_then(|e| e.orientation));
         let xmp = crate::xmp::read_sources(metadata.xmp, embedded)?;
         // Rotate once when all outputs share the same display orientation. Otherwise
         // keep the encoded layout so each target can select its own reference.
@@ -356,6 +363,7 @@ impl ResizeSource {
             .transpose()?;
         Ok(Self {
             image,
+            source_orientation: exif_orientation,
             raster_orientation,
             intent,
             format,
@@ -405,7 +413,11 @@ impl ResizeSource {
     ) -> Result<Plan> {
         let (destination, destination_exists) = check_destination(&source.path, destination)?;
         let pixels = &self.image.pixels;
-        let exif_orientation = self.exif.as_ref().and_then(|e| e.orientation);
+        let exif_orientation = self.source_orientation;
+        ensure!(
+            self.format != "tiff" || !settings.metadata.exif,
+            "EXIF-Übernahme aus TIFF wird noch nicht unterstützt"
+        );
         let xmp_orientation = self
             .xmp
             .as_ref()
@@ -430,11 +442,22 @@ impl ResizeSource {
         }
         let ext = extension(&destination);
         ensure!(
-            self.image.depth() != png::BitDepth::Sixteen || ext == "png",
-            "Größenänderung eines 16-Bit-PNGs erfordert ein PNG-Ziel für 16 Bit pro Kanal"
+            self.image.depth() != png::BitDepth::Sixteen
+                || matches!(ext.as_str(), "png" | "tif" | "tiff"),
+            "16-Bit-Bild erfordert ein PNG- oder TIFF-Ziel für 16 Bit pro Kanal"
         );
         let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
+            ("tif" | "tiff", None) => {
+                ensure!(
+                    metadata.exif.is_none(),
+                    "EXIF-Übernahme in TIFF wird noch nicht unterstützt"
+                );
+                Operation::ResizeToTiffLossless
+            }
+            ("tif" | "tiff", Some(_)) => {
+                bail!("TIFF-Ausgabe unterstützt nur verlustfreie Kompression")
+            }
             ("jpg" | "jpeg" | "jpe", Some(1..=100)) => {
                 jpeg_image::check_app1_sizes(&metadata)?;
                 ensure!(
@@ -461,7 +484,7 @@ impl ResizeSource {
             ("webp", Some(0..=100)) => Operation::ResizeToWebpLossy,
             ("webp", Some(_)) => bail!("WebP-Qualität muss zwischen 0 und 100 liegen"),
             ("png", Some(_)) => bail!("PNG-Ausgabe unterstützt keine verlustbehaftete Qualität"),
-            _ => bail!("Größenänderung erfordert eine PNG-, JPEG- oder WebP-Zieldatei"),
+            _ => bail!("Größenänderung erfordert eine PNG-, JPEG-, WebP- oder TIFF-Zieldatei"),
         };
         if matches!(
             operation,
@@ -487,7 +510,7 @@ impl ResizeSource {
                 settings,
                 output_width,
                 output_height,
-                exif_orientation: self.exif.as_ref().map(|e| e.orientation.unwrap_or(1)),
+                exif_orientation: exif_orientation.or_else(|| self.exif.as_ref().map(|_| 1)),
                 xmp_orientation,
                 applied_orientation,
                 metadata_output: (settings.metadata.exif || settings.metadata.xmp).then_some(
@@ -545,6 +568,15 @@ impl ResizeSource {
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
+            Operation::ResizeToTiffLossless => {
+                let bytes = tiff_image::encode(
+                    &image,
+                    self.icc.as_ref().map(|p| p.bytes.as_slice()),
+                    metadata.xmp.as_deref(),
+                    plan.preset,
+                )?;
+                (bytes, "tiff", "tiff/deflate", "lossless_verified")
+            }
             Operation::ResizeToPngLossless => {
                 let (bytes, reason) = png_image::encode_resized(
                     &image,

@@ -243,7 +243,7 @@ def check_blocked_batch(binary, root):
         (a.name, [target(out / "fertig.webp", NATIVE), target(out / "eins.jpg", "error"),
                   target(out / "nur-drehung.png", "error", xmp=False), target(out / "zwei.webp", "error")]),
         (missing.name, [target(out / "fehlt.png", TAG), {"destination": str(out / "fehlt.webp")}]),
-        (b.name, [target(out / "ort.webp", "error"), target(out / "format.tif", TAG)]),
+        (b.name, [target(out / "ort.webp", "error"), target(out / "format.unknown", TAG)]),
     )
     write_json(recipe, batch)
     err = invoke(binary, "plan", "--job", recipe, code=1)
@@ -252,7 +252,7 @@ def check_blocked_batch(binary, root):
     assert err["status"] == "error" and "inputs" not in err
     assert [(Path(d["source"]), Path(d["destination"]).name) for d in blocked] == [
         (a, "eins.jpg"), (a, "nur-drehung.png"), (a, "zwei.webp"), (missing, "fehlt.png"),
-        (missing, "fehlt.webp"), (b, "ort.webp"), (b, "format.tif")]
+        (missing, "fehlt.webp"), (b, "ort.webp"), (b, "format.unknown")]
     for key in ("message", "destination", "xmp_conflicts", "xmp_orientation_conflict"):
         assert err[key] == blocked[0][key]
     for d in blocked[:3]:

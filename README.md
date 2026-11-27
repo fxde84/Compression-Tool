@@ -4,7 +4,7 @@ Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalie
 
 ## Projektstand
 
-Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. JSON-Aufträge können je Quelle mehrere Größen als PNG, JPEG oder WebP erzeugen und frei kombinieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftetes WebP erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP und einseitiges TIFF in frei gewählten Größen kombinieren. TIFF lässt sich auch in Originalgröße konvertieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftetes WebP erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
 ## CLI bauen und verwenden
 
@@ -15,12 +15,13 @@ cargo build --release --locked --workspace
 cargo run --release --locked -- capabilities
 cargo run --release --locked -- run "input/Original.png" "output/Original.png"
 cargo run --release --locked -- run "input/Motiv.png" "output/Motiv.webp"
+cargo run --release --locked -- run "input/Scan.png" "output/Scan.tif"
 cargo run --release --locked -- run --job auftrag.json
 ```
 
 Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)
 
-16-Bit-PNGs lassen sich über denselben JSON-Auftrag skalieren. Ein PNG-Ziel übernimmt automatisch 16 Bit pro Kanal, einschließlich eines vorhandenen Alphakanals. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
+Bei einem 16-Bit-Scan können PNG- und TIFF-Ziele die volle Farbtiefe, den Alphakanal und das eingebettete ICC-Profil übernehmen. Mehrseitige TIFFs meldet die CLI bereits bei der Planung. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
 
 Eingebettete RGB- und Graustufen-ICC-Profile werden beim Skalieren automatisch berücksichtigt. PNG, JPEG und RGB-WebP übernehmen das Quellprofil. Beim Export eines profilierten Graustufenbildes nach WebP rechnet die CLI die Farben nach sRGB um. [ICC beim Skalieren](docs/cli.md#icc-beim-skalieren)
 
@@ -39,7 +40,7 @@ Der Test erzeugt ein kleines PNG im Speicher, kodiert es mit zwei WebP-Einstellu
 Mit Python 3.12 in einer virtuellen Umgebung im Projektordner ausführen:
 
 ```sh
-python -m pip install Pillow==13.0.0 jpeglib==1.0.2 pypng==0.20220715.0
+python -m pip install Pillow==13.0.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
 python tests/codec/test_webp_exact.py
 ```
 
@@ -51,6 +52,7 @@ python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
+python tests/integration/tiff_cli.py target/release/compression-tool.exe
 python tests/integration/icc_resize_cli.py target/release/compression-tool.exe
 python tests/integration/exif_resize_cli.py target/release/compression-tool.exe
 python tests/integration/metadata_resize_cli.py target/release/compression-tool.exe

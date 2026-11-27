@@ -4,6 +4,7 @@ mod job;
 mod jpeg_image;
 mod png_image;
 mod resize;
+mod tiff_image;
 mod webp_image;
 mod xmp;
 
@@ -46,6 +47,7 @@ pub enum Operation {
     ConvertPngToWebpLossless,
     ConvertPngToWebpLossy,
     ResizeToPngLossless,
+    ResizeToTiffLossless,
     ResizeToJpegLossy,
     ResizeToWebpLossless,
     ResizeToWebpLossy,
@@ -79,6 +81,7 @@ pub(crate) enum Candidate {
 }
 
 enum Reference {
+    Resize(Box<resize::ResizeSource>),
     Png(png_image::Fingerprint),
     Jpeg(jpeg_image::Fingerprint),
     Webp(webp_image::Image),
@@ -194,6 +197,11 @@ fn prepare_original(
     preset: Preset,
     quality: Option<u8>,
 ) -> Result<(Plan, Reference)> {
+    if let Some(settings) = tiff_image::original_size(&source.bytes, destination) {
+        let image = resize::ResizeSource::read(source)?;
+        let plan = image.prepare(source, destination, preset, quality, settings)?;
+        return Ok((plan, Reference::Resize(Box::new(image))));
+    }
     ensure!(
         quality.is_none_or(|q| q <= 100),
         "WebP-Qualität muss zwischen 0 und 100 liegen"
@@ -390,6 +398,7 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
     }
     let source_bytes = &source.bytes;
     let candidate = match &reference {
+        Reference::Resize(image) => return image.run(plan),
         Reference::Png(image) => png_image::optimize(source_bytes, image, plan.preset)?,
         Reference::Jpeg(image) => jpeg_image::optimize(source_bytes, image, plan.preset)?,
         Reference::Webp(image) => webp_image::encode(

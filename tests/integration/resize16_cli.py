@@ -149,7 +149,7 @@ def check_large_export(binary, root):
 if __name__ == "__main__":
     binary = Path(sys.argv[1]).resolve()
     caps = invoke(binary, "capabilities")["resize"]["png_16bit"]
-    assert caps["output_bit_depth"] == 16 and caps["output_formats"] == ["png"]
+    assert caps["output_bit_depth"] == 16 and caps["output_formats"] == ["png", "tiff"]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         check_layouts(binary, root)
