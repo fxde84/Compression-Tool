@@ -45,11 +45,15 @@ Beim Website-Export aus dem Icon Maker liefert ein Pack beispielsweise 512 × 51
 
 Jeder Anwender kann ein eigenes Benennungsschema erstellen, speichern, für weitere Stapel wiederverwenden und bei Bedarf bearbeiten. Die Vorlage kombiniert frei angeordneten Text mit wählbaren Variablen. Eigene Stichwörter wie „Web“ sowie Leerzeichen, Bindestriche und Unterstriche lassen sich an der gewünschten Stelle eingeben. Eine Vorschau zeigt an den gewählten Dateien, wie sich eine Änderung auf die Zielnamen auswirkt.
 
-Für Fotos sind der einmal pro Stapel eingegebene Titel und der Titel aus den Metadaten jedes Bildes getrennte Bausteine. Ebenso lassen sich Datum und Uhrzeit der Aufnahme oder des Exports wählen. Weitere Bausteine sind Originalname, Zielgröße, Zielformat und eine laufende Nummer. So kann dasselbe Rezept einen gemeinsamen Albumtitel und unterschiedliche Bildtitel kombinieren. Die Regeln für fehlende Metadaten sind noch offen.
+Für Fotos sind der einmal pro Stapel eingegebene Titel und der Titel aus den Metadaten jedes Bildes getrennte Bausteine. Ebenso lassen sich Datum und Uhrzeit der Aufnahme oder des Exports wählen. Weitere Bausteine sind Originalname, Zielgröße, Zielformat und eine laufende Nummer. So kann dasselbe Rezept einen gemeinsamen Albumtitel und unterschiedliche Bildtitel kombinieren.
+
+Für den Baustein „Bildtitel“ speichert jedes Rezept die Auswahl „Bei fehlendem Bildtitel verwenden“. Zur Wahl stehen der ursprüngliche Dateiname ohne Endung, ein selbst eingegebener Ersatztext und die laufende Nummer des Fotos im Stapel. Vorhandene Titel haben Vorrang. Fehlt der Titel oder enthält er nur Leerraum, zeigt die Vorschau den Namen mit dem gewählten Ersatz.
 
 **Geplante Abnahme**
 
 Zwei Kamerafotos erhalten den gemeinsamen Stapeltitel „Sommerreise“. Ihre Metadatentitel lauten „Steg“ und „Hafen“, das frei eingetragene Stichwort lautet „Web“. Die Vorlage aus Stapeltitel, Bildtitel und Stichwort mit Unterstrichen ergibt bei JPEG-Ausgabe `Sommerreise_Steg_Web.jpg` und `Sommerreise_Hafen_Web.jpg`. Nach dem Speichern und erneuten Öffnen wird die Reihenfolge geändert und ein Datumsbaustein ergänzt. An Fotos mit unterschiedlichem Aufnahmedatum und gleichem Exportdatum müssen Vorschau und Ausgabe jeweils das gewählte Datum zeigen.
+
+Für ein zweites Foto namens `DSC_4822.jpg` ohne Bildtitel wird jede Ersatzwahl im Rezept gespeichert und nach dem Wiederöffnen geprüft. Beim Schema aus Stapeltitel und Bildtitel lauten die erwarteten Namen je nach Auswahl `Sommerreise_DSC_4822.jpg`, `Sommerreise_Foto.jpg` oder bei dreistelliger Nummerierung ab eins `Sommerreise_002.jpg`. Das erste Foto mit dem Bildtitel „Steg“ ergibt bei jeder Auswahl `Sommerreise_Steg.jpg`. Vorschau und Export müssen übereinstimmen.
 
 ## Qualität und Stapelzuverlässigkeit
 
