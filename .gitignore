@@ -1,0 +1,24 @@
+# Lokale Arbeitsdaten, Bildquellen und erzeugte Ergebnisse
+/private/
+/tests/private/
+/input/
+/output/
+/reports/
+
+# Build- und Paketverzeichnisse
+target/
+node_modules/
+dist/
+build/
+
+# Entwicklungsumgebungen, Testcaches und lokale Zugangsdaten
+.venv/
+__pycache__/
+.idea/
+.vscode/
+.env
+.env.*
+*.pem
+*.key
+Thumbs.db
+.DS_Store

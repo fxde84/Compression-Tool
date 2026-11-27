@@ -1,0 +1,19 @@
+name: Codec-Versuch
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  webp:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow==13.0.0
+      - run: python tests/codec/test_webp_exact.py
