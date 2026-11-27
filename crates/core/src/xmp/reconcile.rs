@@ -1,12 +1,13 @@
 //! Reconcile two complete XMP descriptions before normalizing the output geometry.
 use super::{MAX_BYTES, RDF, descriptions, document, escaped, rdf_root};
-use crate::XmpConflict;
+use crate::{XmpConflict, XmpConflictDetail, XmpConflictError, XmpValue, XmpValueSource};
 use anyhow::{Context, Result, bail, ensure};
 use oxiri::IriRef;
 use roxmltree::Node;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt::Write;
+use std::sync::Arc;
 
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 type Name<'a> = (&'a str, &'a str);
@@ -16,7 +17,15 @@ type Subjects<'a> = BTreeMap<String, Fields<'a>>;
 #[derive(Default)]
 struct Resolution {
     policy: XmpConflict,
-    conflicts: usize,
+    subject: Option<Arc<str>>,
+    path: Vec<Arc<str>>,
+    language: Option<String>,
+    conflicts: Vec<XmpConflictDetail>,
+    first_error: Option<String>,
+}
+
+fn expanded((ns, name): Name<'_>) -> String {
+    format!("{{{ns}}}{name}")
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -36,6 +45,58 @@ enum Value<'a> {
 }
 
 impl<'a> Value<'a> {
+    fn numeric_literal(&self) -> Option<(u32, &str, &str, Option<&str>)> {
+        let Self::Literal {
+            text,
+            lang,
+            space,
+            datatype,
+        } = self
+        else {
+            return None;
+        };
+        Some((text.trim().parse().ok()?, lang, space, datatype.as_deref()))
+    }
+
+    fn reported(&self) -> XmpValue {
+        match self {
+            Self::Literal {
+                text,
+                lang,
+                space,
+                datatype,
+            } => XmpValue::Literal {
+                text: text.to_string(),
+                lang: lang.clone(),
+                space: space.to_string(),
+                datatype: datatype.clone(),
+            },
+            Self::Uri(uri) => XmpValue::Uri(uri.clone()),
+            Self::Record(fields) => XmpValue::Record(
+                fields
+                    .iter()
+                    .map(|(&name, value)| (expanded(name), value.reported()))
+                    .collect(),
+            ),
+            Self::Bag(items) => XmpValue::Bag(
+                items
+                    .iter()
+                    .flat_map(|(v, n)| std::iter::repeat_with(|| v.reported()).take(*n))
+                    .collect(),
+            ),
+            Self::Sequence(items) => XmpValue::Sequence(items.iter().map(Self::reported).collect()),
+            Self::Alternatives(items) => {
+                XmpValue::Alternatives(items.iter().map(Self::reported).collect())
+            }
+            Self::Languages(items) => XmpValue::Languages(
+                items
+                    .iter()
+                    .map(|(lang, v)| (lang.clone(), v.reported()))
+                    .collect(),
+            ),
+        }
+    }
+
     fn preview(&self) -> String {
         let short = |text: &str| {
             let mut chars = text.chars();
@@ -100,10 +161,12 @@ impl<'a> Value<'a> {
                         }
                         Entry::Occupied(mut entry) => {
                             let lang = entry.key().clone();
+                            resolution.language = Some(lang.clone());
                             entry
                                 .get_mut()
                                 .merge(item, resolution)
                                 .with_context(|| format!("Sprache {lang}"))?;
+                            resolution.language = None;
                         }
                     }
                 }
@@ -118,51 +181,93 @@ impl<'a> Value<'a> {
             }
             // Lists without language keys are a single value. Only a conflict at this
             // leaf (or between incompatible types) needs the output's source preference.
-            (left, right) if resolution.policy != XmpConflict::Error => {
-                if *left != right {
-                    resolution.conflicts += 1;
-                    if resolution.policy == XmpConflict::PreferTag700 {
-                        *left = right;
-                    }
-                }
-                Ok(())
-            }
-            (Self::Sequence(left), Self::Sequence(right))
-            | (Self::Alternatives(left), Self::Alternatives(right)) => {
-                ensure!(
-                    left.len() == right.len(),
-                    "Widersprüchliche XMP-Listenlängen {} und {}",
-                    left.len(),
-                    right.len()
-                );
-                for (pos, (a, b)) in left.iter().zip(right).enumerate() {
-                    ensure!(
-                        *a == b,
-                        "Widersprüchliche XMP-Werte an Listenposition {}: {} und {}",
-                        pos + 1,
-                        a.preview(),
-                        b.preview()
-                    );
-                }
-                Ok(())
-            }
             (left, right) => {
-                ensure!(
-                    *left == right,
-                    "Widersprüchliche XMP-Werte: {} und {}",
-                    left.preview(),
-                    right.preview()
-                );
+                if *left != right {
+                    resolution.record(left, right)?;
+                }
                 Ok(())
             }
         }
+    }
+
+    fn disagreement(&self, other: &Self) -> String {
+        match (self, other) {
+            (Self::Sequence(left), Self::Sequence(right))
+            | (Self::Alternatives(left), Self::Alternatives(right)) => {
+                if left.len() != right.len() {
+                    return format!(
+                        "Widersprüchliche XMP-Listenlängen {} und {}",
+                        left.len(),
+                        right.len()
+                    );
+                }
+                for (pos, (a, b)) in left.iter().zip(right).enumerate() {
+                    if a != b {
+                        return format!(
+                            "Widersprüchliche XMP-Werte an Listenposition {}: {} und {}",
+                            pos + 1,
+                            a.preview(),
+                            b.preview()
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+        format!(
+            "Widersprüchliche XMP-Werte: {} und {}",
+            self.preview(),
+            other.preview()
+        )
+    }
+}
+
+impl Resolution {
+    fn record<'a>(&mut self, left: &mut Value<'a>, right: Value<'a>) -> Result<()> {
+        let Some(subject) = &self.subject else {
+            bail!("{}", left.disagreement(&right));
+        };
+        let native = Arc::new(left.reported());
+        let tag_700 = Arc::new(right.reported());
+        let (selected_source, selected_value) = match self.policy {
+            XmpConflict::PreferNative => (Some(XmpValueSource::Native), Some(native.clone())),
+            XmpConflict::PreferTag700 => {
+                *left = right;
+                (Some(XmpValueSource::Tag700), Some(tag_700.clone()))
+            }
+            XmpConflict::Error => {
+                self.first_error.get_or_insert_with(|| {
+                    format!(
+                        "RDF-Bildbeschreibung {subject:?}, XMP-Eigenschaft {}{}: {}",
+                        self.path.join(" / "),
+                        self.language
+                            .as_ref()
+                            .map(|l| format!(" (Sprache {l})"))
+                            .unwrap_or_default(),
+                        left.disagreement(&right)
+                    )
+                });
+                (None, None)
+            }
+        };
+        self.conflicts.push(XmpConflictDetail {
+            subject: subject.clone(),
+            path: self.path.clone(),
+            language: self.language.clone(),
+            native,
+            tag_700,
+            selected_source,
+            selected_value,
+            normalized_text: None,
+        });
+        Ok(())
     }
 }
 
 fn insert<'a>(
     fields: &mut Fields<'a>,
     name: Name<'a>,
-    mut value: Value<'a>,
+    value: Value<'a>,
     resolution: &mut Resolution,
 ) -> Result<()> {
     match fields.entry(name) {
@@ -174,17 +279,19 @@ fn insert<'a>(
                 name,
                 (super::TIFF, "Orientation" | "ImageWidth" | "ImageLength")
                     | (super::EXIF, "PixelXDimension" | "PixelYDimension")
-            ) && let (Value::Literal { text: first, .. }, Value::Literal { text: second, .. }) =
-                (entry.get(), &mut value)
-                && let Ok(number) = first.trim().parse::<u32>()
-                && second.trim().parse::<u32>() == Ok(number)
+            ) && let Some(number) = entry.get().numeric_literal()
+                && value.numeric_literal() == Some(number)
             {
-                *second = first.clone();
+                return Ok(());
+            }
+            if resolution.subject.is_some() {
+                resolution.path.push(expanded(name).into());
             }
             entry
                 .get_mut()
                 .merge(value, resolution)
                 .with_context(|| format!("XMP-Eigenschaft {{{}}}{}", name.0, name.1))?;
+            resolution.path.pop();
         }
     }
     Ok(())
@@ -444,7 +551,11 @@ fn subjects<'a>(doc: &'a roxmltree::Document<'_>, budget: &mut usize) -> Result<
     Ok(subjects)
 }
 
-pub(super) fn merge(native: &str, embedded: &str, policy: XmpConflict) -> Result<(Vec<u8>, usize)> {
+pub(super) fn merge(
+    native: &str,
+    embedded: &str,
+    policy: XmpConflict,
+) -> Result<(Vec<u8>, Vec<XmpConflictDetail>)> {
     let native = document(native)?;
     let embedded = document(embedded)?;
     let mut budget = 4 * MAX_BYTES;
@@ -454,15 +565,25 @@ pub(super) fn merge(native: &str, embedded: &str, policy: XmpConflict) -> Result
     let supplement = subjects(&embedded, &mut budget)?;
     let mut resolution = Resolution {
         policy,
-        conflicts: 0,
+        ..Default::default()
     };
     for (subject, fields) in supplement {
+        resolution.subject = Some(Arc::from(subject.as_str()));
         merge_fields(
             combined.entry(subject.clone()).or_default(),
             fields,
             &mut resolution,
         )
         .with_context(|| format!("RDF-Bildbeschreibung {subject:?}"))?;
+    }
+    if let Some(message) = resolution.first_error {
+        return Err(XmpConflictError {
+            message,
+            conflicts: resolution.conflicts,
+            orientation: None,
+            destination: Default::default(),
+        }
+        .into());
     }
     Ok((serialize(combined)?, resolution.conflicts))
 }

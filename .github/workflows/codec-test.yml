@@ -48,7 +48,7 @@ jobs:
         run: python tests/integration/embedded_xmp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Zwei XMP-Quellen zusammenführen und Konflikte melden
         run: python tests/integration/reconcile_xmp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
-      - name: XMP-Vorrang je Ausgabe und sichtbare Ausrichtung prüfen
+      - name: XMP-Konfliktbericht und Vorrang mit den exportierten Werten vergleichen
         run: python tests/integration/xmp_conflict_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Lizenzhinweise zum Build beilegen
         shell: python

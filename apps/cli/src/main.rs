@@ -61,7 +61,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "allow_upscale": false, "resampling": ["smooth", "nearest"], "default_resampling": "smooth",
                 "working_color_space": "linear_srgb", "resizer": "fast_image_resize 6.2.0",
                 "exif": {"orientations": [1, 2, 3, 4, 5, 6, 7, 8], "orientation_action": "apply_before_resize", "output_exif": "omit_by_default"},
-                "metadata": {"per_output": true, "default": {"exif": false, "xmp": false}, "xmp_conflict": {"default": "error", "values": ["error", "prefer_native", "prefer_tag_700"]}, "source_orientation_priority": ["exif", "xmp"], "retained_orientation": 1, "jpeg_extended_xmp": true, "reads_exif_xmp_tag_700": true, "merges_native_and_exif_xmp": true, "max_xmp_bytes": 8388608},
+                "metadata": {"per_output": true, "default": {"exif": false, "xmp": false}, "xmp_conflict": {"default": "error", "values": ["error", "prefer_native", "prefer_tag_700"]}, "xmp_conflict_details": true, "source_orientation_priority": ["exif", "xmp"], "retained_orientation": 1, "jpeg_extended_xmp": true, "reads_exif_xmp_tag_700": true, "merges_native_and_exif_xmp": true, "max_xmp_bytes": 8388608},
                 "icc": {"engine": "Little CMS 2", "color_spaces": ["RGB", "GRAY"], "versions": [2, 4], "working_color_spaces": ["linear_profile_channels", "cie_xyz_d50"], "intent": "relative_colorimetric", "gray_webp_output": "srgb"},
                 "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
             },
@@ -153,10 +153,18 @@ fn main() -> ExitCode {
             };
             (value, code)
         }
-        Err(e) => (
-            json!({"schema_version": 1, "status": "error", "message": format!("{e:#}")}),
-            ExitCode::FAILURE,
-        ),
+        Err(e) => {
+            let mut error =
+                json!({"schema_version": 1, "status": "error", "message": format!("{e:#}")});
+            if let Some(conflict) = e.downcast_ref::<compression_core::XmpConflictError>() {
+                error["destination"] = json!(conflict.destination);
+                error["xmp_conflicts"] = json!(conflict.conflicts);
+                if let Some(pair) = conflict.orientation {
+                    error["xmp_orientation_conflict"] = json!(pair);
+                }
+            }
+            (error, ExitCode::FAILURE)
+        }
     };
     let mut out = io::stdout().lock();
     if serde_json::to_writer_pretty(&mut out, &value).is_err() || writeln!(out).is_err() {

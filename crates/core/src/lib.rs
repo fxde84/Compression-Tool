@@ -7,6 +7,10 @@ mod resize;
 mod webp_image;
 mod xmp;
 
+pub use xmp::report::{
+    XmpConflictDetail, XmpConflictError, XmpOrientationConflict, XmpValue, XmpValueSource,
+};
+
 pub use job::{
     Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport, plan_job,
     plan_job_cancellable, run_job, run_job_with_progress,
@@ -318,6 +322,16 @@ fn verify_plan(expected: &Plan, actual: &Plan) -> Result<()> {
     );
     let mut checked = actual.clone();
     checked.destination_exists = expected.destination_exists;
+    // Earlier version-1 plans contain the resolution count only. Recompute their
+    // details from the checked source; if supplied in a plan, details must match.
+    if let (Some(old), Some(new)) = (&expected.resize, &mut checked.resize) {
+        if old.xmp_conflicts.is_none() {
+            new.xmp_conflicts = None;
+        }
+        if old.xmp_orientation_conflict.is_none() {
+            new.xmp_orientation_conflict = None;
+        }
+    }
     ensure!(
         &checked == expected,
         "Quelle oder Plandaten geändert. Auftrag neu planen"

@@ -3,6 +3,7 @@
 import sys
 import tempfile
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -49,6 +50,37 @@ def target(path, policy, *, exif=False, xmp=True):
     spec["resize"]["size"] = {"mode": "percent", "percent": 50}
     spec["resize"].setdefault("metadata", {})["xmp_conflict"] = policy
     return spec
+
+
+def literal(text, **qualifiers):
+    return {"literal": {"text": text, **qualifiers}}
+
+
+def name(prefixed):
+    prefix, local = prefixed.split(":")
+    return f"{{{NS[prefix]}}}{local}"
+
+
+def check_details(details, policy):
+    expected = {
+        (("f:editor",), None): (literal("Ada"), literal("Flo")),
+        (("f:title",), "de"): (literal("Küste"), literal("Hafen")),
+        (("f:authors",), None): ({"sequence": list(map(literal, ["Ada", "Flo"]))},
+                                 {"sequence": list(map(literal, ["Flo", "Ada", "Kim"]))}),
+        (("f:place", "f:city"), None): (literal("Kiel"), literal("Bonn")),
+        (("f:rating", "r:value"), None): (literal("3"), literal("4")),
+        (("f:credit", "r:value"), None): (literal("Studio"), literal("Archiv")),
+        (("f:link",), None): ({"uri": "urn:native"}, literal("Adresse")),
+        (("t:Orientation",), None): (literal("2"), literal("6")),
+    }
+    by_path = {(tuple(d["path"]), d.get("language")): d for d in details}
+    assert len(details) == len(by_path) == len(expected)
+    for (path, lang), (native, tag) in expected.items():
+        d = by_path[tuple(map(name, path)), lang]
+        assert (d["subject"], d["native"], d["tag_700"]) == ("", native, tag)
+        source = {NATIVE: "native", TAG: "tag_700", "error": None}[policy]
+        assert d["selected_source"] == source and d["selected_value"] == (d[source] if source else None)
+        assert d.get("normalized_text") == ("1" if source and path == ("t:Orientation",) else None)
 
 
 def check_fields(data, policy, width):
@@ -109,6 +141,11 @@ def check_outputs(binary, root):
         assert resize["settings"]["metadata"]["xmp_conflict"] == policy
         assert resize["xmp_orientation"] == hint and resize["applied_orientation"] == applied
         assert resize.get("xmp_conflicts_resolved", 0) == (8 if keep else 0)
+        assert resize["xmp_orientation_conflict"] == {"native": 2, "tag_700": 6}
+        if keep:
+            check_details(resize["xmp_conflicts"], policy)
+        else:
+            assert "xmp_conflicts" not in resize
         assert (before["width"], before["height"]) == (2 * expected.width, 2 * expected.height)
         with Image.open(path) as out:
             out.load()
@@ -133,8 +170,15 @@ def check_errors(binary, root):
     save_source(src, image, EXIF + camera_with_packet(None, tag, ">", 7), native)
     for strict in (output(blocked, keep_xmp=True), target(blocked, "error")):
         write_json(recipe, job((src.name, [target(first, NATIVE), strict])))
-        assert "Widersprüchliche XMP-Ausrichtungen" in invoke(binary, "run", "--job", recipe, code=1)["message"]
+        for cmd in ("plan", "run"):
+            err = invoke(binary, cmd, "--job", recipe, code=1)
+            assert "Widersprüchliche XMP-Ausrichtungen" in err["message"]
+            assert Path(err["destination"]) == blocked and err["xmp_orientation_conflict"] == {"native": 2, "tag_700": 6}
+            check_details(err["xmp_conflicts"], "error")
         assert not first.parent.exists()
+    write_json(recipe, job((src.name, [target(blocked, "error", xmp=False)])))
+    err = invoke(binary, "plan", "--job", recipe, code=1)
+    assert err["xmp_conflicts"] == [] and err["xmp_orientation_conflict"] == {"native": 2, "tag_700": 6}
     write_json(recipe, job((src.name, [target(blocked, "newest")])))
     assert "newest" in invoke(binary, "plan", "--job", recipe, code=1)["message"]
     # Disagreement within either input packet has no valid cross-packet preference.
@@ -168,6 +212,8 @@ def check_missing_and_distinct_subjects(binary, root):
             resize = report["plan"]["resize"]
             assert report["verified"] and resize["applied_orientation"] == hint
             assert "xmp_conflicts_resolved" not in resize  # different subjects have distinct RDF fields
+            assert "xmp_conflicts" not in resize
+            assert ("xmp_orientation_conflict" in resize) == (len(expected_ids) == 2)
             with Image.open(path) as out:
                 expected = reference(LAYOUT[hint], 8)
                 assert out.size == expected.size and out.convert("RGB").tobytes() == expected.tobytes()
@@ -191,14 +237,19 @@ def check_extended(binary, root):
     save_source(src, image, tiff, native)
     files = [root / f"large-{policy}.jpg" for policy in (NATIVE, TAG)]
     write_json(recipe, job((src.name, [target(path, policy) for path, policy in zip(files, (NATIVE, TAG), strict=True)])))
-    assert all(r["verified"] for r in invoke(binary, "run", "--job", recipe)["outputs"])
+    reports = invoke(binary, "run", "--job", recipe)["outputs"]
+    for report, chosen in zip(reports, (large, "kurz"), strict=True):
+        detail, = report["plan"]["resize"]["xmp_conflicts"]
+        assert report["verified"] and detail["path"] == [name("f:caption")]
+        assert (detail["native"], detail["tag_700"], detail["selected_value"]) == (
+            literal(large), literal("kurz"), literal(chosen))
     for path, caption in zip(files, (large, "kurz"), strict=True):
         main, extension = jpeg_packets(path)
         assert (extension is not None) == (caption == large)
         roots = [ET.fromstring(p) for p in (main, extension) if p is not None]
         assert [n.text for tree in roots for n in tree.findall(".//f:caption", NS)] == [caption]
-        for name in ("nativeOnly", "tagOnly"):
-            assert sum(len(tree.findall(f".//f:{name}", NS)) for tree in roots) == 1
+        for field in ("nativeOnly", "tagOnly"):
+            assert sum(len(tree.findall(f".//f:{field}", NS)) for tree in roots) == 1
     # The chosen native source may itself consist of multiple Extended-XMP segments.
     raw = files[0].read_bytes()
     src = root / "dual-extended.jpg"
@@ -230,14 +281,103 @@ def check_rgba16(binary, root):
         assert [list(row) for row in rows] == [[v for pixel in row for v in pixel] for row in expected]
 
 
+def check_subjects_and_types(binary, root):
+    # Reuse a prefix for a different namespace, and reuse a field name on distinct subjects.
+    def source_packet(native):
+        prefix = "photo" if native else "q"
+        fields = (
+            '<f:item r:parseType="Resource"><f:value>A &amp; B</f:value></f:item>'
+            '<f:titles><r:Alt><r:li xml:lang="de">Grün</r:li></r:Alt></f:titles>'
+            '<f:label xml:space="preserve" xml:lang="EN">  North  </f:label>'
+            if native else
+            '<f:item><r:Bag><r:li>z</r:li><r:li>z</r:li></r:Bag></f:item>'
+            '<f:titles><r:Alt><r:li>Erste</r:li><r:li>Zweite</r:li></r:Alt></f:titles>'
+            '<f:label r:datatype="urn:code">  North  </f:label>')
+        return (f'<r:RDF xmlns:r="{RDF}" xmlns:{prefix}="urn:fixture:photo" xmlns:t="{TIFF}" '
+                f'xmlns:k="urn:{"a" if native else "b"}"><r:Description r:about="urn:image" '
+                f't:ImageWidth="{"48" if native else "50"}" k:id="extra">{fields.replace("f:", prefix + ":")}'
+                f'</r:Description><r:Description r:about="urn:preview" {prefix}:label="{"A" if native else "B"}"/>'
+                '</r:RDF>').encode()
+
+    src, recipe, saved = root / "types.png", root / "types.json", root / "types-plan.json"
+    save_source(src, reference(LAYOUT[1], 16), EXIF + camera_with_packet(None, source_packet(False), "<", 1),
+                source_packet(True))
+    sizes = (12, 21)
+    paths = [root / f"types-{width}.png" for width in sizes]
+    targets = [target(p, policy) for p, policy in zip(paths, (NATIVE, TAG), strict=True)]
+    for output_spec, width in zip(targets, sizes, strict=True):
+        output_spec["resize"]["size"] = {"mode": "width", "width": width}
+    write_json(recipe, job((src.name, targets)))
+    plan = invoke(binary, "plan", "--job", recipe)
+    assert plan == invoke(binary, "plan", "--job", recipe)
+
+    # A changed detail is rejected on replay. Version-1 plans with only the count still run.
+    altered = deepcopy(plan)
+    altered_targets = altered["inputs"][0]["outputs"]
+    del altered_targets[1:]
+    altered_targets[0]["resize"]["xmp_conflicts"][0]["selected_value"] = literal("falsch")
+    write_json(saved, altered)
+    failed, = invoke(binary, "run", "--plan", saved, code=1)["outputs"]
+    assert failed["status"] == "error" and not paths[0].exists()
+    legacy = deepcopy(plan)
+    for out in legacy["inputs"][0]["outputs"]:
+        del out["resize"]["xmp_conflicts"]
+    write_json(saved, legacy)
+    reports = invoke(binary, "run", "--plan", saved)["outputs"]
+    expected = {
+        ("urn:image", "f:item"): ({"record": {name("f:value"): literal("A & B")}}, {"bag": [literal("z")] * 2}),
+        ("urn:image", "f:titles"): ({"languages": {"de": literal("Grün")}},
+                                   {"alternatives": [literal("Erste"), literal("Zweite")]}),
+        ("urn:image", "f:label"): (literal("  North  ", lang="en", space="preserve"),
+                                   literal("  North  ", datatype="urn:code")),
+        ("urn:image", "t:ImageWidth"): (literal("48"), literal("50")),
+        ("urn:preview", "f:label"): (literal("A"), literal("B")),
+    }
+    for i, (report, path) in enumerate(zip(reports, paths, strict=True)):
+        planned = plan["inputs"][0]["outputs"][i]
+        assert report["verified"] and report["plan"] == planned
+        records = planned["resize"]["xmp_conflicts"]
+        by_key = {(d["subject"], tuple(d["path"])): d for d in records}
+        assert len(records) == len(by_key) == len(expected)
+        with Image.open(path) as out:
+            descriptions = {d.get(name("r:about")): d for d in ET.fromstring(read_xmp(out)).findall("r:Description", NS)}
+            assert out.width == sizes[i]
+            for (subject, field), pair in expected.items():
+                d = by_key[subject, (name(field),)]
+                assert (d["native"], d["tag_700"]) == pair and d["selected_value"] == pair[i]
+                node = descriptions[subject].find(name(field))
+                if field == "t:ImageWidth":
+                    assert node.text == d["normalized_text"] == str(out.width)
+                elif field == "f:label":
+                    chosen = d["selected_value"]["literal"]
+                    assert node.text == chosen["text"] and node.get(name("r:datatype")) == chosen.get("datatype")
+                    for attr in ("lang", "space"):
+                        assert node.get(f"{{{XML}}}{attr}") == chosen.get(attr)
+                elif field == "f:item" and i == 0:
+                    assert node.findtext(name("f:value")) == pair[i]["record"][name("f:value")]["literal"]["text"]
+                else:
+                    entries = list(node.iter(name("r:li")))
+                    values = next(iter(pair[i].values()))
+                    if isinstance(values, dict):
+                        assert {e.get(f"{{{XML}}}lang"): literal(e.text) for e in entries} == values
+                    else:
+                        assert [literal(e.text) for e in entries] == values
+    write_json(recipe, job((src.name, [target(root / "strict-types.webp", "error")])))
+    error = invoke(binary, "plan", "--job", recipe, code=1)
+    assert len(error["xmp_conflicts"]) == len(expected) and "xmp_orientation_conflict" not in error
+    assert all(d["selected_value"] is None and d["selected_source"] is None for d in error["xmp_conflicts"])
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary, root = Path(sys.argv[1]).resolve(), Path(temp)
-        policies = invoke(binary, "capabilities")["resize"]["metadata"]["xmp_conflict"]
-        assert policies == {"default": "error", "values": ["error", NATIVE, TAG]}
+        metadata = invoke(binary, "capabilities")["resize"]["metadata"]
+        assert metadata["xmp_conflict_details"]
+        assert metadata["xmp_conflict"] == {"default": "error", "values": ["error", NATIVE, TAG]}
         check_outputs(binary, root)
         check_errors(binary, root)
         check_missing_and_distinct_subjects(binary, root)
         check_extended(binary, root)
         check_rgba16(binary, root)
-    print("Per-output XMP preference verified across nine format pairs, saved plans, Extended XMP and RGBA16")
+        check_subjects_and_types(binary, root)
+    print("Per-output XMP conflict values and exports verified across nine format pairs, saved plans, Extended XMP and RGBA16")

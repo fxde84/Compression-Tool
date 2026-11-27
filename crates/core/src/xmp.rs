@@ -1,10 +1,13 @@
-use crate::XmpConflict;
+use crate::{
+    MetadataSettings, XmpConflict, XmpConflictDetail, XmpConflictError, XmpOrientationConflict,
+};
 use anyhow::{Context, Result, ensure};
 use roxmltree::{Attribute, Document, Node, ParsingOptions};
 use std::cell::OnceCell;
 use std::ops::Range;
 pub(crate) mod jpeg;
 mod reconcile;
+pub(crate) mod report;
 
 pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 const TIFF: &str = "http://ns.adobe.com/tiff/1.0/";
@@ -20,6 +23,14 @@ enum Field {
 }
 
 impl Field {
+    fn output(self, width: u32, height: u32) -> u32 {
+        match self {
+            Self::Orientation => 1,
+            Self::Width => width,
+            Self::Height => height,
+        }
+    }
+
     fn named(namespace: Option<&str>, name: &str) -> Result<Option<Self>> {
         Ok(match (namespace, name) {
             (Some(TIFF), "Orientation") => Some(Self::Orientation),
@@ -44,7 +55,7 @@ pub(crate) struct Source {
     second: Option<Box<EmbeddedPacket>>,
 }
 
-type MergedPacket = OnceCell<Result<(Packet, usize)>>;
+type MergedPacket = OnceCell<(Packet, Vec<XmpConflictDetail>)>;
 
 struct EmbeddedPacket {
     packet: Packet,
@@ -69,17 +80,48 @@ impl Source {
         }
     }
 
+    pub fn orientation_conflict(&self) -> Option<XmpOrientationConflict> {
+        let (native, tag_700) = self.orientations();
+        let pair = XmpOrientationConflict {
+            native: native?,
+            tag_700: tag_700?,
+        };
+        (pair.native != pair.tag_700).then_some(pair)
+    }
+
     pub fn orientation(
         &self,
-        policy: XmpConflict,
+        settings: MetadataSettings,
         exif_orientation: Option<u8>,
     ) -> Result<Option<u8>> {
         let (first, second) = self.orientations();
-        if let (Some(a), Some(b)) = (first, second) {
-            ensure!(
-                policy != XmpConflict::Error || exif_orientation.is_some() || a == b,
-                "Widersprüchliche XMP-Ausrichtungen im Bildformat ({a}) und in EXIF-Tag 700 ({b})"
+        let policy = settings.xmp_conflict;
+        if policy == XmpConflict::Error
+            && (settings.xmp || exif_orientation.is_none())
+            && let Some(pair) = self.orientation_conflict()
+        {
+            let message = format!(
+                "Widersprüchliche XMP-Ausrichtungen im Bildformat ({}) und in EXIF-Tag 700 ({})",
+                pair.native, pair.tag_700
             );
+            // Report the other conflicting RDF fields as well when this output retains XMP.
+            let mut conflicts = Vec::new();
+            if settings.xmp
+                && let Some(tag) = &self.second
+                && let Err(err) = reconcile::merge(&self.packet.text, &tag.packet.text, policy)
+            {
+                conflicts = err
+                    .downcast::<XmpConflictError>()
+                    .map_err(|err| err.context(message.clone()))?
+                    .conflicts;
+            }
+            return Err(XmpConflictError {
+                message,
+                conflicts,
+                orientation: Some(pair),
+                destination: Default::default(),
+            }
+            .into());
         }
         Ok(if policy == XmpConflict::PreferTag700 {
             second.or(first)
@@ -93,29 +135,43 @@ impl Source {
         policy: XmpConflict,
         width: u32,
         height: u32,
-    ) -> Result<(Vec<u8>, usize)> {
+    ) -> Result<(Vec<u8>, &[XmpConflictDetail])> {
         let Some(second) = &self.second else {
-            return Ok((self.packet.normalized(width, height)?, 0));
+            return Ok((self.packet.normalized(width, height)?, &[]));
         };
         let cache = match policy {
             XmpConflict::Error => &second.strict,
             XmpConflict::PreferNative => &second.prefer_native,
             XmpConflict::PreferTag700 => &second.prefer_tag,
         };
-        let (packet, conflicts) = cache
-            .get_or_init(|| {
+        let (packet, conflicts) = if let Some(cached) = cache.get() {
+            cached
+        } else {
+            let (bytes, conflicts) =
                 reconcile::merge(&self.packet.text, &second.packet.text, policy)
-                    .and_then(|(bytes, count)| {
-                        Ok((
-                            Packet::from_xml(bytes, policy == XmpConflict::Error)?,
-                            count,
-                        ))
-                    })
-                    .context("XMP im Bildformat und in EXIF-Tag 700 zusammenführen")
-            })
-            .as_ref()
-            .map_err(|err| anyhow::anyhow!("{err:#}"))?;
-        Ok((packet.normalized(width, height)?, *conflicts))
+                    .context("XMP im Bildformat und in EXIF-Tag 700 zusammenführen")?;
+            let packet = Packet::from_xml(bytes, policy == XmpConflict::Error)?;
+            cache.get_or_init(|| (packet, conflicts))
+        };
+        Ok((packet.normalized(width, height)?, conflicts))
+    }
+}
+
+impl XmpConflictDetail {
+    pub(crate) fn for_output(&self, width: u32, height: u32) -> Result<Self> {
+        let mut detail = self.clone();
+        // Only direct properties of the image description (or their rdf:value) are normalized.
+        let name = match self.path.as_slice() {
+            [name] => name,
+            [name, value] if value.as_ref() == format!("{{{RDF}}}value") => name,
+            _ => return Ok(detail),
+        };
+        if let Some((namespace, local)) = name.strip_prefix('{').and_then(|n| n.rsplit_once('}'))
+            && let Some(field) = Field::named(Some(namespace), local)?
+        {
+            detail.normalized_text = Some(field.output(width, height).to_string());
+        }
+        Ok(detail)
     }
 }
 
@@ -247,11 +303,7 @@ impl Packet {
         let mut offset = 0;
         for (range, field) in &self.edits {
             out.push_str(&self.text[offset..range.start]);
-            let value = match field {
-                Field::Orientation => 1,
-                Field::Width => width,
-                Field::Height => height,
-            };
+            let value = field.output(width, height);
             out.push_str(&value.to_string());
             offset = range.end;
         }

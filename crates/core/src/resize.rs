@@ -1,9 +1,9 @@
-use crate::Metadata;
 use crate::icc::IccProfile;
 use crate::{
     Candidate, Operation, Plan, Preset, Report, Source, check_destination, extension, jpeg_image,
     png_image, publish, should_skip, skipped, webp_image,
 };
+use crate::{Metadata, XmpConflictDetail, XmpOrientationConflict};
 use anyhow::{Result, bail, ensure};
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, create_srgb_mapper,
@@ -100,7 +100,7 @@ pub struct MetadataOutput {
     pub xmp: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Resize {
     pub settings: ResizeSettings,
@@ -118,6 +118,10 @@ pub struct Resize {
     pub metadata_output: Option<MetadataOutput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xmp_conflicts_resolved: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xmp_conflicts: Option<Vec<XmpConflictDetail>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xmp_orientation_conflict: Option<XmpOrientationConflict>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,7 +378,7 @@ impl ResizeSource {
         settings: MetadataSettings,
         width: u32,
         height: u32,
-    ) -> Result<(Metadata, usize)> {
+    ) -> Result<(Metadata, &[XmpConflictDetail])> {
         let mut result = Metadata::default();
         if settings.exif
             && let Some(exif) = &self.exif
@@ -388,7 +392,7 @@ impl ResizeSource {
             result.xmp = Some(bytes);
             return Ok((result, conflicts));
         }
-        Ok((result, 0))
+        Ok((result, &[]))
     }
 
     pub(crate) fn prepare(
@@ -405,7 +409,7 @@ impl ResizeSource {
         let xmp_orientation = self
             .xmp
             .as_ref()
-            .map(|xmp| xmp.orientation(settings.metadata.xmp_conflict, exif_orientation))
+            .map(|xmp| xmp.orientation(settings.metadata, exif_orientation))
             .transpose()?
             .flatten();
         let applied_orientation = xmp_orientation.map(|xmp| exif_orientation.unwrap_or(xmp));
@@ -492,7 +496,21 @@ impl ResizeSource {
                         xmp: metadata.xmp.is_some(),
                     },
                 ),
-                xmp_conflicts_resolved: (conflicts > 0).then_some(conflicts),
+                xmp_conflicts_resolved: (!conflicts.is_empty()).then_some(conflicts.len()),
+                xmp_conflicts: if conflicts.is_empty() {
+                    None
+                } else {
+                    Some(
+                        conflicts
+                            .iter()
+                            .map(|c| c.for_output(output_width, output_height))
+                            .collect::<Result<_>>()?,
+                    )
+                },
+                xmp_orientation_conflict: self
+                    .xmp
+                    .as_ref()
+                    .and_then(|xmp| xmp.orientation_conflict()),
                 icc_action: self.icc.as_ref().map(|p| {
                     if p.is_gray() && ext == "webp" {
                         IccAction::GrayToSrgb
@@ -508,7 +526,7 @@ impl ResizeSource {
         if should_skip(&plan)? {
             return Ok(skipped(plan));
         }
-        let resize = plan.resize.expect("Größenplan");
+        let resize = plan.resize.as_ref().expect("Größenplan");
         let geometry = resize.settings.geometry(
             plan.width,
             plan.height,

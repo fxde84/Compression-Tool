@@ -215,6 +215,12 @@ pub fn plan_job_cancellable(
                 None => prepare_original(&source, &destination, preset, output.quality)
                     .map(|(plan, _)| plan),
             }
+            .map_err(|mut err| {
+                if let Some(conflict) = err.downcast_mut::<crate::XmpConflictError>() {
+                    conflict.destination = destination.clone();
+                }
+                err
+            })
             .with_context(|| {
                 format!(
                     "Ausgabe planen: {} → {}",
@@ -237,7 +243,7 @@ fn run_output(
     resize_source: Option<&ResizeSource>,
     expected: &Plan,
 ) -> Result<Report> {
-    if let Some(resize) = expected.resize {
+    if let Some(resize) = &expected.resize {
         let resize_source = resize_source.context("Skalierungsquelle fehlt")?;
         let actual = resize_source.prepare(
             source,

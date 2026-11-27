@@ -206,6 +206,28 @@ Die Vorrangwahl gilt für Widersprüche zwischen den beiden Quellen. Fehler beim
 
 Beim Entfernen eines Pakets am Blockende wird der EXIF-Block kürzer. Liegen weitere Daten dahinter, überschreibt der Kern die Paketbytes mit Nullen, damit vorhandene Offsets etwa zu Herstellerdaten gültig bleiben. Übersteigt der verbleibende EXIF-Block die JPEG-Segmentgrenze, meldet die Planung das bei gewählter EXIF-Übernahme.
 
+#### XMP-Konfliktbericht
+
+Für jedes Ziel mit aufgelösten Feldkonflikten enthält der Plan `resize.xmp_conflicts`. Im Laufbericht steht dieselbe Liste unter `outputs[].plan.resize.xmp_conflicts`. Im folgenden Eintrag gewinnt für den deutschen Titel der Wert aus EXIF-Tag 700.
+
+```json
+{
+  "subject": "",
+  "path": ["{http://purl.org/dc/elements/1.1/}title"],
+  "language": "de",
+  "native": {"literal": {"text": "Küste"}},
+  "tag_700": {"literal": {"text": "Hafen"}},
+  "selected_source": "tag_700",
+  "selected_value": {"literal": {"text": "Hafen"}}
+}
+```
+
+`subject` bezeichnet die RDF-Bildbeschreibung. Jeder Schritt in `path` enthält den Namensraum und den lokalen Feldnamen. Bei qualifizierten Werten kann der Pfad bis zu `rdf:value` reichen. `language` bezeichnet bei Sprachalternativen die betroffene Übersetzung. Beide Quellwerte erscheinen vollständig als RDF-Werte. Text kann Sprache, Leerraumbehandlung und Datentyp tragen. Relative Verweise werden anhand der XML-Basis aufgelöst. URI, Struktur und Listen haben eigene JSON-Schlüssel. Bei einer geordneten Liste bleiben alle Einträge in ihrer Reihenfolge sichtbar.
+
+Bei einem Konflikt um Ausrichtung oder Bildmaße zeigt `selected_value` den gewählten Quellwert. `normalized_text` nennt den Wert für die Zieldatei, etwa `"1"` nach einer Drehung oder `"600"` für die neue Breite. Bei zwei verschiedenen XMP-Drehhinweisen zeigt `resize.xmp_orientation_conflict` beide Zahlen, auch wenn das Ziel XMP entfernt. `resize.applied_orientation` gibt die angewandte Ausrichtung an.
+
+Stoppt die Regel `error` die Planung, enthält die Fehlerantwort `destination` und die Liste `xmp_conflicts` für das blockierte Ziel. Bei gewählter XMP-Übernahme führt sie alle widersprüchlichen RDF-Felder der beiden gültigen Pakete auf. `selected_source` und `selected_value` sind dann `null`. Ältere gespeicherte Pläne mit Konfliktanzahl lassen sich weiter ausführen. Der Lauf ergänzt die Details aus der geprüften Quelldatei.
+
 #### Adobe Extended XMP
 
 Mit `resize.metadata.xmp` übernimmt jedes Ziel die Eigenschaften des gesamten Pakets. Ein JPEG-Ziel schreibt bis 65.502 Byte Standard-XMP. Bei größeren Paketen entfernt der Kern zuerst äußere Füllzeichen. Reicht der Platz weiterhin nicht, verschiebt er die größten vollständigen RDF-Eigenschaften in das Erweiterungspaket. Listen, Sprachvarianten und strukturierte Werte bleiben dabei zusammen. Das Standardpaket erhält die Kennung `xmpNote:HasExtendedXMP`. Bei einer einzelnen sehr großen Eigenschaft kann der Verweis allein im Standardpaket stehen. Programme mit Extended-XMP-Unterstützung lesen beide Teile. [Adobe XMP Specification, Part 3, Abschnitt 1.1.3.1](https://developer.adobe.com/xmp/docs/xmp-specifications/)
