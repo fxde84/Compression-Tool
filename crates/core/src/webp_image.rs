@@ -1,6 +1,6 @@
 use crate::{Candidate, Preset, png_image::MAX_BYTES};
 use anyhow::{Context, Result, bail, ensure};
-use webp::{BitstreamFeatures, Decoder, Encoder, WebPConfig};
+use webp::{BitstreamFeatures, Encoder, WebPConfig};
 
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct Metadata {
@@ -13,7 +13,7 @@ pub(crate) struct Image {
     pub width: u32,
     pub height: u32,
     pub alpha: bool,
-    pub pixels: Vec<u8>, // Packed RGB8 or straight (unassociated) RGBA8
+    pub pixels: Vec<u8>, // Straight (unassociated) RGBA8, including RGB at alpha zero.
     pub metadata: Metadata,
     pub source_is_vp8: bool,
 }
@@ -117,6 +117,14 @@ fn parse(data: &[u8]) -> Result<Container<'_>> {
             "WebP-Alphablock passt nicht zum Header"
         );
     }
+    ensure!(
+        if kind == b"VP8L" {
+            payload.first() == Some(&0x2f)
+        } else {
+            payload.get(3..6) == Some(&[0x9d, 0x01, 0x2a])
+        },
+        "WebP-Bilddaten passen nicht zum Blocktyp"
+    );
     let f = BitstreamFeatures::new(payload).context("Ungültige WebP-Bilddaten")?;
     check_dimensions(f.width(), f.height())?;
     if let Some(header) = c.header {
@@ -131,14 +139,30 @@ fn parse(data: &[u8]) -> Result<Container<'_>> {
 
 pub fn read(bytes: &[u8]) -> Result<Image> {
     let c = parse(bytes)?;
-    let decoded = Decoder::new(bytes)
-        .decode()
-        .context("WebP konnte nicht dekodiert werden")?;
+    let f = BitstreamFeatures::new(bytes).context("Ungültiger WebP-Header")?;
+    let (width, height) = (f.width(), f.height());
+    check_dimensions(width, height)?;
+    let stride = width as usize * 4;
+    let mut pixels = vec![0u8; stride * height as usize];
+    // VP8L's alpha_is_used bit is only a hint. Always request all four channels.
+    // Both slices live for the entire call. The dimension check bounds stride
+    // and the writable buffer, whose exact length is passed to the decoder.
+    let result = unsafe {
+        libwebp_sys::WebPDecodeRGBAInto(
+            bytes.as_ptr(),
+            bytes.len(),
+            pixels.as_mut_ptr(),
+            pixels.len(),
+            stride as i32,
+        )
+    };
+    ensure!(!result.is_null(), "WebP konnte nicht dekodiert werden");
+    let alpha = f.has_alpha() || pixels[3..].iter().step_by(4).any(|v| *v != 255);
     Ok(Image {
-        width: decoded.width(),
-        height: decoded.height(),
-        alpha: decoded.is_alpha(),
-        pixels: decoded.to_vec(),
+        width,
+        height,
+        alpha,
+        pixels,
         metadata: Metadata {
             icc: c.icc.map(<[u8]>::to_vec),
             exif: c.exif.map(<[u8]>::to_vec),
@@ -225,11 +249,7 @@ pub fn encode(
         Preset::Thorough => 6,
     };
     config.alpha_quality = 100;
-    let encoder = if image.alpha {
-        Encoder::from_rgba(&image.pixels, image.width, image.height)
-    } else {
-        Encoder::from_rgb(&image.pixels, image.width, image.height)
-    };
+    let encoder = Encoder::from_rgba(&image.pixels, image.width, image.height);
     let encoded = encoder
         .encode_advanced(&config)
         .map_err(|e| anyhow::anyhow!("WebP-Kodierung fehlgeschlagen: {e:?}"))?;
@@ -250,15 +270,10 @@ pub fn encode(
             "WebP-Pixelprüfung fehlgeschlagen"
         );
     } else {
-        let alpha_matches = match (image.alpha, check.alpha) {
-            (true, true) => image.pixels[3..]
-                .iter()
-                .step_by(4)
-                .eq(check.pixels[3..].iter().step_by(4)),
-            (true, false) => image.pixels[3..].iter().step_by(4).all(|v| *v == 255),
-            (false, true) => check.pixels[3..].iter().step_by(4).all(|v| *v == 255),
-            (false, false) => true,
-        };
+        let alpha_matches = image.pixels[3..]
+            .iter()
+            .step_by(4)
+            .eq(check.pixels[3..].iter().step_by(4));
         ensure!(
             check.source_is_vp8 && alpha_matches,
             "WebP-Prüfung von Modus oder Alpha fehlgeschlagen"

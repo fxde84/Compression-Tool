@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 anyhow = "1"
 crc32fast = "1"
+libwebp-sys = { version = "=0.9.6", default-features = false }
 oxipng = { version = "=10.2.1", default-features = false }
 png = "0.18.1"
 serde = { version = "1", features = ["derive"] }

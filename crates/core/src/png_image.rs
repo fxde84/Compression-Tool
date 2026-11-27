@@ -207,6 +207,12 @@ pub fn for_webp(data: &[u8]) -> Result<crate::webp_image::Image> {
     ];
     reader.next_frame(&mut pixels)?;
     reader.finish()?;
+    if !alpha {
+        pixels = pixels
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect();
+    }
     Ok(Image {
         width,
         height,

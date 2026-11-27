@@ -76,12 +76,28 @@ def check(binary, folder):
     assert report["status"] == "reencoded" and report["plan"]["quality"] == 0
     verify(new, False)
 
+    # VP8L permits a false alpha hint even when alpha samples are present.
+    plain = folder / "plain.webp"
+    image.save(plain, lossless=True, exact=True)
+    raw = bytearray(plain.read_bytes())
+    assert raw[12:16] == b"VP8L" and raw[24] & 16
+    raw[24] &= ~16
+    plain.write_bytes(raw)
+    plan = invoke(binary, "plan", plain, folder / "with-alpha.webp", "--webp-lossy", "75")
+    assert plan["color_type"] == "Rgba"
+    invoke(binary, "run", plain, folder / "with-alpha.webp", "--webp-lossy", "75")
+    with Image.open(folder / "with-alpha.webp") as result:
+        assert result.getchannel("A").tobytes() == raster[3::4]
+
     # A requested conversion must produce WebP even when the file grows.
     tiny = folder / "tiny.png"
-    Image.new("RGB", (1, 1), "navy").save(tiny)
+    Image.frombytes("RGB", (4, 4), bytes(v for y in range(4) for x in range(4) for v in
+                    (x * 71 + y * 3, x * 3 + y * 11, x * 13 + y * 59))).save(tiny)
     big = folder / "tiny-lossy.webp"
     report = invoke(binary, "run", tiny, big, "--webp-lossy", "100")
-    assert report["saved_bytes"] is None and Image.open(big).format == "WEBP"
+    assert report["output_bytes"] > report["plan"]["input_bytes"] and report["saved_bytes"] is None
+    with Image.open(big) as result:
+        assert result.format == "WEBP"
     opaque = folder / "opaque.png"
     Image.new("RGBA", (4, 3), (3, 4, 5, 255)).save(opaque)
     out = folder / "opaque.webp"
