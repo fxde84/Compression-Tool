@@ -42,6 +42,8 @@ jobs:
         run: python tests/integration/metadata_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Stapel unterbrechen und fortsetzen
         run: python tests/integration/cancel_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Adobe Extended XMP über Formatwechsel prüfen
+        run: python tests/integration/extended_xmp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Lizenzhinweise zum Build beilegen
         shell: python
         run: |
@@ -53,6 +55,9 @@ jobs:
           dest.mkdir(parents=True, exist_ok=True)
           shutil.copyfile(roots["lcms2"] / "LICENSE", dest / "rust-lcms2-LICENSE")
           shutil.copyfile(roots["lcms2-sys"] / "vendor/LICENSE", dest / "LittleCMS-LICENSE")
+          dest = Path("target/release/licenses/md5")
+          dest.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(roots["md5"] / "LICENSE.md", dest / "LICENSE.md")
           native = roots["turbojpeg-sys"] / "libjpeg-turbo"
           dest = Path("target/release/licenses/jpeg")
           dest.mkdir(parents=True, exist_ok=True)

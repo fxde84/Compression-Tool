@@ -179,9 +179,11 @@ def check_limits(binary, root):
     src, recipe = root / "limit.png", root / "limit.json"
     dest = root / "blocked" / "large.jpg"
     save_source(src, image, camera(6), packet(6, 48, 32, padding=65535), compressed=True)
-    write_json(recipe, job((src.name, [output(dest, keep_xmp=True)])))
-    assert "APP1" in invoke(binary, "run", "--job", recipe, code=1)["message"]
-    assert not dest.parent.exists()
+    compact = root / "unpadded.jpg"
+    write_json(recipe, job((src.name, [output(compact, keep_xmp=True)])))
+    assert invoke(binary, "run", "--job", recipe)["outputs"][0]["verified"]
+    with Image.open(compact) as im:
+        assert len(read_xmp(im)) < 65502 and ET.fromstring(read_xmp(im)) is not None
     write_json(recipe, job((src.name, [output(root / "without-xmp.jpg", keep_exif=True)])))
     assert invoke(binary, "run", "--job", recipe)["outputs"][0]["verified"]
     for bad in (b"<open>", packet(9, 48, 32)):

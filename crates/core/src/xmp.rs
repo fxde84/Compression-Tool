@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use roxmltree::{Attribute, Document, Node, ParsingOptions};
 use std::ops::Range;
+pub(crate) mod jpeg;
 
 pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 const TIFF: &str = "http://ns.adobe.com/tiff/1.0/";
@@ -22,7 +23,7 @@ impl Field {
             (Some(TIFF), "ImageWidth") | (Some(EXIF), "PixelXDimension") => Some(Self::Width),
             (Some(TIFF), "ImageLength") | (Some(EXIF), "PixelYDimension") => Some(Self::Height),
             (Some(NOTE), "HasExtendedXMP") => {
-                anyhow::bail!("Extended XMP wird noch nicht unterstützt")
+                anyhow::bail!("XMP-Verweis ohne zugehöriges Extended XMP")
             }
             _ => None,
         })
@@ -42,6 +43,18 @@ fn attribute_range(text: &str, attr: Attribute) -> Range<usize> {
 }
 
 fn property_value<'a>(node: Node<'a, '_>, packet: &str) -> Result<(Range<usize>, &'a str)> {
+    let container = node
+        .children()
+        .find(|n| n.has_tag_name((RDF, "Description")))
+        .unwrap_or(node);
+    let mut qualified = container
+        .children()
+        .filter(|n| n.has_tag_name((RDF, "value")));
+    let node = qualified.next().unwrap_or(node);
+    ensure!(
+        qualified.next().is_none(),
+        "Mehrdeutiger XMP-Eigenschaftswert"
+    );
     if let Some(attr) = node.attribute_node((RDF, "resource")) {
         ensure!(!node.has_children(), "Mehrdeutiger XMP-Eigenschaftswert");
         return Ok((attribute_range(packet, attr), attr.value()));
@@ -65,14 +78,7 @@ impl Packet {
     pub fn parse(bytes: Vec<u8>) -> Result<Self> {
         ensure!(bytes.len() <= MAX_BYTES, "XMP-Paket überschreitet 8 MiB");
         let text = String::from_utf8(bytes).context("XMP erfordert UTF-8")?;
-        let doc = Document::parse_with_options(
-            &text,
-            ParsingOptions {
-                nodes_limit: 250_000,
-                ..Default::default()
-            },
-        )
-        .context("Ungültiges XMP-XML")?;
+        let doc = document(&text)?;
         let mut edits = Vec::new();
         let mut orientation = None;
         let mut record = |field: Field, range: Range<usize>, value: &str| -> Result<()> {
@@ -109,16 +115,7 @@ impl Packet {
                 if let Some(field) =
                     Field::named(node.tag_name().namespace(), node.tag_name().name())?
                 {
-                    let value_node = node
-                        .children()
-                        .find(|n| n.has_tag_name((RDF, "Description")))
-                        .unwrap_or(node);
-                    let mut qualified = value_node
-                        .children()
-                        .filter(|n| n.has_tag_name((RDF, "value")));
-                    let value = qualified.next().unwrap_or(node);
-                    ensure!(qualified.next().is_none(), "Mehrdeutiges XMP-Bildfeld");
-                    let (range, value) = property_value(value, &text)?;
+                    let (range, value) = property_value(node, &text)?;
                     record(field, range, value)?;
                 }
             }
@@ -151,4 +148,16 @@ impl Packet {
         );
         Ok(out.into_bytes())
     }
+}
+
+fn document(text: &str) -> Result<Document<'_>> {
+    ensure!(text.len() <= MAX_BYTES, "XMP-Paket überschreitet 8 MiB");
+    Document::parse_with_options(
+        text,
+        ParsingOptions {
+            nodes_limit: 250_000,
+            ..Default::default()
+        },
+    )
+    .context("Ungültiges XMP-XML")
 }
