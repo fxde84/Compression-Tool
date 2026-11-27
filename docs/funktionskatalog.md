@@ -20,7 +20,20 @@ Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. J
 | PNG | Statische PNGs lesen und verlustfrei schreiben. Originaloptimierung mit mehreren Aufwandsstufen. | Farbtyp, Farbtiefe einschließlich 16 Bit, ICC und Alpha nach Vorgabe prüfen. APNG separat erfassen. |
 | JPEG | Vorhandene DCT-JPEGs ohne neue Quantisierung optimieren. Neue JPEGs nach expliziter Wahl verlustbehaftet schreiben. | ICC und Orientierung berücksichtigen. JPEG besitzt keinen Alphakanal. Bei gefordertem Alpha bereits in der Planung ablehnen. |
 | WebP | Statische WebP-Bilder lesen. Exakte verlustfreie RGBA8-Ausgabe und bewusst gewählte verlustbehaftete Ausgabe anbieten. | Unsichtbare RGB-Werte, ICC, EXIF und XMP nach gewähltem Profil prüfen. Bei gefordertem Erhalt von 16 Bit oder mehreren Frames ungeeignete Ausgaben ablehnen. |
-| Erweiterungen | TIFF, GIF, AVIF, Animation und Mehrseitenbilder einzeln bewerten. | Erst nach Nachweis der Fähigkeiten je Richtung, Farbtiefe, Profil und Framezahl freigeben. Für Photoshop zunächst exportierte Bilder verwenden. |
+
+### Beschlossene Reihenfolge für weitere Formate
+
+Diese fünf Formate sind für den Ausbau vorgesehen. Die Reihenfolge beginnt bei Einzelbildern, für die bereits Referenzen zu Farbtiefe, Farbprofilen und Transparenz vorliegen. Animationen erfordern zusätzlich eine Vorschau und Prüfung des gesamten zeitlichen Ablaufs.
+
+| Reihenfolge | Geplanter Umfang | Reproduzierbare Abnahme |
+| --- | --- | --- |
+| 1. TIFF | Einseitige TIFFs für Scans und Fotobearbeitung verlustfrei schreiben und lesen. Mit 8 und 16 Bit pro Kanal beginnen. | Einen 16-Bit-Verlauf mit ICC-Profil und abgestuftem Alpha als TIFF ausgeben, unabhängig dekodieren und mit den ursprünglichen Kanalwerten vergleichen. Einen mehrseitigen Scan als solchen erkennen und die Einschränkung in der Planung melden, bis alle Seiten unterstützt werden. |
+| 2. AVIF | Statische Webbilder ausgeben. Verlustfreie Kodierung und eine ausdrücklich gewählte Qualitätsstufe für kleinere Galeriebilder getrennt anbieten. | Ein Foto und ein transparentes Farbmuster exportieren. Bei verlustfreier Ausgabe alle dekodierten Farb- und Alphawerte exakt vergleichen. Beim Qualitätsmodus Dateigröße und Farbabweichung gegenüber der Referenz erfassen. |
+| 3. HEIC/HEIF | Zuerst HEIC-Fotos vom iPhone als Quelle für JPEG- und AVIF-Ausgaben einlesen. Anschließend HEIC als eigenes Ausgabeformat ergänzen. | Ein orientiertes HEIC-Referenzfoto mit Farbkennzeichnung und Aufnahmedatum konvertieren. Ausrichtung, Farbdarstellung und gewählte Metadaten prüfen. Für den späteren Export die erzeugte HEIC-Datei mit einem zweiten Decoder öffnen. |
+| 4. JPEG XL | Fotos als JPEG XL ausgeben. Für bestehende JPEG-Archive zusätzlich die reversible Umwandlung in Originalgröße vorsehen. | Bei einem verlustfrei kodierten Referenzbild die dekodierten Pixel vergleichen. Beim Archivmodus ein geeignetes JPEG samt Metadaten rekonstruieren und die vollständige Datei bytegenau mit der Quelle vergleichen. |
+| 5. GIF | Statische und animierte GIFs ausgeben. Für Animationen Bildfolge, Einzelbilddauer und Wiederholung durch die Verarbeitung führen. | Eine kurze Referenzanimation mit Transparenz, Teilbildern und unterschiedlichen Standzeiten skalieren. Alle zusammengesetzten Einzelbilder, ihre Dauer und die Schleifeneinstellung unabhängig auslesen und mit den Sollwerten vergleichen. |
+
+Die Formatmatrix weist Lesen und Schreiben je Plattform getrennt aus. Unterstützte Farbtiefen, Profile, Metadaten, Seiten und Einzelbilder werden je Richtung nach ihrem Referenztest eingetragen. Für Photoshop dienen zunächst exportierte Bilder als Quelle.
 
 ## Gemeinsame Bedien- und Abnahmeregeln
 
