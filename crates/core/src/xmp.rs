@@ -1,5 +1,7 @@
+use crate::XmpConflict;
 use anyhow::{Context, Result, ensure};
 use roxmltree::{Attribute, Document, Node, ParsingOptions};
+use std::cell::OnceCell;
 use std::ops::Range;
 pub(crate) mod jpeg;
 mod reconcile;
@@ -38,51 +40,106 @@ pub(crate) struct Packet {
 }
 
 pub(crate) struct Source {
-    pub orientation: Option<u8>,
-    packet: Result<Packet>,
+    packet: Packet,
+    second: Option<Box<EmbeddedPacket>>,
+}
+
+type MergedPacket = OnceCell<Result<(Packet, usize)>>;
+
+struct EmbeddedPacket {
+    packet: Packet,
+    strict: MergedPacket,
+    prefer_native: MergedPacket,
+    prefer_tag: MergedPacket,
 }
 
 impl Source {
-    pub fn normalized(&self, width: u32, height: u32) -> Result<Vec<u8>> {
-        self.packet
+    fn orientations(&self) -> (Option<u8>, Option<u8>) {
+        (
+            self.packet.orientation,
+            self.second.as_ref().and_then(|tag| tag.packet.orientation),
+        )
+    }
+
+    pub fn common_orientation(&self) -> Option<u8> {
+        let (first, second) = self.orientations();
+        match (first, second) {
+            (Some(a), Some(b)) if a != b => None,
+            _ => first.or(second),
+        }
+    }
+
+    pub fn orientation(
+        &self,
+        policy: XmpConflict,
+        exif_orientation: Option<u8>,
+    ) -> Result<Option<u8>> {
+        let (first, second) = self.orientations();
+        if let (Some(a), Some(b)) = (first, second) {
+            ensure!(
+                policy != XmpConflict::Error || exif_orientation.is_some() || a == b,
+                "Widersprüchliche XMP-Ausrichtungen im Bildformat ({a}) und in EXIF-Tag 700 ({b})"
+            );
+        }
+        Ok(if policy == XmpConflict::PreferTag700 {
+            second.or(first)
+        } else {
+            first.or(second)
+        })
+    }
+
+    pub fn normalized(
+        &self,
+        policy: XmpConflict,
+        width: u32,
+        height: u32,
+    ) -> Result<(Vec<u8>, usize)> {
+        let Some(second) = &self.second else {
+            return Ok((self.packet.normalized(width, height)?, 0));
+        };
+        let cache = match policy {
+            XmpConflict::Error => &second.strict,
+            XmpConflict::PreferNative => &second.prefer_native,
+            XmpConflict::PreferTag700 => &second.prefer_tag,
+        };
+        let (packet, conflicts) = cache
+            .get_or_init(|| {
+                reconcile::merge(&self.packet.text, &second.packet.text, policy)
+                    .and_then(|(bytes, count)| {
+                        Ok((
+                            Packet::from_xml(bytes, policy == XmpConflict::Error)?,
+                            count,
+                        ))
+                    })
+                    .context("XMP im Bildformat und in EXIF-Tag 700 zusammenführen")
+            })
             .as_ref()
-            .map_err(|err| anyhow::anyhow!("{err:#}"))?
-            .normalized(width, height)
+            .map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok((packet.normalized(width, height)?, *conflicts))
     }
 }
 
 pub(crate) fn read_sources(
     native: Option<Vec<u8>>,
     embedded: Option<&[u8]>,
-    exif_orientation: Option<u8>,
 ) -> Result<Option<Source>> {
+    let second = match (native.as_deref(), embedded) {
+        (Some(bytes), Some(tag)) if bytes != tag => Some(Box::new(EmbeddedPacket {
+            packet: Packet::parse(tag.to_vec())?,
+            strict: OnceCell::new(),
+            prefer_native: OnceCell::new(),
+            prefer_tag: OnceCell::new(),
+        })),
+        _ => None,
+    };
     let bytes = match (native, embedded) {
-        (Some(bytes), Some(tag)) if bytes != tag => {
-            let native = Packet::parse(bytes)?;
-            let embedded = Packet::parse(tag.to_vec())?;
-            if let (Some(first), Some(second)) = (native.orientation, embedded.orientation) {
-                ensure!(
-                    exif_orientation.is_some() || first == second,
-                    "Widersprüchliche XMP-Ausrichtungen im Bildformat ({first}) und in EXIF-Tag 700 ({second})"
-                );
-            }
-            let orientation = native.orientation.or(embedded.orientation);
-            let packet = reconcile::merge(&native.text, &embedded.text)
-                .and_then(Packet::parse)
-                .context("XMP im Bildformat und in EXIF-Tag 700 zusammenführen");
-            return Ok(Some(Source {
-                orientation,
-                packet,
-            }));
-        }
         (Some(bytes), _) => bytes,
         (None, Some(tag)) => tag.to_vec(),
         (None, None) => return Ok(None),
     };
-    let packet = Packet::parse(bytes)?;
     Ok(Some(Source {
-        orientation: packet.orientation,
-        packet: Ok(packet),
+        packet: Packet::parse(bytes)?,
+        second,
     }))
 }
 
@@ -126,6 +183,12 @@ fn property_value<'a>(node: Node<'a, '_>, packet: &str) -> Result<(Range<usize>,
 
 impl Packet {
     pub fn parse(bytes: Vec<u8>) -> Result<Self> {
+        Self::from_xml(bytes, true)
+    }
+
+    // Input packets always require one consistent orientation. A resolved export may
+    // contain hints on distinct RDF subjects; all of them are reset after rendering.
+    fn from_xml(bytes: Vec<u8>, require_single_orientation: bool) -> Result<Self> {
         ensure!(bytes.len() <= MAX_BYTES, "XMP-Paket überschreitet 8 MiB");
         let text = String::from_utf8(bytes).context("XMP erfordert UTF-8")?;
         let doc = document(&text)?;
@@ -138,7 +201,8 @@ impl Packet {
                     .parse::<u8>()
                     .context("Ungültige XMP-Ausrichtung")?;
                 ensure!(
-                    (1..=8).contains(&v) && orientation.is_none_or(|old| old == v),
+                    (1..=8).contains(&v)
+                        && (!require_single_orientation || orientation.is_none_or(|old| old == v)),
                     "Ungültige oder widersprüchliche XMP-Ausrichtung"
                 );
                 orientation = Some(v);

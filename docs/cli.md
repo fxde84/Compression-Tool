@@ -175,7 +175,7 @@ Enthält das TIFF-Hauptverzeichnis (IFD0) ein UTF-8-Paket in Tag 700 vom Typ `BY
 
 Enthält die Quelle beide Pakete, gleicht die CLI die Angaben vor der Anpassung von Drehhinweis und Bildmaßen ab. Eine Eigenschaft wird durch RDF-Subjekt (`rdf:about`), Namensraum-URI und lokalen Feldnamen bestimmt. Abweichende XML-Präfixe, Attribut- und Elementschreibweisen sowie die Reihenfolge der Felder sind dabei gleichwertig. Relative RDF-Verweise werden anhand von `xml:base` aufgelöst. Ein JPEG-Eingang mit Adobe Extended XMP liefert zunächst das vollständige XMP des Bildformats. [XMP-Datenmodell und RDF-Schreibweisen](https://developer.adobe.com/xmp/docs/xmp-specifications/)
 
-| Inhalt desselben Feldes | Zusammenführung |
+| Inhalt desselben Feldes | Zusammenführung bei der Voreinstellung `error` |
 | --- | --- |
 | Text oder URI | Gleiche Werte erscheinen einmal. Widersprüche meldet die Planung mit Feldname und Wertauszügen. Text und URI sind unterschiedliche Werttypen. |
 | Struktur oder qualifizierter Wert | Fehlende Unterfelder und Qualifikatoren werden ergänzt. Abweichende Angaben im selben Unterfeld lösen einen Konflikt aus. |
@@ -183,7 +183,26 @@ Enthält die Quelle beide Pakete, gleicht die CLI die Angaben vor der Anpassung 
 | Ungeordnete Liste (`rdf:Bag`), etwa Stichwörter | Alle Einträge werden übernommen. Bei Wiederholungen gilt je Wert die höhere Anzahl aus den beiden Paketen. |
 | Geordnete Liste (`rdf:Seq`), etwa Autoren, und Alternativen ohne Sprachschlüssel | Inhalt, Reihenfolge und Länge müssen übereinstimmen. Die Fehlermeldung nennt die erste abweichende Position oder die unterschiedlichen Längen. |
 
-Ein Konflikt verhindert die Planung eines Ziels mit XMP-Übernahme. Ohne XMP-Übernahme ist der Export möglich, wenn die sichtbare Ausrichtung eindeutig ist. Eine vorhandene EXIF-Ausrichtung hat Vorrang. Fehlt sie, müssen vorhandene XMP-Drehhinweise übereinstimmen. Für die Zusammenführung verschiedener Pakete unterstützt die CLI XMP-Bildbeschreibungen in RDF/XML mit bis zu 63 verschachtelten Elementebenen. Nicht unterstützte RDF-Konstrukte, etwa dokumentlokale Blank-Node-Verweise über `rdf:nodeID`, führen bei gewählter XMP-Übernahme zu einer Fehlermeldung.
+Mit `resize.metadata.xmp_conflict` wählt jedes Ziel seine Regel. `error` ist die Voreinstellung und meldet einen Konflikt bei der Planung. `prefer_native` übernimmt bei einem Widerspruch den Wert aus dem XMP-Feld des Bildformats, `prefer_tag_700` den Wert aus dem TIFF-Tag 700. Beide Regeln erhalten ergänzende Angaben aus beiden Quellen. Bei einer Übersetzung entscheidet der Vorrang für die betroffene Sprache, bei einer Struktur für das betroffene Unterfeld. Eine widersprüchliche geordnete Liste wird als Ganzes aus der bevorzugten Quelle übernommen. Ist nur ein Paket vorhanden, verwendet die CLI dieses.
+
+Dieser Auftrag erzeugt zwei gleich große Exporte desselben Originals und wählt für jeden eine andere XMP-Quelle bei Konflikten.
+
+```json
+{
+  "schema_version": 1,
+  "inputs": [{
+    "source": "aufnahme.jpg",
+    "outputs": [
+      {"destination": "bildformat.webp", "resize": {"size": {"mode": "box", "width": 600, "height": 600, "fit": "pad"}, "metadata": {"xmp": true, "xmp_conflict": "prefer_native"}}},
+      {"destination": "tag-700.webp", "resize": {"size": {"mode": "box", "width": 600, "height": 600, "fit": "pad"}, "metadata": {"xmp": true, "xmp_conflict": "prefer_tag_700"}}}
+    ]
+  }]
+}
+```
+
+Bei gewählter XMP-Übernahme nennt `resize.xmp_conflicts_resolved` in Plan und Bericht die Anzahl der durch Vorrang entschiedenen RDF-Wertkonflikte, sobald mindestens einer vorliegt. Eine Liste zählt als ein Wert. Die Drehung richtet sich zuerst nach einem vorhandenen EXIF-Hauptbild-Drehhinweis. Fehlt er, entscheidet bei widersprüchlichen XMP-Drehhinweisen die Regel des jeweiligen Ziels, auch bei abgeschalteter XMP-Übernahme. Mit `error` erfordert diese Drehung eindeutige XMP-Angaben. Der Plan weist die daraus berechneten sichtbaren Quellmaße und Zielmaße aus.
+
+Die Vorrangwahl gilt für Widersprüche zwischen den beiden Quellen. Fehler beim Lesen oder Zusammenführen, etwa fehlerhaftes XML, widersprüchliche Angaben innerhalb eines der zu vergleichenden Pakete oder eine Überschreitung der 8-MiB-Grenze, meldet die CLI weiterhin. Für die Zusammenführung verschiedener Pakete unterstützt sie XMP-Bildbeschreibungen in RDF/XML mit bis zu 63 verschachtelten Elementebenen. Nicht unterstützte RDF-Konstrukte, etwa dokumentlokale Blank-Node-Verweise über `rdf:nodeID`, führen bei gewählter XMP-Übernahme zu einer Fehlermeldung.
 
 Beim Entfernen eines Pakets am Blockende wird der EXIF-Block kürzer. Liegen weitere Daten dahinter, überschreibt der Kern die Paketbytes mit Nullen, damit vorhandene Offsets etwa zu Herstellerdaten gültig bleiben. Übersteigt der verbleibende EXIF-Block die JPEG-Segmentgrenze, meldet die Planung das bei gewählter EXIF-Übernahme.
 

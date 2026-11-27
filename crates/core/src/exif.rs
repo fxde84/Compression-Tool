@@ -287,17 +287,21 @@ impl Exif {
     }
 }
 
-/// Copy whole native pixels (RGBA8 or RGBA16), including hidden color and alpha.
-pub(crate) fn orient(input: Image<'static>, orientation: u8) -> Image<'static> {
-    if orientation == 1 {
-        return input;
-    }
-    let (width, height) = (input.width(), input.height());
-    let (out_w, out_h) = if orientation >= 5 {
+pub(crate) fn oriented_size(width: u32, height: u32, orientation: u8) -> (u32, u32) {
+    if orientation >= 5 {
         (height, width)
     } else {
         (width, height)
-    };
+    }
+}
+
+/// Copy whole native pixels (RGBA8 or RGBA16), including hidden color and alpha.
+pub(crate) fn orient(input: &Image<'static>, orientation: u8) -> Image<'static> {
+    if orientation == 1 {
+        return input.copy();
+    }
+    let (width, height) = (input.width(), input.height());
+    let (out_w, out_h) = oriented_size(width, height, orientation);
     let mut output = Image::new(out_w, out_h, input.pixel_type());
     let bytes = input.pixel_type().size();
     let source = input.buffer();

@@ -58,7 +58,7 @@ pub struct ResizeSettings {
     pub allow_upscale: bool,
     #[serde(default)]
     pub resampling: Resampling,
-    #[serde(default, skip_serializing_if = "MetadataSettings::omit_both")]
+    #[serde(default, skip_serializing_if = "MetadataSettings::is_default")]
     pub metadata: MetadataSettings,
 }
 
@@ -67,12 +67,37 @@ pub struct ResizeSettings {
 pub struct MetadataSettings {
     pub exif: bool,
     pub xmp: bool,
+    #[serde(skip_serializing_if = "XmpConflict::is_error")]
+    pub xmp_conflict: XmpConflict,
 }
 
 impl MetadataSettings {
-    fn omit_both(&self) -> bool {
-        !self.exif && !self.xmp
+    fn is_default(&self) -> bool {
+        *self == Self::default()
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XmpConflict {
+    #[default]
+    Error,
+    PreferNative,
+    #[serde(rename = "prefer_tag_700")]
+    PreferTag700,
+}
+
+impl XmpConflict {
+    fn is_error(&self) -> bool {
+        *self == Self::Error
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetadataOutput {
+    pub exif: bool,
+    pub xmp: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -90,7 +115,9 @@ pub struct Resize {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_orientation: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metadata_output: Option<MetadataSettings>,
+    pub metadata_output: Option<MetadataOutput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xmp_conflicts_resolved: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +299,7 @@ impl Raster {
 
 pub(crate) struct ResizeSource {
     image: Raster,
+    raster_orientation: u8,
     intent: png::SrgbRenderingIntent,
     format: &'static str,
     icc: Option<IccProfile>,
@@ -305,10 +333,14 @@ impl ResizeSource {
         let exif = metadata.exif.map(crate::exif::Exif::parse).transpose()?;
         let embedded = exif.as_ref().and_then(crate::exif::Exif::embedded_xmp);
         let exif_orientation = exif.as_ref().and_then(|e| e.orientation);
-        let xmp = crate::xmp::read_sources(metadata.xmp, embedded, exif_orientation)?;
-        let orientation = exif_orientation.or_else(|| xmp.as_ref().and_then(|p| p.orientation));
-        if let Some(orientation) = orientation {
-            image.pixels = crate::exif::orient(image.pixels, orientation);
+        let xmp = crate::xmp::read_sources(metadata.xmp, embedded)?;
+        // Rotate once when all outputs share the same display orientation. Otherwise
+        // keep the encoded layout so each target can select its own reference.
+        let raster_orientation = exif_orientation
+            .or_else(|| xmp.as_ref().and_then(|p| p.common_orientation()))
+            .unwrap_or(1);
+        if raster_orientation != 1 {
+            image.pixels = crate::exif::orient(&image.pixels, raster_orientation);
         }
         let gray = matches!(
             image.color,
@@ -320,6 +352,7 @@ impl ResizeSource {
             .transpose()?;
         Ok(Self {
             image,
+            raster_orientation,
             intent,
             format,
             icc,
@@ -328,26 +361,34 @@ impl ResizeSource {
         })
     }
 
+    fn pending_rotation(&self, applied: Option<u8>) -> u8 {
+        if self.raster_orientation == 1 {
+            applied.unwrap_or(1)
+        } else {
+            1
+        }
+    }
+
     fn output_metadata(
         &self,
         settings: MetadataSettings,
         width: u32,
         height: u32,
-    ) -> Result<Metadata> {
+    ) -> Result<(Metadata, usize)> {
         let mut result = Metadata::default();
         if settings.exif
             && let Some(exif) = &self.exif
         {
             result.exif = exif.normalized(width, height)?;
         }
-        if settings.xmp {
-            result.xmp = self
-                .xmp
-                .as_ref()
-                .map(|p| p.normalized(width, height))
-                .transpose()?;
+        if settings.xmp
+            && let Some(source) = &self.xmp
+        {
+            let (bytes, conflicts) = source.normalized(settings.xmp_conflict, width, height)?;
+            result.xmp = Some(bytes);
+            return Ok((result, conflicts));
         }
-        Ok(result)
+        Ok((result, 0))
     }
 
     pub(crate) fn prepare(
@@ -360,10 +401,23 @@ impl ResizeSource {
     ) -> Result<Plan> {
         let (destination, destination_exists) = check_destination(&source.path, destination)?;
         let pixels = &self.image.pixels;
-        let (width, height) = (pixels.width(), pixels.height());
+        let exif_orientation = self.exif.as_ref().and_then(|e| e.orientation);
+        let xmp_orientation = self
+            .xmp
+            .as_ref()
+            .map(|xmp| xmp.orientation(settings.metadata.xmp_conflict, exif_orientation))
+            .transpose()?
+            .flatten();
+        let applied_orientation = xmp_orientation.map(|xmp| exif_orientation.unwrap_or(xmp));
+        let (width, height) = crate::exif::oriented_size(
+            pixels.width(),
+            pixels.height(),
+            self.pending_rotation(applied_orientation),
+        );
         let geometry = settings.geometry(width, height, pixels.pixel_type(), self.icc.is_some())?;
         let (output_width, output_height) = geometry.output;
-        let metadata = self.output_metadata(settings.metadata, output_width, output_height)?;
+        let (metadata, conflicts) =
+            self.output_metadata(settings.metadata, output_width, output_height)?;
         if settings.resampling == Resampling::Smooth && geometry.content != (width, height) {
             ensure!(
                 self.icc.as_ref().is_none_or(IccProfile::can_filter),
@@ -430,16 +484,15 @@ impl ResizeSource {
                 output_width,
                 output_height,
                 exif_orientation: self.exif.as_ref().map(|e| e.orientation.unwrap_or(1)),
-                xmp_orientation: self.xmp.as_ref().and_then(|p| p.orientation),
-                applied_orientation: self
-                    .xmp
-                    .as_ref()
-                    .and_then(|p| p.orientation)
-                    .map(|v| self.exif.as_ref().and_then(|e| e.orientation).unwrap_or(v)),
-                metadata_output: (!settings.metadata.omit_both()).then_some(MetadataSettings {
-                    exif: metadata.exif.is_some(),
-                    xmp: metadata.xmp.is_some(),
-                }),
+                xmp_orientation,
+                applied_orientation,
+                metadata_output: (settings.metadata.exif || settings.metadata.xmp).then_some(
+                    MetadataOutput {
+                        exif: metadata.exif.is_some(),
+                        xmp: metadata.xmp.is_some(),
+                    },
+                ),
+                xmp_conflicts_resolved: (conflicts > 0).then_some(conflicts),
                 icc_action: self.icc.as_ref().map(|p| {
                     if p.is_gray() && ext == "webp" {
                         IccAction::GrayToSrgb
@@ -464,13 +517,14 @@ impl ResizeSource {
         )?;
         let image = resize_pixels(
             &self.image,
+            self.pending_rotation(resize.applied_orientation),
             &geometry,
             resize.settings.resampling,
             self.icc.as_ref(),
         )?;
         let (output_width, output_height) = (image.pixels.width(), image.pixels.height());
         let output_bit_depth = image.depth() as u8;
-        let metadata =
+        let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
             Operation::ResizeToPngLossless => {
@@ -576,16 +630,18 @@ pub struct Compression {
 
 fn resize_pixels(
     source: &Raster,
+    rotation: u8,
     geometry: &Geometry,
     resampling: Resampling,
     icc: Option<&IccProfile>,
 ) -> Result<Raster> {
     let (width, height) = geometry.output;
     let (content_width, content_height) = geometry.content;
-    let input = &source.pixels;
+    let oriented = (rotation != 1).then(|| crate::exif::orient(&source.pixels, rotation));
+    let input = oriented.as_ref().unwrap_or(&source.pixels);
     let pixel_type = input.pixel_type();
     let mut pixels = if (input.width(), input.height()) == geometry.content {
-        input.copy()
+        oriented.unwrap_or_else(|| source.pixels.copy())
     } else {
         let mut output = Image::new(content_width, content_height, pixel_type);
         let mut options = ResizeOptions::new();

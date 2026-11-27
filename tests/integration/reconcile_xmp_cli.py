@@ -145,9 +145,13 @@ def check_combined_limit(binary, root):
                 + b"z" * (4 * 1024**2) + f"</f:{field}></r:Description>".encode())
     src, dest, recipe = root / "limit.webp", root / "too-large.png", root / "limit.json"
     save_source(src, reference(LAYOUT[1], 16), EXIF + camera_with_packet(None, large("a"), "<", 1), large("b"))
-    write_json(recipe, job((src.name, [output(dest, keep_xmp=True)])))
-    assert "8 MiB" in invoke(binary, "plan", "--job", recipe, code=1)["message"]
-    assert not dest.exists()
+    for policy in (None, "prefer_native", "prefer_tag_700"):
+        spec = output(dest, keep_xmp=True)
+        if policy is not None:
+            spec["resize"]["metadata"]["xmp_conflict"] = policy
+        write_json(recipe, job((src.name, [spec])))
+        assert "8 MiB" in invoke(binary, "plan", "--job", recipe, code=1)["message"]
+        assert not dest.exists()
 
 
 def check_extended(binary, root):

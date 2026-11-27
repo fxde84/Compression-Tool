@@ -1,5 +1,6 @@
 //! Reconcile two complete XMP descriptions before normalizing the output geometry.
 use super::{MAX_BYTES, RDF, descriptions, document, escaped, rdf_root};
+use crate::XmpConflict;
 use anyhow::{Context, Result, bail, ensure};
 use oxiri::IriRef;
 use roxmltree::Node;
@@ -10,6 +11,13 @@ use std::fmt::Write;
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 type Name<'a> = (&'a str, &'a str);
 type Fields<'a> = BTreeMap<Name<'a>, Value<'a>>;
+type Subjects<'a> = BTreeMap<String, Fields<'a>>;
+
+#[derive(Default)]
+struct Resolution {
+    policy: XmpConflict,
+    conflicts: usize,
+}
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Value<'a> {
@@ -63,21 +71,20 @@ impl<'a> Value<'a> {
         }
     }
 
-    fn merge(&mut self, other: Self) -> Result<()> {
+    fn merge(&mut self, other: Self, resolution: &mut Resolution) -> Result<()> {
         match (self, other) {
             (Self::Record(left), Self::Record(right))
                 if left.contains_key(&(RDF, "value")) == right.contains_key(&(RDF, "value")) =>
             {
-                merge_fields(left, right)
+                merge_fields(left, right, resolution)
             }
             (Self::Record(left), right) if left.contains_key(&(RDF, "value")) => {
-                insert(left, (RDF, "value"), right)
+                insert(left, (RDF, "value"), right, resolution)
             }
-            (left, Self::Record(mut right)) if right.contains_key(&(RDF, "value")) => {
+            (left, Self::Record(right)) if right.contains_key(&(RDF, "value")) => {
                 let plain = std::mem::replace(left, Self::Record(Fields::new()));
-                insert(&mut right, (RDF, "value"), plain)?;
-                *left = Self::Record(right);
-                Ok(())
+                *left = Self::Record(BTreeMap::from([((RDF, "value"), plain)]));
+                left.merge(Self::Record(right), resolution)
             }
             (left @ Self::Alternatives(_), right @ Self::Languages(_)) if matches!(&*left, Self::Alternatives(v) if v.is_empty()) =>
             {
@@ -95,7 +102,7 @@ impl<'a> Value<'a> {
                             let lang = entry.key().clone();
                             entry
                                 .get_mut()
-                                .merge(item)
+                                .merge(item, resolution)
                                 .with_context(|| format!("Sprache {lang}"))?;
                         }
                     }
@@ -106,6 +113,17 @@ impl<'a> Value<'a> {
                 for (item, count) in right {
                     let n = left.entry(item).or_default();
                     *n = count.max(*n);
+                }
+                Ok(())
+            }
+            // Lists without language keys are a single value. Only a conflict at this
+            // leaf (or between incompatible types) needs the output's source preference.
+            (left, right) if resolution.policy != XmpConflict::Error => {
+                if *left != right {
+                    resolution.conflicts += 1;
+                    if resolution.policy == XmpConflict::PreferTag700 {
+                        *left = right;
+                    }
                 }
                 Ok(())
             }
@@ -141,7 +159,12 @@ impl<'a> Value<'a> {
     }
 }
 
-fn insert<'a>(fields: &mut Fields<'a>, name: Name<'a>, mut value: Value<'a>) -> Result<()> {
+fn insert<'a>(
+    fields: &mut Fields<'a>,
+    name: Name<'a>,
+    mut value: Value<'a>,
+    resolution: &mut Resolution,
+) -> Result<()> {
     match fields.entry(name) {
         Entry::Vacant(entry) => {
             entry.insert(value);
@@ -160,16 +183,20 @@ fn insert<'a>(fields: &mut Fields<'a>, name: Name<'a>, mut value: Value<'a>) -> 
             }
             entry
                 .get_mut()
-                .merge(value)
+                .merge(value, resolution)
                 .with_context(|| format!("XMP-Eigenschaft {{{}}}{}", name.0, name.1))?;
         }
     }
     Ok(())
 }
 
-fn merge_fields<'a>(fields: &mut Fields<'a>, other: Fields<'a>) -> Result<()> {
+fn merge_fields<'a>(
+    fields: &mut Fields<'a>,
+    other: Fields<'a>,
+    resolution: &mut Resolution,
+) -> Result<()> {
     for (name, value) in other {
-        insert(fields, name, value)?;
+        insert(fields, name, value, resolution)?;
     }
     Ok(())
 }
@@ -263,7 +290,7 @@ fn properties<'a>(node: Node<'a, '_>, fields: &mut Fields<'a>, budget: &mut usiz
             .context("XMP-Eigenschaft ohne Namensraum")?;
         let field = value(child, budget)
             .with_context(|| format!("XMP-Eigenschaft {{{ns}}}{}", name.name()))?;
-        insert(fields, (ns, name.name()), field)?;
+        insert(fields, (ns, name.name()), field, &mut Resolution::default())?;
     }
     Ok(())
 }
@@ -340,7 +367,7 @@ fn value<'a>(node: Node<'a, '_>, budget: &mut usize) -> Result<Value<'a>> {
         if fields.is_empty() {
             return Ok(uri);
         }
-        insert(&mut fields, (RDF, "value"), uri)?;
+        insert(&mut fields, (RDF, "value"), uri, &mut Resolution::default())?;
         return Ok(Value::Record(fields));
     }
     if let Some(child) = first {
@@ -368,6 +395,7 @@ fn value<'a>(node: Node<'a, '_>, budget: &mut usize) -> Result<Value<'a>> {
                 &mut nested,
                 (RDF, "type"),
                 Value::Uri(format!("{ns}{}", tag.name())),
+                &mut Resolution::default(),
             )?;
         }
         properties(child, &mut nested, budget)?;
@@ -397,31 +425,46 @@ fn value<'a>(node: Node<'a, '_>, budget: &mut usize) -> Result<Value<'a>> {
     literal(node, text.into(), budget)
 }
 
-pub(super) fn merge(native: &str, embedded: &str) -> Result<Vec<u8>> {
-    let documents = [document(native)?, document(embedded)?];
-    let mut subjects = BTreeMap::<String, Fields>::new();
-    let mut budget = 4 * MAX_BYTES;
-    for doc in &documents {
-        ensure!(
-            doc.descendants()
-                .filter(Node::is_element)
-                .all(|n| n.ancestors().nth(64).is_none()),
-            "XMP-Struktur zum Zusammenführen zu tief verschachtelt"
-        );
-        for desc in descriptions(rdf_root(doc)?)? {
-            let subject = iri(
-                desc,
-                desc.attribute((RDF, "about")).unwrap_or(""),
-                &mut budget,
-            )?;
-            let fields = subjects.entry(subject.clone()).or_default();
-            let attrs = attribute_fields(desc, &["about"], &mut budget)?;
-            merge_fields(fields, attrs)
-                .and_then(|()| properties(desc, fields, &mut budget))
-                .with_context(|| format!("RDF-Bildbeschreibung {subject:?}"))?;
-        }
+fn subjects<'a>(doc: &'a roxmltree::Document<'_>, budget: &mut usize) -> Result<Subjects<'a>> {
+    let mut subjects = Subjects::new();
+    ensure!(
+        doc.descendants()
+            .filter(Node::is_element)
+            .all(|n| n.ancestors().nth(64).is_none()),
+        "XMP-Struktur zum Zusammenführen zu tief verschachtelt"
+    );
+    for desc in descriptions(rdf_root(doc)?)? {
+        let subject = iri(desc, desc.attribute((RDF, "about")).unwrap_or(""), budget)?;
+        let fields = subjects.entry(subject.clone()).or_default();
+        let attrs = attribute_fields(desc, &["about"], budget)?;
+        merge_fields(fields, attrs, &mut Resolution::default())
+            .and_then(|()| properties(desc, fields, budget))
+            .with_context(|| format!("RDF-Bildbeschreibung {subject:?}"))?;
     }
-    serialize(subjects)
+    Ok(subjects)
+}
+
+pub(super) fn merge(native: &str, embedded: &str, policy: XmpConflict) -> Result<(Vec<u8>, usize)> {
+    let native = document(native)?;
+    let embedded = document(embedded)?;
+    let mut budget = 4 * MAX_BYTES;
+    // A source preference can resolve disagreements between packets only. Parse and
+    // validate repeated properties within each packet before combining the two maps.
+    let mut combined = subjects(&native, &mut budget)?;
+    let supplement = subjects(&embedded, &mut budget)?;
+    let mut resolution = Resolution {
+        policy,
+        conflicts: 0,
+    };
+    for (subject, fields) in supplement {
+        merge_fields(
+            combined.entry(subject.clone()).or_default(),
+            fields,
+            &mut resolution,
+        )
+        .with_context(|| format!("RDF-Bildbeschreibung {subject:?}"))?;
+    }
+    Ok((serialize(combined)?, resolution.conflicts))
 }
 
 // Allocate each namespace one prefix across both inputs. A prefix reused by a different

@@ -12,8 +12,8 @@ pub use job::{
     plan_job_cancellable, run_job, run_job_with_progress,
 };
 pub use resize::{
-    Compression, Fit, IccAction, MetadataSettings, Resampling, Resize, ResizeResult,
-    ResizeSettings, Size,
+    Compression, Fit, IccAction, MetadataOutput, MetadataSettings, Resampling, Resize,
+    ResizeResult, ResizeSettings, Size, XmpConflict,
 };
 
 use anyhow::{Context, Result, ensure};
