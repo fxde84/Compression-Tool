@@ -142,3 +142,41 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
         metadata,
     })
 }
+
+pub fn optimize(
+    source_bytes: &[u8],
+    reference: &Fingerprint,
+    preset: crate::Preset,
+) -> Result<crate::Candidate> {
+    use crate::{Candidate, Preset};
+    let level = match preset {
+        Preset::Fast => 1,
+        Preset::Thorough => 4,
+    };
+    let options = oxipng::Options {
+        optimize_alpha: false,
+        scale_16: false,
+        bit_depth_reduction: false,
+        color_type_reduction: false,
+        palette_reduction: false,
+        grayscale_reduction: false,
+        interlace: None,
+        strip: oxipng::StripChunks::None,
+        max_decompressed_size: Some(MAX_BYTES),
+        ..oxipng::Options::from_preset(level)
+    };
+    let candidate = oxipng::optimize_from_memory(source_bytes, &options)?;
+    let reconstructed = if candidate != source_bytes {
+        transplant_idat(source_bytes, &candidate)?
+    } else {
+        None
+    };
+    if candidate == source_bytes {
+        return Ok(Candidate::Original("no_savings"));
+    }
+    Ok(match reconstructed {
+        Some(bytes) if bytes.len() >= source_bytes.len() => Candidate::Original("no_savings"),
+        Some(bytes) if inspect(&bytes)? == *reference => Candidate::Smaller(bytes),
+        _ => Candidate::Original("properties_changed"),
+    })
+}
