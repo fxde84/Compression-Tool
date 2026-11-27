@@ -5,13 +5,15 @@ mod jpeg_image;
 mod png_image;
 mod resize;
 mod webp_image;
+mod xmp;
 
 pub use job::{
     Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport, plan_job,
     plan_job_cancellable, run_job, run_job_with_progress,
 };
 pub use resize::{
-    Compression, Fit, IccAction, Resampling, Resize, ResizeResult, ResizeSettings, Size,
+    Compression, Fit, IccAction, MetadataSettings, Resampling, Resize, ResizeResult,
+    ResizeSettings, Size,
 };
 
 use anyhow::{Context, Result, ensure};
@@ -76,6 +78,21 @@ enum Reference {
     Png(png_image::Fingerprint),
     Jpeg(jpeg_image::Fingerprint),
     Webp(webp_image::Image),
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct Metadata {
+    pub icc: Option<Vec<u8>>,
+    pub exif: Option<Vec<u8>>,
+    pub xmp: Option<Vec<u8>>,
+}
+
+impl Metadata {
+    fn read_exif(&mut self, tiff: &[u8]) -> Result<()> {
+        ensure!(self.exif.is_none(), "Mehrere EXIF-Blöcke");
+        self.exif = Some(tiff.to_vec());
+        Ok(())
+    }
 }
 
 pub struct Prepared {

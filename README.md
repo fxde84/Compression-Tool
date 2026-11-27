@@ -26,6 +26,8 @@ Eingebettete RGB- und Graustufen-ICC-Profile werden beim Skalieren automatisch b
 
 Skalierungsaufträge berücksichtigen alle acht EXIF-Ausrichtungen. Eine Zielbreite, ein Ausschnitt oder ein Rand beziehen sich auf das sichtbare Bild. Die Ausgabe speichert die ausgerichteten Pixel auch beim Wechsel zwischen PNG, JPEG und WebP. [EXIF beim Skalieren](docs/cli.md#exif-beim-skalieren)
 
+Mit `"metadata": {"exif": true, "xmp": true}` im jeweiligen `resize`-Abschnitt übernimmt die CLI beide Metadatenblöcke. Beide Schalter lassen sich einzeln setzen und sind standardmäßig aus. Vorhandene Drehhinweise werden auf 1 gesetzt. [Metadaten je Skalierungsziel](docs/cli.md#metadaten-je-skalierungsziel)
+
 Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Der GitHub-Actions-Lauf für den betreffenden Commit enthält beide ausführbaren Dateien als Build-Artefakte. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
 
 ## Ersten Codec-Versuch ausführen
@@ -49,6 +51,7 @@ python tests/integration/resize_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/icc_resize_cli.py target/release/compression-tool.exe
 python tests/integration/exif_resize_cli.py target/release/compression-tool.exe
+python tests/integration/metadata_resize_cli.py target/release/compression-tool.exe
 python tests/integration/quality_cli.py target/release/compression-tool.exe
 python tests/integration/cancel_cli.py target/release/compression-tool.exe
 ```

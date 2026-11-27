@@ -60,7 +60,8 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "box_fits": ["contain", "pad", "crop", "stretch"], "default_fit": "contain",
                 "allow_upscale": false, "resampling": ["smooth", "nearest"], "default_resampling": "smooth",
                 "working_color_space": "linear_srgb", "resizer": "fast_image_resize 6.2.0",
-                "exif": {"orientations": [1, 2, 3, 4, 5, 6, 7, 8], "orientation_action": "apply_before_resize", "output_exif": "omit"},
+                "exif": {"orientations": [1, 2, 3, 4, 5, 6, 7, 8], "orientation_action": "apply_before_resize", "output_exif": "omit_by_default"},
+                "metadata": {"per_output": true, "default": {"exif": false, "xmp": false}, "source_orientation_priority": ["exif", "xmp"], "retained_orientation": 1},
                 "icc": {"engine": "Little CMS 2", "color_spaces": ["RGB", "GRAY"], "versions": [2, 4], "working_color_spaces": ["linear_profile_channels", "cie_xyz_d50"], "intent": "relative_colorimetric", "gray_webp_output": "srgb"},
                 "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
             },

@@ -1,3 +1,4 @@
+use crate::Metadata;
 use crate::icc::IccProfile;
 use crate::{
     Candidate, Operation, Plan, Preset, Report, Source, check_destination, extension, jpeg_image,
@@ -57,6 +58,21 @@ pub struct ResizeSettings {
     pub allow_upscale: bool,
     #[serde(default)]
     pub resampling: Resampling,
+    #[serde(default, skip_serializing_if = "MetadataSettings::omit_both")]
+    pub metadata: MetadataSettings,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetadataSettings {
+    pub exif: bool,
+    pub xmp: bool,
+}
+
+impl MetadataSettings {
+    fn omit_both(&self) -> bool {
+        !self.exif && !self.xmp
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -69,6 +85,12 @@ pub struct Resize {
     pub icc_action: Option<IccAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exif_orientation: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xmp_orientation: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_orientation: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_output: Option<MetadataSettings>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,26 +270,13 @@ impl Raster {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct ResizeMetadata {
-    pub icc: Option<Vec<u8>>,
-    pub exif_orientation: Option<u8>,
-}
-
-impl ResizeMetadata {
-    pub fn read_exif(&mut self, tiff: &[u8]) -> Result<()> {
-        ensure!(self.exif_orientation.is_none(), "Mehrere EXIF-Blöcke");
-        self.exif_orientation = Some(crate::exif::orientation(tiff)?);
-        Ok(())
-    }
-}
-
 pub(crate) struct ResizeSource {
     image: Raster,
     intent: png::SrgbRenderingIntent,
     format: &'static str,
     icc: Option<IccProfile>,
-    exif_orientation: Option<u8>,
+    exif: Option<crate::exif::Exif>,
+    xmp: Option<crate::xmp::Packet>,
 }
 
 impl ResizeSource {
@@ -277,16 +286,13 @@ impl ResizeSource {
         let (mut image, intent, format, metadata) =
             if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
                 let mut image = webp_image::read(bytes)?;
-                ensure!(
-                    image.metadata.xmp.is_none(),
-                    "Größenänderung unterstützt WebP mit XMP noch nicht"
-                );
-                let mut metadata = ResizeMetadata {
-                    icc: image.metadata.icc.take(),
-                    ..Default::default()
-                };
-                if let Some(exif) = &image.metadata.exif {
-                    metadata.read_exif(exif.strip_prefix(b"Exif\0\0").unwrap_or(exif))?;
+                let mut metadata = std::mem::take(&mut image.metadata);
+                if let Some(tiff) = metadata
+                    .exif
+                    .as_deref()
+                    .and_then(|v| v.strip_prefix(b"Exif\0\0"))
+                {
+                    metadata.exif = Some(tiff.to_vec());
                 }
                 (Raster::from_rgba8(image)?, intent, "webp", metadata)
             } else if bytes.starts_with(&[0xff, 0xd8]) {
@@ -296,7 +302,13 @@ impl ResizeSource {
                 let (image, intent, metadata) = png_image::for_resize(bytes)?;
                 (image, intent, "png", metadata)
             };
-        if let Some(orientation) = metadata.exif_orientation {
+        let exif = metadata.exif.map(crate::exif::Exif::parse).transpose()?;
+        let xmp = metadata.xmp.map(crate::xmp::Packet::parse).transpose()?;
+        let orientation = exif
+            .as_ref()
+            .and_then(|e| e.orientation)
+            .or_else(|| xmp.as_ref().and_then(|p| p.orientation));
+        if let Some(orientation) = orientation {
             image.pixels = crate::exif::orient(image.pixels, orientation);
         }
         let gray = matches!(
@@ -312,8 +324,39 @@ impl ResizeSource {
             intent,
             format,
             icc,
-            exif_orientation: metadata.exif_orientation,
+            exif,
+            xmp,
         })
+    }
+
+    fn output_metadata(
+        &self,
+        settings: MetadataSettings,
+        width: u32,
+        height: u32,
+    ) -> Result<Metadata> {
+        let mut result = Metadata::default();
+        if !settings.omit_both() {
+            ensure!(
+                !self.exif.as_ref().is_some_and(|e| e.has_embedded_xmp()),
+                "XMP in EXIF-Tag 700 ist für die getrennte Metadatenübernahme nicht unterstützt"
+            );
+        }
+        if settings.exif {
+            result.exif = self
+                .exif
+                .as_ref()
+                .map(|e| e.normalized(width, height))
+                .transpose()?;
+        }
+        if settings.xmp {
+            result.xmp = self
+                .xmp
+                .as_ref()
+                .map(|p| p.normalized(width, height))
+                .transpose()?;
+        }
+        Ok(result)
     }
 
     pub(crate) fn prepare(
@@ -329,6 +372,7 @@ impl ResizeSource {
         let (width, height) = (pixels.width(), pixels.height());
         let geometry = settings.geometry(width, height, pixels.pixel_type(), self.icc.is_some())?;
         let (output_width, output_height) = geometry.output;
+        let metadata = self.output_metadata(settings.metadata, output_width, output_height)?;
         if settings.resampling == Resampling::Smooth && geometry.content != (width, height) {
             ensure!(
                 self.icc.as_ref().is_none_or(IccProfile::can_filter),
@@ -343,6 +387,7 @@ impl ResizeSource {
         let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
             ("jpg" | "jpeg" | "jpe", Some(1..=100)) => {
+                jpeg_image::check_app1_sizes(&metadata)?;
                 ensure!(
                     self.icc
                         .as_ref()
@@ -393,7 +438,17 @@ impl ResizeSource {
                 settings,
                 output_width,
                 output_height,
-                exif_orientation: self.exif_orientation,
+                exif_orientation: self.exif.as_ref().map(|e| e.orientation.unwrap_or(1)),
+                xmp_orientation: self.xmp.as_ref().and_then(|p| p.orientation),
+                applied_orientation: self
+                    .xmp
+                    .as_ref()
+                    .and_then(|p| p.orientation)
+                    .map(|v| self.exif.as_ref().and_then(|e| e.orientation).unwrap_or(v)),
+                metadata_output: (!settings.metadata.omit_both()).then_some(MetadataSettings {
+                    exif: metadata.exif.is_some(),
+                    xmp: metadata.xmp.is_some(),
+                }),
                 icc_action: self.icc.as_ref().map(|p| {
                     if p.is_gray() && ext == "webp" {
                         IccAction::GrayToSrgb
@@ -424,12 +479,15 @@ impl ResizeSource {
         )?;
         let (output_width, output_height) = (image.pixels.width(), image.pixels.height());
         let output_bit_depth = image.depth() as u8;
+        let metadata =
+            self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
             Operation::ResizeToPngLossless => {
                 let (bytes, reason) = png_image::encode_resized(
                     &image,
                     self.intent,
                     self.icc.as_ref().map(|p| p.bytes.as_slice()),
+                    &metadata,
                     plan.preset,
                 )?;
                 (bytes, "png", "oxipng", reason)
@@ -441,11 +499,13 @@ impl ResizeSource {
                     quality,
                     plan.preset,
                     self.icc.as_ref(),
+                    &metadata,
                 )?;
                 (bytes, "jpeg", "libjpeg-turbo", "lossy_verified")
             }
             Operation::ResizeToWebpLossless | Operation::ResizeToWebpLossy => {
                 let mut image = image.into_rgba8()?;
+                image.metadata = metadata;
                 if let Some(profile) = &self.icc {
                     if profile.is_gray() {
                         profile.gray_to_webp_srgb(&mut image)?;

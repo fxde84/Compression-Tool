@@ -1,4 +1,4 @@
-use crate::resize::{Raster, ResizeMetadata};
+use crate::{Metadata, resize::Raster};
 use anyhow::{Context, Result, ensure};
 use fast_image_resize::{PixelType, images::Image as PixelImage, pixels::U16x4};
 use sha2::{Digest, Sha256};
@@ -123,6 +123,25 @@ pub fn transplant_idat(source: &[u8], candidate: &[u8]) -> Result<Option<Vec<u8>
 }
 
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
+    inspect_metadata(data, None)
+}
+
+const XMP_KEY: &str = "XML:com.adobe.xmp";
+
+fn xmp_bytes(info: &png::Info) -> Result<Option<Vec<u8>>> {
+    let mut packets = info.utf8_text.iter().filter(|c| c.keyword == XMP_KEY);
+    let Some(chunk) = packets.next() else {
+        return Ok(None);
+    };
+    ensure!(packets.next().is_none(), "Mehrere PNG-XMP-Blöcke");
+    let mut chunk = chunk.clone();
+    chunk
+        .decompress_text_with_limit(crate::xmp::MAX_BYTES)
+        .context("PNG-XMP dekomprimieren")?;
+    Ok(Some(chunk.get_text()?.into_bytes()))
+}
+
+fn inspect_metadata(data: &[u8], expected: Option<&Metadata>) -> Result<Fingerprint> {
     let metadata = metadata_hash(data)?;
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_limits(png::Limits { bytes: MAX_BYTES });
@@ -136,6 +155,13 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     let mut pixels = vec![0; len];
     let frame = reader.next_frame(&mut pixels)?;
     reader.finish()?;
+    if let Some(expected) = expected {
+        ensure!(
+            reader.info().exif_metadata.as_deref() == expected.exif.as_deref()
+                && xmp_bytes(reader.info())? == expected.xmp,
+            "PNG-Prüfung von EXIF/XMP fehlgeschlagen"
+        );
+    }
     Ok(Fingerprint {
         width: frame.width,
         height: frame.height,
@@ -151,12 +177,13 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, ResizeMetadata)> {
+pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Metadata)> {
     metadata_hash(data)?;
     let mut chunks = &data[SIGNATURE.len()..];
     let mut has_gamma_or_chromaticities = false;
     let mut has_icc = false;
-    let mut metadata = ResizeMetadata::default();
+    let mut has_xmp = false;
+    let mut metadata = Metadata::default();
     let mut has_srgb = false;
     let mut image_data_started = false;
     while !chunks.is_empty() {
@@ -167,6 +194,10 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Resi
             b"PLTE" | b"IDAT" => image_data_started = true,
             b"sRGB" => has_srgb = true,
             b"eXIf" => metadata.read_exif(&chunk[8..chunk.len() - 4])?,
+            b"iTXt" if chunk[8..chunk.len() - 4].starts_with(b"XML:com.adobe.xmp\0") => {
+                ensure!(!has_xmp, "Mehrere PNG-XMP-Blöcke");
+                has_xmp = true;
+            }
             b"iCCP" => {
                 ensure!(
                     !has_icc && !image_data_started,
@@ -221,6 +252,9 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Resi
     ];
     let frame = reader.next_frame(&mut decoded)?;
     reader.finish()?;
+    if has_xmp {
+        metadata.xmp = Some(xmp_bytes(reader.info())?.context("Ungültiger PNG-XMP-Block")?);
+    }
     if frame.bit_depth == png::BitDepth::Sixteen {
         let color = frame.color_type;
         let mut pixels = PixelImage::new(width, height, PixelType::U16x4);
@@ -286,6 +320,7 @@ pub fn encode_resized(
     image: &Raster,
     intent: png::SrgbRenderingIntent,
     icc: Option<&[u8]>,
+    metadata: &Metadata,
     preset: crate::Preset,
 ) -> Result<(Vec<u8>, &'static str)> {
     let (width, height) = (image.pixels.width(), image.pixels.height());
@@ -327,14 +362,18 @@ pub fn encode_resized(
     info.color_type = color;
     info.bit_depth = depth;
     info.icc_profile = icc.map(std::borrow::Cow::Borrowed);
+    info.exif_metadata = metadata.exif.as_deref().map(std::borrow::Cow::Borrowed);
     let mut encoder = png::Encoder::with_info(&mut bytes, info)?;
+    if let Some(xmp) = &metadata.xmp {
+        encoder.add_itxt_chunk(XMP_KEY.to_owned(), std::str::from_utf8(xmp)?.to_owned())?;
+    }
     if icc.is_none() {
         encoder.set_source_srgb(intent);
     }
     let mut writer = encoder.write_header()?;
     writer.write_image_data(samples)?;
     writer.finish()?;
-    let reference = inspect(&bytes)?;
+    let reference = inspect_metadata(&bytes, Some(metadata))?;
     ensure!(
         (
             reference.width,
@@ -357,7 +396,7 @@ pub fn encode_resized(
 }
 
 pub fn for_webp(data: &[u8]) -> Result<crate::webp_image::Image> {
-    use crate::webp_image::{Image, Metadata, check_dimensions};
+    use crate::webp_image::{Image, check_dimensions};
     metadata_hash(data)?;
     let mut chunks = &data[SIGNATURE.len()..];
     let mut metadata = Metadata::default();

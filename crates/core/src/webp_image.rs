@@ -1,13 +1,6 @@
-use crate::{Candidate, Preset, png_image::MAX_BYTES};
+use crate::{Candidate, Metadata, Preset, png_image::MAX_BYTES};
 use anyhow::{Context, Result, bail, ensure};
 use webp::{BitstreamFeatures, Encoder, WebPConfig};
-
-#[derive(Default, PartialEq, Eq)]
-pub(crate) struct Metadata {
-    pub icc: Option<Vec<u8>>,
-    pub exif: Option<Vec<u8>>,
-    pub xmp: Option<Vec<u8>>,
-}
 
 pub(crate) struct Image {
     pub width: u32,

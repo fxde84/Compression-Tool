@@ -1,4 +1,4 @@
-use crate::{Candidate, Preset, png_image::MAX_BYTES, resize::ResizeMetadata};
+use crate::{Candidate, Metadata, Preset, png_image::MAX_BYTES};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use turbojpeg::{Colorspace, Transform};
@@ -14,7 +14,7 @@ pub struct Fingerprint {
 
 // Read marker boundaries even between progressive scans. A byte-stuffed FF or
 // restart marker inside entropy data does not introduce a metadata segment.
-fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], ResizeMetadata)> {
+fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], Metadata)> {
     let mut rest = data
         .strip_prefix(&[0xff, 0xd8])
         .context("JPEG-Signatur fehlt")?;
@@ -23,7 +23,7 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], ResizeMetadata
     let mut scans = 0;
     let mut entropy = false;
     let mut icc_parts = Vec::new();
-    let mut metadata = ResizeMetadata::default();
+    let mut metadata = Metadata::default();
     loop {
         if entropy {
             let offset = rest
@@ -105,6 +105,14 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], ResizeMetadata
                     );
                 } else if resizing && code == 0xe1 && body.starts_with(b"Exif\0\0") {
                     metadata.read_exif(&body[6..])?;
+                } else if resizing && code == 0xe1 && body.starts_with(XMP_ID) {
+                    ensure!(metadata.xmp.is_none(), "Mehrere JPEG-XMP-Segmente");
+                    metadata.xmp = Some(body[XMP_ID.len()..].to_vec());
+                } else if resizing
+                    && code == 0xe1
+                    && body.starts_with(b"http://ns.adobe.com/xmp/extension/\0")
+                {
+                    bail!("Extended XMP wird noch nicht unterstützt");
                 } else if resizing {
                     ensure!(
                         (code == 0xe0
@@ -161,7 +169,7 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, ResizeMetadata)> {
+pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Metadata)> {
     let (_, metadata) = scan_markers(data, true)?;
     let header = turbojpeg::read_header(data)?;
     let (width, height) = (header.width.try_into()?, header.height.try_into()?);
@@ -191,12 +199,26 @@ pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, ResizeMetadata)
 pub const MAX_AXIS: u32 = 65_500;
 const ICC_PART_BYTES: usize = u16::MAX as usize - 2 - 14;
 pub const MAX_ICC_BYTES: usize = ICC_PART_BYTES * 255;
+const XMP_ID: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+const EXIF_ID: &[u8] = b"Exif\0\0";
+
+pub fn check_app1_sizes(metadata: &Metadata) -> Result<()> {
+    for (prefix, data) in [(EXIF_ID, &metadata.exif), (XMP_ID, &metadata.xmp)] {
+        ensure!(
+            data.as_ref()
+                .is_none_or(|v| v.len() <= u16::MAX as usize - 2 - prefix.len()),
+            "EXIF- oder XMP-Paket ist zu groß für JPEG-APP1"
+        );
+    }
+    Ok(())
+}
 
 pub fn encode_resized(
     image: &crate::webp_image::Image,
     quality: u8,
     preset: Preset,
     icc: Option<&crate::icc::IccProfile>,
+    metadata: &Metadata,
 ) -> Result<Vec<u8>> {
     let mut compressor = turbojpeg::Compressor::new()?;
     compressor.set_quality(i32::from(quality))?;
@@ -234,9 +256,7 @@ pub fn encode_resized(
         format,
     };
     let encoded = compressor.compress_to_owned(input)?;
-    let encoded = if let Some(icc) = icc {
-        let count = u8::try_from(icc.bytes.len().div_ceil(ICC_PART_BYTES))
-            .context("ICC-Profil für JPEG zu groß")?;
+    let encoded = if icc.is_some() || metadata.exif.is_some() || metadata.xmp.is_some() {
         // Keep the encoder's leading APP0/JFIF marker directly after SOI.
         let offset = if encoded.get(2..4) == Some(&[0xff, 0xe0]) {
             4 + usize::from(u16::from_be_bytes(encoded[4..6].try_into()?))
@@ -244,17 +264,34 @@ pub fn encode_resized(
             2
         };
         let mut bytes = encoded[..offset].to_vec();
-        for (i, part) in icc.bytes.chunks(ICC_PART_BYTES).enumerate() {
-            bytes.extend_from_slice(&[0xff, 0xe2]);
-            bytes.extend_from_slice(&((part.len() + 16) as u16).to_be_bytes());
-            bytes.extend_from_slice(b"ICC_PROFILE\0");
-            bytes.extend_from_slice(&[i as u8 + 1, count]);
-            bytes.extend_from_slice(part);
+        for (prefix, data) in [(EXIF_ID, &metadata.exif), (XMP_ID, &metadata.xmp)] {
+            if let Some(data) = data {
+                let size = u16::try_from(2 + prefix.len() + data.len())
+                    .context("EXIF/XMP zu groß für JPEG-APP1")?;
+                bytes.extend_from_slice(&[0xff, 0xe1]);
+                bytes.extend_from_slice(&size.to_be_bytes());
+                bytes.extend_from_slice(prefix);
+                bytes.extend_from_slice(data);
+            }
+        }
+        if let Some(icc) = icc {
+            let count = u8::try_from(icc.bytes.len().div_ceil(ICC_PART_BYTES))
+                .context("ICC-Profil für JPEG zu groß")?;
+            for (i, part) in icc.bytes.chunks(ICC_PART_BYTES).enumerate() {
+                bytes.extend_from_slice(&[0xff, 0xe2]);
+                bytes.extend_from_slice(&((part.len() + 16) as u16).to_be_bytes());
+                bytes.extend_from_slice(b"ICC_PROFILE\0");
+                bytes.extend_from_slice(&[i as u8 + 1, count]);
+                bytes.extend_from_slice(part);
+            }
         }
         bytes.extend_from_slice(&encoded[offset..]);
+        let (_, actual) = scan_markers(&bytes, true)?;
         ensure!(
-            scan_markers(&bytes, true)?.1.icc.as_ref() == Some(&icc.bytes),
-            "JPEG-ICC-Prüfung fehlgeschlagen"
+            actual.icc.as_ref() == icc.map(|p| &p.bytes)
+                && actual.exif == metadata.exif
+                && actual.xmp == metadata.xmp,
+            "JPEG-Prüfung von ICC, EXIF oder XMP fehlgeschlagen"
         );
         bytes
     } else {

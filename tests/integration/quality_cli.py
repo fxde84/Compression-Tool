@@ -73,12 +73,12 @@ def check_resize_limits(binary, root):
     exif = Image.Exif()
     exif[274] = 9
     xmp = PngImagePlugin.PngInfo()
-    xmp.add_itxt("XML:com.adobe.xmp", "<xmp/>")
+    xmp.add_itxt("XML:com.adobe.xmp", "<broken>")
     recipe = root / "resize.json"
     for name, metadata, reason in [
         ("icc", {"icc_profile": b"invalid ICC profile"}, "ICC"),
         ("orientation", {"exif": exif}, "EXIF-Ausrichtung"),
-        ("xmp", {"pnginfo": xmp}, "iTXt"),
+        ("xmp", {"pnginfo": xmp}, "XMP"),
     ]:
         source = root / f"{name}.png"
         Image.new("RGB", (9, 5), "blue").save(source, **metadata)
