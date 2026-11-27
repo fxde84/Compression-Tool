@@ -1,3 +1,4 @@
+use crate::icc::IccProfile;
 use crate::{
     Candidate, Operation, Plan, Preset, Report, Source, check_destination, extension, jpeg_image,
     png_image, publish, should_skip, skipped, webp_image,
@@ -64,6 +65,15 @@ pub struct Resize {
     pub settings: ResizeSettings,
     pub output_width: u32,
     pub output_height: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icc_action: Option<IccAction>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IccAction {
+    Preserve,
+    GrayToSrgb,
 }
 
 struct Geometry {
@@ -94,7 +104,13 @@ fn check_axis(value: u32) -> Result<()> {
 }
 
 impl ResizeSettings {
-    fn geometry(self, width: u32, height: u32, pixel_type: PixelType) -> Result<Geometry> {
+    fn geometry(
+        self,
+        width: u32,
+        height: u32,
+        pixel_type: PixelType,
+        profiled: bool,
+    ) -> Result<Geometry> {
         let ratio_x = |target| f64::from(target) / f64::from(width);
         let ratio_y = |target| f64::from(target) / f64::from(height);
         let scale = |ratio: f64| {
@@ -154,14 +170,22 @@ impl ResizeSettings {
             }
         };
         check_dimensions(geometry.output.0, geometry.output.1, pixel_type)?;
-        if self.resampling == Resampling::Smooth {
+        if self.resampling == Resampling::Smooth && geometry.content != (width, height) {
             // Convolution can use either source width or source height for its intermediate plane.
-            let working_pixel = if pixel_type == PixelType::U16x4 {
+            let working_pixel = if pixel_type == PixelType::U16x4 || profiled {
                 PixelType::F32x4
             } else {
                 PixelType::U16x4
             };
             let (target_width, target_height) = geometry.content;
+            if profiled {
+                let largest = (u64::from(width) * u64::from(height))
+                    .max(u64::from(target_width) * u64::from(target_height));
+                ensure!(
+                    largest * 16 <= 2 * png_image::MAX_BYTES as u64,
+                    "ICC-Arbeitspuffer überschreitet 256 MiB"
+                );
+            }
             let mixed_area = (u64::from(width) * u64::from(target_height))
                 .max(u64::from(height) * u64::from(target_width));
             ensure!(
@@ -226,37 +250,42 @@ pub(crate) struct ResizeSource {
     image: Raster,
     intent: png::SrgbRenderingIntent,
     format: &'static str,
+    icc: Option<IccProfile>,
 }
 
 impl ResizeSource {
     pub(crate) fn read(source: &Source) -> Result<Self> {
         let bytes = &source.bytes;
         let intent = png::SrgbRenderingIntent::Perceptual;
-        if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-            let image = webp_image::read(bytes)?;
-            ensure!(
-                image.metadata == webp_image::Metadata::default(),
-                "Größenänderung unterstützt WebP mit ICC, EXIF oder XMP noch nicht"
-            );
-            Ok(Self {
-                image: Raster::from_rgba8(image)?,
-                intent,
-                format: "webp",
-            })
-        } else if bytes.starts_with(&[0xff, 0xd8]) {
-            Ok(Self {
-                image: Raster::from_rgba8(jpeg_image::for_resize(bytes)?)?,
-                intent,
-                format: "jpeg",
-            })
-        } else {
-            let (image, intent) = png_image::for_resize(bytes)?;
-            Ok(Self {
-                image,
-                intent,
-                format: "png",
-            })
-        }
+        let (image, intent, format, icc) =
+            if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+                let mut image = webp_image::read(bytes)?;
+                ensure!(
+                    image.metadata.exif.is_none() && image.metadata.xmp.is_none(),
+                    "Größenänderung unterstützt WebP mit EXIF oder XMP noch nicht"
+                );
+                let icc = image.metadata.icc.take();
+                (Raster::from_rgba8(image)?, intent, "webp", icc)
+            } else if bytes.starts_with(&[0xff, 0xd8]) {
+                let (image, icc) = jpeg_image::for_resize(bytes)?;
+                (image, intent, "jpeg", icc)
+            } else {
+                let (image, intent, icc) = png_image::for_resize(bytes)?;
+                (image, intent, "png", icc)
+            };
+        let gray = matches!(
+            image.color,
+            png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha
+        );
+        let icc = icc
+            .map(|bytes| IccProfile::new(bytes, gray, image.depth() == png::BitDepth::Sixteen))
+            .transpose()?;
+        Ok(Self {
+            image,
+            intent,
+            format,
+            icc,
+        })
     }
 
     pub(crate) fn prepare(
@@ -270,8 +299,14 @@ impl ResizeSource {
         let (destination, destination_exists) = check_destination(&source.path, destination)?;
         let pixels = &self.image.pixels;
         let (width, height) = (pixels.width(), pixels.height());
-        let geometry = settings.geometry(width, height, pixels.pixel_type())?;
+        let geometry = settings.geometry(width, height, pixels.pixel_type(), self.icc.is_some())?;
         let (output_width, output_height) = geometry.output;
+        if settings.resampling == Resampling::Smooth && geometry.content != (width, height) {
+            ensure!(
+                self.icc.as_ref().is_none_or(IccProfile::can_filter),
+                "ICC-Profil unterstützt die Rücktransformation für smooth nicht. Nearest ist möglich"
+            );
+        }
         let ext = extension(&destination);
         ensure!(
             self.image.depth() != png::BitDepth::Sixteen || ext == "png",
@@ -280,6 +315,12 @@ impl ResizeSource {
         let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
             ("jpg" | "jpeg" | "jpe", Some(1..=100)) => {
+                ensure!(
+                    self.icc
+                        .as_ref()
+                        .is_none_or(|p| p.bytes.len() <= jpeg_image::MAX_ICC_BYTES),
+                    "ICC-Profil für JPEG zu groß"
+                );
                 ensure!(
                     !self.image.has_alpha() && geometry.output == geometry.content,
                     "JPEG-Ausgabe unterstützt keinen Alphakanal oder transparenten Rand"
@@ -324,6 +365,13 @@ impl ResizeSource {
                 settings,
                 output_width,
                 output_height,
+                icc_action: self.icc.as_ref().map(|p| {
+                    if p.is_gray() && ext == "webp" {
+                        IccAction::GrayToSrgb
+                    } else {
+                        IccAction::Preserve
+                    }
+                }),
             }),
         })
     }
@@ -333,26 +381,51 @@ impl ResizeSource {
             return Ok(skipped(plan));
         }
         let resize = plan.resize.expect("Größenplan");
-        let geometry =
-            resize
-                .settings
-                .geometry(plan.width, plan.height, self.image.pixels.pixel_type())?;
-        let image = resize_pixels(&self.image, &geometry, resize.settings.resampling)?;
+        let geometry = resize.settings.geometry(
+            plan.width,
+            plan.height,
+            self.image.pixels.pixel_type(),
+            self.icc.is_some(),
+        )?;
+        let image = resize_pixels(
+            &self.image,
+            &geometry,
+            resize.settings.resampling,
+            self.icc.as_ref(),
+        )?;
         let (output_width, output_height) = (image.pixels.width(), image.pixels.height());
         let output_bit_depth = image.depth() as u8;
         let (bytes, output_format, codec, reason) = match plan.operation {
             Operation::ResizeToPngLossless => {
-                let (bytes, reason) = png_image::encode_resized(&image, self.intent, plan.preset)?;
+                let (bytes, reason) = png_image::encode_resized(
+                    &image,
+                    self.intent,
+                    self.icc.as_ref().map(|p| p.bytes.as_slice()),
+                    plan.preset,
+                )?;
                 (bytes, "png", "oxipng", reason)
             }
             Operation::ResizeToJpegLossy => {
                 let quality = plan.quality.expect("JPEG-Qualität");
-                let bytes = jpeg_image::encode_resized(&image.into_rgba8()?, quality, plan.preset)?;
+                let bytes = jpeg_image::encode_resized(
+                    &image.into_rgba8()?,
+                    quality,
+                    plan.preset,
+                    self.icc.as_ref(),
+                )?;
                 (bytes, "jpeg", "libjpeg-turbo", "lossy_verified")
             }
             Operation::ResizeToWebpLossless | Operation::ResizeToWebpLossy => {
+                let mut image = image.into_rgba8()?;
+                if let Some(profile) = &self.icc {
+                    if profile.is_gray() {
+                        profile.gray_to_webp_srgb(&mut image)?;
+                    } else {
+                        image.metadata.icc = Some(profile.bytes.clone());
+                    }
+                }
                 let Candidate::Encoded(bytes) =
-                    webp_image::encode(&image.into_rgba8()?, plan.preset, plan.quality, None)?
+                    webp_image::encode(&image, plan.preset, plan.quality, None)?
                 else {
                     unreachable!("WebP-Ausgabe wird aus neuen Pixeln kodiert");
                 };
@@ -421,7 +494,12 @@ pub struct Compression {
     pub mode: &'static str,
 }
 
-fn resize_pixels(source: &Raster, geometry: &Geometry, resampling: Resampling) -> Result<Raster> {
+fn resize_pixels(
+    source: &Raster,
+    geometry: &Geometry,
+    resampling: Resampling,
+    icc: Option<&IccProfile>,
+) -> Result<Raster> {
     let (width, height) = geometry.output;
     let (content_width, content_height) = geometry.content;
     let input = &source.pixels;
@@ -435,15 +513,16 @@ fn resize_pixels(source: &Raster, geometry: &Geometry, resampling: Resampling) -
             options = options.fit_into_destination(None);
         }
         let mut resizer = Resizer::new();
-        match resampling {
-            Resampling::Nearest => {
+        match (resampling, icc) {
+            (Resampling::Nearest, _) => {
                 let options = options.resize_alg(ResizeAlg::Nearest).use_alpha(false);
                 resizer.resize(input, &mut output, &options)?;
             }
-            Resampling::Smooth if pixel_type == PixelType::U16x4 => {
+            (Resampling::Smooth, Some(profile)) => profile.smooth(input, &mut output, &options)?,
+            (Resampling::Smooth, None) if pixel_type == PixelType::U16x4 => {
                 smooth_rgba16(input, &mut output, &options)?;
             }
-            Resampling::Smooth => {
+            (Resampling::Smooth, None) => {
                 let mapper = create_srgb_mapper();
                 let mut linear = Image::new(input.width(), input.height(), PixelType::U16x4);
                 mapper.forward_map(input, &mut linear)?;

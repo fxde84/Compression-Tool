@@ -15,6 +15,7 @@ pub struct Fingerprint {
     pub color_type: png::ColorType,
     pixels: [u8; 32],
     metadata: [u8; 32],
+    icc_digest: Option<[u8; 32]>,
 }
 
 fn take_chunk<'a>(chunks: &mut &'a [u8]) -> Result<&'a [u8]> {
@@ -142,18 +143,35 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
         color_type: frame.color_type,
         pixels: Sha256::digest(&pixels[..frame.buffer_size()]).into(),
         metadata,
+        icc_digest: reader
+            .info()
+            .icc_profile
+            .as_deref()
+            .map(|icc| Sha256::digest(icc).into()),
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent)> {
+pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Option<Vec<u8>>)> {
     metadata_hash(data)?;
     let mut chunks = &data[SIGNATURE.len()..];
     let mut has_gamma_or_chromaticities = false;
+    let mut has_icc = false;
+    let mut has_srgb = false;
+    let mut image_data_started = false;
     while !chunks.is_empty() {
         let chunk = take_chunk(&mut chunks)?;
         let kind = &chunk[4..8];
         match kind {
-            b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND" | b"sRGB" => (),
+            b"IHDR" | b"tRNS" | b"IEND" => (),
+            b"PLTE" | b"IDAT" => image_data_started = true,
+            b"sRGB" => has_srgb = true,
+            b"iCCP" => {
+                ensure!(
+                    !has_icc && !image_data_started,
+                    "Doppelter oder verspäteter PNG-iCCP-Block"
+                );
+                has_icc = true;
+            }
             b"gAMA" | b"cHRM" => has_gamma_or_chromaticities = true,
             _ => anyhow::bail!(
                 "Größenänderung unterstützt den PNG-Block {} noch nicht",
@@ -161,6 +179,10 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent)> {
             ),
         }
     }
+    ensure!(
+        !(has_icc && has_srgb),
+        "PNG enthält widersprüchliche iCCP- und sRGB-Blöcke"
+    );
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.ignore_checksums(false);
     decoder.set_limits(png::Limits { bytes: MAX_BYTES });
@@ -175,10 +197,20 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent)> {
     };
     crate::resize::check_dimensions(width, height, pixel_type)?;
     ensure!(
-        !has_gamma_or_chromaticities || info.srgb.is_some(),
-        "Größenänderung erfordert sRGB oder ein Bild ohne Farbprofil"
+        !has_gamma_or_chromaticities || info.srgb.is_some() || has_icc,
+        "Größenänderung mit gAMA/cHRM erfordert eine sRGB-Kennzeichnung oder ein ICC-Profil"
     );
     let intent = info.srgb.unwrap_or(png::SrgbRenderingIntent::Perceptual);
+    let icc = if has_icc {
+        Some(
+            info.icc_profile
+                .as_deref()
+                .context("PNG-iCCP-Profil konnte nicht dekodiert werden")?
+                .to_vec(),
+        )
+    } else {
+        None
+    };
     let mut decoded = vec![
         0;
         reader
@@ -204,7 +236,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent)> {
                 png::ColorType::Indexed => anyhow::bail!("Ungültiger 16-Bit-PNG-Farbtyp"),
             };
         }
-        return Ok((Raster { pixels, color }, intent));
+        return Ok((Raster { pixels, color }, intent, icc));
     }
     let (pixels, alpha) = match frame.color_type {
         png::ColorType::Rgba => (decoded, true),
@@ -231,19 +263,27 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent)> {
     Ok((
         Raster {
             pixels: PixelImage::from_vec_u8(width, height, pixels, PixelType::U8x4)?,
-            color: if alpha {
+            color: if icc.is_some()
+                && matches!(
+                    frame.color_type,
+                    png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha
+                ) {
+                frame.color_type
+            } else if alpha {
                 png::ColorType::Rgba
             } else {
                 png::ColorType::Rgb
             },
         },
         intent,
+        icc,
     ))
 }
 
 pub fn encode_resized(
     image: &Raster,
     intent: png::SrgbRenderingIntent,
+    icc: Option<&[u8]>,
     preset: crate::Preset,
 ) -> Result<(Vec<u8>, &'static str)> {
     let (width, height) = (image.pixels.width(), image.pixels.height());
@@ -252,12 +292,12 @@ pub fn encode_resized(
     let samples = match depth {
         png::BitDepth::Eight if color == png::ColorType::Rgba => image.pixels.buffer(),
         png::BitDepth::Eight => {
-            packed = image
-                .pixels
-                .buffer()
-                .chunks_exact(4)
-                .flat_map(|p| [p[0], p[1], p[2]])
-                .collect::<Vec<_>>();
+            let pixels = image.pixels.buffer().chunks_exact(4);
+            packed = match color {
+                png::ColorType::Grayscale => pixels.map(|p| p[0]).collect(),
+                png::ColorType::GrayscaleAlpha => pixels.flat_map(|p| [p[0], p[3]]).collect(),
+                _ => pixels.flat_map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>(),
+            };
             &packed
         }
         png::BitDepth::Sixteen => {
@@ -281,10 +321,14 @@ pub fn encode_resized(
         _ => unreachable!("Skalierungsraster erfordert 8 oder 16 Bit"),
     };
     let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, width, height);
-    encoder.set_color(color);
-    encoder.set_depth(depth);
-    encoder.set_source_srgb(intent);
+    let mut info = png::Info::with_size(width, height);
+    info.color_type = color;
+    info.bit_depth = depth;
+    info.icc_profile = icc.map(std::borrow::Cow::Borrowed);
+    let mut encoder = png::Encoder::with_info(&mut bytes, info)?;
+    if icc.is_none() {
+        encoder.set_source_srgb(intent);
+    }
     let mut writer = encoder.write_header()?;
     writer.write_image_data(samples)?;
     writer.finish()?;
@@ -298,6 +342,10 @@ pub fn encode_resized(
         ) == (width, height, depth as u8, color)
             && reference.pixels == <[u8; 32]>::from(Sha256::digest(samples)),
         "PNG-Prüfung der skalierten Pixel fehlgeschlagen"
+    );
+    ensure!(
+        reference.icc_digest == icc.map(|p| Sha256::digest(p).into()),
+        "PNG-ICC-Prüfung fehlgeschlagen"
     );
     match optimize(&bytes, &reference, preset)? {
         crate::Candidate::Smaller(optimized) => Ok((optimized, "smaller_verified")),

@@ -11,7 +11,7 @@ import zlib
 from pathlib import Path
 
 import png
-from PIL import Image, ImageCms, PngImagePlugin
+from PIL import Image, PngImagePlugin
 
 from png_cli import chunk
 from resize_cli import invoke, job, target, write_json
@@ -74,10 +74,9 @@ def check_resize_limits(binary, root):
     exif[274] = 6
     xmp = PngImagePlugin.PngInfo()
     xmp.add_itxt("XML:com.adobe.xmp", "<xmp/>")
-    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
     recipe = root / "resize.json"
     for name, metadata, reason in [
-        ("icc", {"icc_profile": profile}, "iCCP"),
+        ("icc", {"icc_profile": b"invalid ICC profile"}, "ICC"),
         ("orientation", {"exif": exif}, "eXIf"),
         ("xmp", {"pnginfo": xmp}, "iTXt"),
     ]:

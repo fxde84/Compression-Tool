@@ -14,7 +14,7 @@ pub struct Fingerprint {
 
 // Read marker boundaries even between progressive scans. A byte-stuffed FF or
 // restart marker inside entropy data does not introduce a metadata segment.
-fn scan_markers(data: &[u8], resizing: bool) -> Result<[u8; 32]> {
+fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], Option<Vec<u8>>)> {
     let mut rest = data
         .strip_prefix(&[0xff, 0xd8])
         .context("JPEG-Signatur fehlt")?;
@@ -22,6 +22,7 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<[u8; 32]> {
     let mut frame = false;
     let mut scans = 0;
     let mut entropy = false;
+    let mut icc_parts = Vec::new();
     loop {
         if entropy {
             let offset = rest
@@ -46,7 +47,16 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<[u8; 32]> {
                 frame && scans > 0 && rest.is_empty(),
                 "Unvollständiges JPEG oder zusätzliche Daten nach dem Bildende"
             );
-            return Ok(hash.finalize().into());
+            let icc = if icc_parts.is_empty() {
+                None
+            } else {
+                let parts = icc_parts
+                    .into_iter()
+                    .collect::<Option<Vec<&[u8]>>>()
+                    .context("Unvollständige JPEG-ICC-Segmente")?;
+                Some(parts.concat())
+            };
+            return Ok((hash.finalize().into(), icc));
         }
         let length = usize::from(u16::from_be_bytes(
             rest.get(..2).context("JPEG-Segment fehlt")?.try_into()?,
@@ -79,7 +89,22 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<[u8; 32]> {
                 frame = true;
             }
             0xe0..=0xef | 0xfe => {
-                if resizing {
+                if resizing && code == 0xe2 && body.starts_with(b"ICC_PROFILE\0") {
+                    ensure!(body.len() > 14, "Leeres JPEG-ICC-Segment");
+                    let (index, count) = (usize::from(body[12]), usize::from(body[13]));
+                    ensure!(
+                        index > 0 && index <= count,
+                        "Ungültiger JPEG-ICC-Segmentindex"
+                    );
+                    if icc_parts.is_empty() {
+                        icc_parts.resize(count, None);
+                    }
+                    ensure!(
+                        count == icc_parts.len()
+                            && icc_parts[index - 1].replace(&body[14..]).is_none(),
+                        "Doppelte oder widersprüchliche JPEG-ICC-Segmente"
+                    );
+                } else if resizing {
                     ensure!(
                         (code == 0xe0
                             && body.starts_with(b"JFIF\0")
@@ -120,7 +145,7 @@ fn transcode(data: &[u8], progressive: bool, copy_metadata: bool) -> Result<turb
 }
 
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
-    let metadata = scan_markers(data, false)?;
+    let (metadata, _) = scan_markers(data, false)?;
     let header = turbojpeg::read_header(data)?;
     // A fixed sequential, optimized serialization gives the same byte stream
     // for the same quantized blocks, quantization tables and component layout.
@@ -135,8 +160,8 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<crate::webp_image::Image> {
-    scan_markers(data, true)?;
+pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Option<Vec<u8>>)> {
+    let (_, icc) = scan_markers(data, true)?;
     let header = turbojpeg::read_header(data)?;
     let (width, height) = (header.width.try_into()?, header.height.try_into()?);
     crate::resize::check_dimensions(width, height, fast_image_resize::PixelType::U8x4)?;
@@ -148,47 +173,101 @@ pub fn for_resize(data: &[u8]) -> Result<crate::webp_image::Image> {
         "Größenänderung unterstützt nur RGB-, YCbCr- und Graustufen-JPEGs"
     );
     let image = turbojpeg::decompress(data, turbojpeg::PixelFormat::RGBA)?;
-    Ok(crate::webp_image::Image {
+    let mut raster = crate::resize::Raster::from_rgba8(crate::webp_image::Image {
         width,
         height,
         alpha: false,
         pixels: image.pixels,
         metadata: Default::default(),
         source_is_vp8: false,
-    })
+    })?;
+    if icc.is_some() && header.colorspace == Colorspace::Gray {
+        raster.color = png::ColorType::Grayscale;
+    }
+    Ok((raster, icc))
 }
 
 pub const MAX_AXIS: u32 = 65_500;
+const ICC_PART_BYTES: usize = u16::MAX as usize - 2 - 14;
+pub const MAX_ICC_BYTES: usize = ICC_PART_BYTES * 255;
 
 pub fn encode_resized(
     image: &crate::webp_image::Image,
     quality: u8,
     preset: Preset,
+    icc: Option<&crate::icc::IccProfile>,
 ) -> Result<Vec<u8>> {
     let mut compressor = turbojpeg::Compressor::new()?;
     compressor.set_quality(i32::from(quality))?;
-    compressor.set_subsamp(turbojpeg::Subsamp::None)?;
+    let gray = icc.is_some_and(|profile| profile.is_gray());
+    let subsamp = if gray {
+        turbojpeg::Subsamp::Gray
+    } else {
+        turbojpeg::Subsamp::None
+    };
+    compressor.set_subsamp(subsamp)?;
     let thorough = preset == Preset::Thorough;
     compressor.set_optimize(thorough)?;
     compressor.set_progressive(thorough)?;
     let (width, height) = (image.width as usize, image.height as usize);
+    let gray_pixels;
+    let (samples, pitch, format) = if gray {
+        gray_pixels = image
+            .pixels
+            .chunks_exact(4)
+            .map(|p| p[0])
+            .collect::<Vec<_>>();
+        (gray_pixels.as_slice(), width, turbojpeg::PixelFormat::GRAY)
+    } else {
+        (
+            image.pixels.as_slice(),
+            width * 4,
+            turbojpeg::PixelFormat::RGBX,
+        )
+    };
     let input = turbojpeg::Image {
-        pixels: image.pixels.as_slice(),
+        pixels: samples,
         width,
         height,
-        pitch: width * 4,
-        format: turbojpeg::PixelFormat::RGBX,
+        pitch,
+        format,
     };
     let encoded = compressor.compress_to_owned(input)?;
+    let encoded = if let Some(icc) = icc {
+        let count = u8::try_from(icc.bytes.len().div_ceil(ICC_PART_BYTES))
+            .context("ICC-Profil für JPEG zu groß")?;
+        // Keep the encoder's leading APP0/JFIF marker directly after SOI.
+        let offset = if encoded.get(2..4) == Some(&[0xff, 0xe0]) {
+            4 + usize::from(u16::from_be_bytes(encoded[4..6].try_into()?))
+        } else {
+            2
+        };
+        let mut bytes = encoded[..offset].to_vec();
+        for (i, part) in icc.bytes.chunks(ICC_PART_BYTES).enumerate() {
+            bytes.extend_from_slice(&[0xff, 0xe2]);
+            bytes.extend_from_slice(&((part.len() + 16) as u16).to_be_bytes());
+            bytes.extend_from_slice(b"ICC_PROFILE\0");
+            bytes.extend_from_slice(&[i as u8 + 1, count]);
+            bytes.extend_from_slice(part);
+        }
+        bytes.extend_from_slice(&encoded[offset..]);
+        ensure!(
+            scan_markers(&bytes, true)?.1.as_ref() == Some(&icc.bytes),
+            "JPEG-ICC-Prüfung fehlgeschlagen"
+        );
+        bytes
+    } else {
+        encoded.to_vec()
+    };
     let header = turbojpeg::read_header(&encoded)?;
     ensure!(
         (header.width, header.height) == (width, height)
             && header.is_progressive == thorough
-            && header.subsamp == turbojpeg::Subsamp::None,
+            && header.subsamp == subsamp,
         "JPEG-Prüfung von Abmessungen oder Kodiermodus fehlgeschlagen"
     );
     turbojpeg::decompress(&encoded, turbojpeg::PixelFormat::RGB)?;
-    Ok(encoded.to_vec())
+    Ok(encoded)
 }
 
 pub fn optimize(data: &[u8], reference: &Fingerprint, preset: Preset) -> Result<Candidate> {

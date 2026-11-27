@@ -107,21 +107,36 @@ compression-tool run --job auftrag.json
 
 Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je Achse. Standardmäßig begrenzen `percent`, `width`, `height`, `contain` und `pad` die Motivgröße auf das Original. Falls `crop` oder `stretch` eine Vergrößerung benötigt, muss `resize.allow_upscale` ausdrücklich auf `true` stehen.
 
-`resize.resampling` wählt `smooth` oder `nearest`. `smooth` filtert bilinear in linearem sRGB. Die Farbwerte werden vor dem Filtern mit Alpha gewichtet, danach durch das gefilterte Alpha geteilt und nach sRGB zurückgerechnet. Bei 8-Bit-Quellen verwendet der Kern einen linearen 16-Bit-Arbeitspuffer. Für 16-Bit-Quellen rechnet er mit 32-Bit-Gleitkommazahlen, damit dunkle Farben auch bei sehr kleinem Alpha ihre Abstufungen behalten. Ergibt die Filterung nach Rundung Alpha null, setzt der Kern die Farbkanäle dieses Pixels auf null. `nearest` kopiert die gewählten Originalwerte einschließlich RGB unter Alpha null. Bei unveränderten Motivmaßen übernimmt der Kern die Samples direkt. [fast_image_resize 6.2.0](https://docs.rs/fast_image_resize/6.2.0/fast_image_resize/) · [sRGB-Transferfunktion](https://www.w3.org/TR/css-color-4/#color-conversion-code)
+`resize.resampling` wählt `smooth` oder `nearest`. `smooth` filtert bilinear in linearem Licht. Die Farbwerte werden vor dem Filtern mit Alpha gewichtet, danach durch das gefilterte Alpha geteilt und in den Ausgabefarbraum zurückgerechnet. Für 8-Bit-Quellen ohne ICC verwendet der Kern einen linearen 16-Bit-sRGB-Arbeitspuffer. Bei 16-Bit-Quellen und bei eingebettetem ICC-Profil rechnet er mit 32-Bit-Gleitkommazahlen. Ergibt die Filterung nach Rundung Alpha null, setzt der Kern die Farbkanäle dieses Pixels auf null. `nearest` kopiert die gewählten Originalwerte einschließlich RGB unter Alpha null. Bei unveränderten Motivmaßen übernimmt der Kern die Samples direkt. [fast_image_resize 6.2.0](https://docs.rs/fast_image_resize/6.2.0/fast_image_resize/) · [sRGB-Transferfunktion](https://www.w3.org/TR/css-color-4/#color-conversion-code)
 
 ### Formate bei Größenänderungen
 
 | Format | Quelle | Ziel |
 | --- | --- | --- |
-| PNG | Statische Graustufen-, Graustufen-Alpha-, RGB- und RGBA-Bilder bis 16 Bit pro Kanal sowie Palettenbilder. | Quellen bis 8 Bit ergeben RGB8 oder RGBA8. Bei 16 Bit bleiben Farbtiefe und Graustufen- bzw. RGB-Farbmodell erhalten. Beide Pfade kennzeichnen sRGB, validieren die neu berechneten Samples und optimieren die Ausgabe mit Oxipng. |
-| JPEG | Statische 8-Bit-DCT-JPEGs in RGB, YCbCr oder Graustufen, mit regulärem JFIF ohne Vorschaubild bzw. Adobe-Farbraumkennung. | Erneute JPEG-Kodierung mit explizitem `quality` von 1 bis 100. Der Encoder nutzt 4:4:4. `fast` schreibt sequenziell, `thorough` progressiv mit optimierten Huffman-Tabellen. Alpha und transparenter Rand führen zu einem Planungsfehler. |
-| WebP | Statische VP8- und VP8L-Bilder ohne ICC, EXIF oder XMP. | Ohne `quality` verlustfrei mit exakten RGBA-Werten, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
+| PNG | Statische Graustufen-, Graustufen-Alpha-, RGB- und RGBA-Bilder bis 16 Bit pro Kanal sowie Palettenbilder. | Quellen bis 8 Bit ergeben RGB8 oder RGBA8, bei einem Graustufenprofil Grau8 oder Grau-Alpha8. Bei 16 Bit bleiben Farbtiefe und Graustufen- bzw. RGB-Farbmodell erhalten. Oxipng optimiert die geprüften Ausgabepixel. |
+| JPEG | Statische 8-Bit-DCT-JPEGs in RGB, YCbCr oder Graustufen, mit regulärem JFIF ohne Vorschaubild, Adobe-Farbraumkennung oder ICC-Profil. | Erneute Kodierung mit explizitem `quality` von 1 bis 100. RGB wird mit 4:4:4 geschrieben, profiliertes Grau als einkanaliges JPEG. `fast` schreibt sequenziell, `thorough` progressiv. Alpha und transparenter Rand führen zu einem Planungsfehler. |
+| WebP | Statische VP8- und VP8L-Bilder, auch mit RGB-ICC-Profil. | Ohne `quality` verlustfrei, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
 
-Bilder ohne Farbprofil werden als sRGB interpretiert. PNG-sRGB-Kennzeichnungen und ihre Gamma- bzw. Primärfarben-Ersatzwerte sind als Quelle zulässig. Bei PNG-Ausgabe wird die sRGB-Wiedergabeabsicht übernommen. Bei JPEG- oder WebP-Ausgabe gilt die sRGB-Annahme des Ausgabeformats. JFIF-Dichteangaben werden dabei nicht übertragen. Eingaben mit ICC, EXIF, XMP oder weiteren nicht unterstützten PNG-Blöcken werden für die Größenänderung beim Planen abgewiesen. Die Unterstützung solcher Eigenschaften in Originalgröße ist oben für jedes Format beschrieben.
+Bilder ohne Farbprofil werden als sRGB interpretiert. Bei einem PNG mit sRGB-Kennzeichnung übernimmt die PNG-Ausgabe die Wiedergabeabsicht. JFIF-Dichteangaben werden beim Skalieren verworfen. Eingaben mit EXIF, XMP oder weiteren nicht unterstützten Metadaten werden bei der Planung abgewiesen.
 
 Für die Skalierung eines 16-Bit-PNGs genügt ein gewöhnliches `resize`-Ziel mit der Endung `.png`. Der Plan erkennt die Farbtiefe automatisch. JPEG- und WebP-Ziele werden für diese Quellen bereits bei der Planung abgewiesen. PNG-Transparenzfarben (`tRNS`) werden mit allen 16 Bits verglichen und in einen Alphakanal aufgelöst. Ein transparenter Rand ergänzt bei Bedarf einen Alphakanal in derselben Farbtiefe. [PNG-Transparenzfarben](https://www.w3.org/TR/png-3/#11tRNS)
 
 Der Kern verarbeitet Quellen und Ziele nacheinander. Je Quelle entstehen alle Größen aus demselben unveränderten dekodierten Bild. Quelldatei und RGBA-Puffer für Eingabe und Ausgabe sind auf je 128 MiB begrenzt. Bei RGBA16 mit acht Bytes pro Pixel passen bis zu 16.777.216 Pixel in einen solchen Puffer, darunter 4000 × 4000. Die Achsengrenze liegt bei 65.535 Pixeln für PNG, 65.500 Pixeln für JPEG und 16.383 Pixeln für WebP-Ausgaben. Zusätzlich begrenzt der Plan die Faltungszwischenfläche auf 256 MiB und berücksichtigt dabei die Arbeitspräzision. Linearisierte Pixel, Alphagewichtung und Codecs benötigen weitere Arbeitspuffer.
+
+### ICC beim Skalieren
+
+Der Bildkern liest ICC-v2- und ICC-v4-Profile passend zu RGB- oder Graustufenquellen. Little CMS ist statisch eingebunden. Profile müssen sich relativ farbmetrisch in den Profilverbindungsraum transformieren lassen. Für geglättete Größenänderungen mit Farbtabellen wird zusätzlich die Rückrichtung benötigt. Ein reines Eingabeprofil lässt sich mit `nearest` verwenden. Unlesbare Profile, widersprüchliche PNG-Kennzeichnungen, fehlende JPEG-Profilteile und Farbmodelle, die den Bildkanälen widersprechen, meldet die Vorprüfung. [Little CMS](https://www.littlecms.com/)
+
+Bei Matrixprofilen linearisiert `smooth` die Kanäle mit den Tonwertkurven des eingebetteten Profils. Bei Profilen mit Farbtabellen filtert der Kern in CIE XYZ mit D50-Weißpunkt und rechnet zurück ins Quellprofil. Die Filterung gewichtet Farben mit Alpha. Alphawerte selbst durchlaufen keine Farbtransformation. Jeder Gleitkomma-Arbeitspuffer für die ICC-Filterung ist auf 256 MiB begrenzt.
+
+Der Plan und der Bericht nennen für jede profilierte Ausgabe unter `resize.icc_action` die Behandlung des Profils.
+
+| Wert | Auswirkung |
+| --- | --- |
+| `preserve` | PNG und JPEG erhalten die ursprünglichen ICC-Bytes. Das gilt auch für RGB-Ausgaben nach WebP. PNG schreibt das Profil in iCCP, JPEG verteilt es bei Bedarf auf mehrere APP2-Segmente und WebP schreibt ICCP. Die Ausgabeprüfung vergleicht das eingebettete Profil mit der Quelle. |
+| `gray_to_srgb` | Für ein WebP-Ziel wandelt Little CMS die fertig skalierten profilierten Grauwerte nach sRGB um. WebP verwendet sRGB als Standardfarbraum. Alpha wird in den RGB-Export übernommen. |
+
+Die Regeln für Zielqualität und Farbtiefe gelten zusätzlich. Für profilierte 16-Bit-PNGs ist PNG das unterstützte Skalierungsziel. [WebP-Farbraum](https://developers.google.com/speed/webp/docs/riff_container#color_profile)
 
 ### Plan und Bericht
 

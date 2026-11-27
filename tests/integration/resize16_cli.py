@@ -120,19 +120,23 @@ def check_limits(binary, root):
         assert reason in result["message"] and not (root / "bad").exists(), result
 
 
+def solid_rgba16(path, width, height, sample, color_chunk):
+    # Stream identical scanlines to keep the fixture generator's memory small.
+    row = b"\0" + struct.pack(">4H", *sample) * width
+    compressor = zlib.compressobj(level=1)
+    data = b"".join(compressor.compress(row) for _ in range(height)) + compressor.flush()
+    header = struct.pack(">IIBBBBB", width, height, 16, 6, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + color_chunk
+                     + chunk(b"IDAT", data) + chunk(b"IEND", b""))
+
+
 def check_large_export(binary, root):
     source, dest = root / "export.png", root / "preview.png"
     sample = (31, 1777, 30003, 3)
     recipe = root / "large.json"
     write_json(recipe, job((source.name, [target(dest.name, "width", width=125)])))
     for width, height in [(4000, 4000), (4097, 4096)]:
-        # Stream identical scanlines to keep the fixture generator's memory small.
-        row = b"\0" + struct.pack(">4H", *sample) * width
-        compressor = zlib.compressobj(level=1)
-        data = b"".join(compressor.compress(row) for _ in range(height)) + compressor.flush()
-        header = struct.pack(">IIBBBBB", width, height, 16, 6, 0, 0, 0)
-        source.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"sRGB", b"\x02")
-                           + chunk(b"IDAT", data) + chunk(b"IEND", b""))
+        solid_rgba16(source, width, height, sample, chunk(b"sRGB", b"\x02"))
         if width == 4000:
             report = invoke(binary, "run", "--job", recipe)
             assert report["outputs"][0]["verified"]

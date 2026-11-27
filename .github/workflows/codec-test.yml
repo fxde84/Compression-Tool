@@ -32,6 +32,8 @@ jobs:
         run: python tests/integration/resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: 16-Bit-PNG in Originalpräzision skalieren und dekodieren
         run: python tests/integration/resize16_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: ICC-Farbdarstellung, Farbtiefe und Alpha prüfen
+        run: python tests/integration/icc_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: PNG-Presets messen und beschädigte Stapelquellen prüfen
         run: python tests/integration/quality_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Stapel unterbrechen und fortsetzen
@@ -43,6 +45,10 @@ jobs:
           from pathlib import Path
           packages = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version=1", "--locked"]))["packages"]
           roots = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
+          dest = Path("target/release/licenses/lcms2")
+          dest.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(roots["lcms2"] / "LICENSE", dest / "rust-lcms2-LICENSE")
+          shutil.copyfile(roots["lcms2-sys"] / "vendor/LICENSE", dest / "LittleCMS-LICENSE")
           native = roots["turbojpeg-sys"] / "libjpeg-turbo"
           dest = Path("target/release/licenses/jpeg")
           dest.mkdir(parents=True, exist_ok=True)

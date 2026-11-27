@@ -1,3 +1,4 @@
+mod icc;
 mod job;
 mod jpeg_image;
 mod png_image;
@@ -8,7 +9,9 @@ pub use job::{
     Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport, plan_job,
     plan_job_cancellable, run_job, run_job_with_progress,
 };
-pub use resize::{Compression, Fit, Resampling, Resize, ResizeResult, ResizeSettings, Size};
+pub use resize::{
+    Compression, Fit, IccAction, Resampling, Resize, ResizeResult, ResizeSettings, Size,
+};
 
 use anyhow::{Context, Result, ensure};
 use png_image::MAX_BYTES;
