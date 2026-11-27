@@ -29,6 +29,17 @@ Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. J
 - Größenänderung, Formatwechsel und Kompression im Bericht getrennt ausweisen. Einzelfehler, Abbruch und Wiederholung anhand eines Stapels prüfen. Erfolgreiche Ausgaben bei Teilfehlern behalten.
 - Desktop, CLI und MCP mit demselben Rezept vergleichen. Den Icon Katalog später als optionales Profil mit eigenen Größen und Benennungsregeln ergänzen.
 
+### Geplante Größenmodi „Kurze Kante“ und „Lange Kante“
+
+Für jede Ausgabe lässt sich die gewünschte Länge der kürzeren oder der längeren Bildseite in Pixeln vorgeben. Das Rezept bestimmt die betreffende Seite für jedes Original anhand seiner sichtbaren Maße und berechnet die andere Seite proportional. Die bestehende Einstellung zum Hochskalieren gilt auch für diese beiden Modi. Bei quadratischen Quellen ergeben beide dieselben Maße.
+
+**Geplante Abnahme.** Ein Stapel enthält je ein Foto im Quer- und Hochformat. Für beide Fotos werden mit einem Start zwei Ausgaben erzeugt. Vorschau und gespeicherte Bildmaße müssen folgende Werte in Pixeln ergeben.
+
+| Vorgabe | Original 4000 × 3000 | Original 3000 × 4000 |
+| --- | --- | --- |
+| Kurze Kante 1200 | 1600 × 1200 | 1200 × 1600 |
+| Lange Kante 1200 | 1200 × 900 | 900 × 1200 |
+
 ### Bestätigte Anforderung für Mehrgrößen-Exporte
 
 Ein gespeichertes Rezept ordnet jeder gewünschten Zielgröße einen eigenen, frei wählbaren Zielordner zu. Beim nächsten Pack zieht der Anwender den Quellordner oder ein ZIP mit Unterordnern in die App, wählt das Rezept und startet den gesamten Export einmal. Der Bildkern kann heute mehrere explizit angegebene Ziele aus einem Original erzeugen. Geplant sind der Import kompletter Packs, die automatische Bildung der Zielpfade und die Wiederverwendung des Rezepts mit einer neuen Quelle.
