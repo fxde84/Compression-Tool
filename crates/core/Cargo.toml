@@ -12,3 +12,4 @@ png = "0.18.1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 tempfile = "3"
+turbojpeg = { version = "=1.5.1", default-features = false, features = ["cmake"] }
