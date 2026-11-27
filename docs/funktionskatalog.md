@@ -49,14 +49,17 @@ Für bereits ausgefüllte Copyright-Felder sind zwei Regeln vorgeschlagen: nur f
 
 ### Geplante Aktionen nach der Konvertierung
 
-Für die Desktop-App sind folgende wählbare Aktionen nach Abschluss des gesamten Stapels vorgesehen.
+In der Voreinstellung „Keine Aktion“ sind alle Abschlussaktionen ausgeschaltet. Der Anwender wählt selbst, was die Desktop-App nach Abschluss des gesamten Stapels tun soll.
 
 - **Abschlusston abspielen.** Ein kurzer, weich klingender Ton meldet den Abschluss genau einmal, auch bei minimiertem Fenster. Der Klang wird später anhand von Hörproben ausgewählt.
 - **Ausgabeordner öffnen.** Die App öffnet den Zielordner im Dateimanager, unter Windows im Explorer. Bei einem Pack mit mehreren Größenordnern unter derselben gewählten Zielbasis öffnet sie diese Basis einmal.
 - **Eingabeliste leeren.** Die App entfernt die Einträge des abgeschlossenen Auftrags aus der Liste. Die Aktion betrifft ausschließlich die Liste in der Oberfläche.
 - **App automatisch beenden.** Die App schließt sich, sobald die Verarbeitung und der Abschlussbericht fertig sind. Ein gewählter Ton soll vorher vollständig zu hören sein.
+- **PC nach erfolgreichem Abschluss herunterfahren.** Für einen unbeaufsichtigten Nachtlauf kann der Anwender diese Aktion vor dem Start wählen. Sobald alle Ausgaben abgeschlossen sind und der Abschlussbericht gespeichert ist, fordert die App beim Betriebssystem das reguläre Herunterfahren des lokalen Rechners an. Bei Abbruch oder Teilfehler bleibt der Rechner eingeschaltet.
 
 **Geplante Abnahme.** Einen Stapel mit mehreren Zielgrößen bei minimiertem Fenster ausführen. Für die jeweilige Auswahl prüfen, dass der Ton einmal erklingt, der Dateimanager den richtigen Ordner zeigt, das Leeren der Liste die Dateien auf dem Datenträger erhält und das automatische Beenden erst nach dem letzten Ergebnis erfolgt.
+
+Für den Nachtlauf erfasst ein Test die Anforderung an das Betriebssystem. Bei gewähltem Herunterfahren muss sie nach dem gespeicherten Abschlussbericht genau einmal erfolgen. Bei der Voreinstellung „Keine Aktion“, bei Abbruch und bei einem fehlgeschlagenen Export muss sie ausbleiben.
 
 **Vorschlag für Teilfehler und Abbruch.** Die App bleibt in diesem Fall mit Eingabeliste und Ergebnisbericht geöffnet, damit der Anwender die betroffenen Bilder prüfen und den Auftrag fortsetzen kann.
 
