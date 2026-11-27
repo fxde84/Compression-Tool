@@ -191,8 +191,9 @@ def test_preflight_and_partial_failure(binary, root):
     exif[274] = 6
     color_pattern((40, 25)).save(root / "Orientierung.jpg", exif=exif)
     write_json(recipe, job(("Orientierung.jpg", [target("out/orientiert.png", "width", width=5)])))
-    result = invoke(binary, "plan", "--job", recipe, code=1)
-    assert "FFE1" in result["message"]
+    result = invoke(binary, "plan", "--job", recipe)["inputs"][0]["outputs"][0]
+    assert (result["width"], result["height"]) == (25, 40)
+    assert (result["resize"]["output_width"], result["resize"]["output_height"]) == (5, 8)
 
     color_pattern((40, 25)).save(root / "Aenderbar.png")
     write_json(recipe, job(

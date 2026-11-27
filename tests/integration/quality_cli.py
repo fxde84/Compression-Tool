@@ -71,13 +71,13 @@ def compare_presets(binary, root):
 
 def check_resize_limits(binary, root):
     exif = Image.Exif()
-    exif[274] = 6
+    exif[274] = 9
     xmp = PngImagePlugin.PngInfo()
     xmp.add_itxt("XML:com.adobe.xmp", "<xmp/>")
     recipe = root / "resize.json"
     for name, metadata, reason in [
         ("icc", {"icc_profile": b"invalid ICC profile"}, "ICC"),
-        ("orientation", {"exif": exif}, "eXIf"),
+        ("orientation", {"exif": exif}, "EXIF-Ausrichtung"),
         ("xmp", {"pnginfo": xmp}, "iTXt"),
     ]:
         source = root / f"{name}.png"

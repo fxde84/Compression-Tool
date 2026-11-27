@@ -1,3 +1,4 @@
+mod exif;
 mod icc;
 mod job;
 mod jpeg_image;

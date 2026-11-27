@@ -117,7 +117,7 @@ Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je A
 | JPEG | Statische 8-Bit-DCT-JPEGs in RGB, YCbCr oder Graustufen, mit regulärem JFIF ohne Vorschaubild, Adobe-Farbraumkennung oder ICC-Profil. | Erneute Kodierung mit explizitem `quality` von 1 bis 100. RGB wird mit 4:4:4 geschrieben, profiliertes Grau als einkanaliges JPEG. `fast` schreibt sequenziell, `thorough` progressiv. Alpha und transparenter Rand führen zu einem Planungsfehler. |
 | WebP | Statische VP8- und VP8L-Bilder, auch mit RGB-ICC-Profil. | Ohne `quality` verlustfrei, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
 
-Bilder ohne Farbprofil werden als sRGB interpretiert. Bei einem PNG mit sRGB-Kennzeichnung übernimmt die PNG-Ausgabe die Wiedergabeabsicht. JFIF-Dichteangaben werden beim Skalieren verworfen. Eingaben mit EXIF, XMP oder weiteren nicht unterstützten Metadaten werden bei der Planung abgewiesen.
+Bilder ohne Farbprofil werden als sRGB interpretiert. Bei einem PNG mit sRGB-Kennzeichnung übernimmt die PNG-Ausgabe die Wiedergabeabsicht. JFIF-Dichteangaben werden beim Skalieren verworfen. Separate XMP-Blöcke und weitere nicht unterstützte Metadaten meldet die Planung.
 
 Für die Skalierung eines 16-Bit-PNGs genügt ein gewöhnliches `resize`-Ziel mit der Endung `.png`. Der Plan erkennt die Farbtiefe automatisch. JPEG- und WebP-Ziele werden für diese Quellen bereits bei der Planung abgewiesen. PNG-Transparenzfarben (`tRNS`) werden mit allen 16 Bits verglichen und in einen Alphakanal aufgelöst. Ein transparenter Rand ergänzt bei Bedarf einen Alphakanal in derselben Farbtiefe. [PNG-Transparenzfarben](https://www.w3.org/TR/png-3/#11tRNS)
 
@@ -137,6 +137,14 @@ Der Plan und der Bericht nennen für jede profilierte Ausgabe unter `resize.icc_
 | `gray_to_srgb` | Für ein WebP-Ziel wandelt Little CMS die fertig skalierten profilierten Grauwerte nach sRGB um. WebP verwendet sRGB als Standardfarbraum. Alpha wird in den RGB-Export übernommen. |
 
 Die Regeln für Zielqualität und Farbtiefe gelten zusätzlich. Für profilierte 16-Bit-PNGs ist PNG das unterstützte Skalierungsziel. [WebP-Farbraum](https://developers.google.com/speed/webp/docs/riff_container#color_profile)
+
+### EXIF beim Skalieren
+
+Für jedes Ziel mit `resize` liest der Kern die Orientierung des Hauptbildes aus PNG-eXIf, JPEG-APP1 oder WebP-EXIF. Er dreht oder spiegelt vollständige Pixel vor dem Skalieren. Bei den Orientierungen 5 bis 8 tauschen Breite und Höhe die Achsen. Ein mit 48 × 32 Pixeln gespeichertes JPEG mit Orientierung 6 hat daher sichtbare Maße von 32 × 48 Pixeln. Mit Zielbreite 16 entsteht ein 16 × 24 Pixel großes Bild. Sämtliche Größenmodi einschließlich Beschnitt und transparentem Rand arbeiten in diesen sichtbaren Koordinaten. [TIFF 6.0, Tag 274](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf)
+
+Die Ausgabepixel stehen aufrecht. Skalierungsziele enthalten keinen EXIF-Block. Damit entfallen auch übrige EXIF-Angaben wie Kameramodell, Aufnahmedatum und Vorschaubild. ICC-Profil, Farbtiefe und Alpha folgen den jeweiligen Formatregeln. Bei Aufträgen zur Optimierung in Originalgröße bleibt der vorhandene EXIF-Block erhalten.
+
+Bei einer EXIF-Quelle nennen Plan und Bericht die wirksame Ausrichtung unter `resize.exif_orientation`. Fehlt das Feld im primären TIFF-Verzeichnis (IFD0), gilt Orientierung 1. Die Ausrichtung eines Vorschaubilds gilt ausschließlich für diese Vorschau. Doppelte EXIF-Blöcke, beschädigte primäre Verzeichnisse oder ungültige Ausrichtungsfelder führen zu einem Planungsfehler. Die Quellmaße `plan.width`, `plan.height` und `resize_result.input_width`, `resize_result.input_height` beziehen sich bei Skalierungsaufträgen auf die sichtbare Ausrichtung.
 
 ### Plan und Bericht
 

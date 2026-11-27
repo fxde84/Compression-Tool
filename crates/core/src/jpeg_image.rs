@@ -1,4 +1,4 @@
-use crate::{Candidate, Preset, png_image::MAX_BYTES};
+use crate::{Candidate, Preset, png_image::MAX_BYTES, resize::ResizeMetadata};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
 use turbojpeg::{Colorspace, Transform};
@@ -14,7 +14,7 @@ pub struct Fingerprint {
 
 // Read marker boundaries even between progressive scans. A byte-stuffed FF or
 // restart marker inside entropy data does not introduce a metadata segment.
-fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], Option<Vec<u8>>)> {
+fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], ResizeMetadata)> {
     let mut rest = data
         .strip_prefix(&[0xff, 0xd8])
         .context("JPEG-Signatur fehlt")?;
@@ -23,6 +23,7 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], Option<Vec<u8>
     let mut scans = 0;
     let mut entropy = false;
     let mut icc_parts = Vec::new();
+    let mut metadata = ResizeMetadata::default();
     loop {
         if entropy {
             let offset = rest
@@ -47,16 +48,14 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], Option<Vec<u8>
                 frame && scans > 0 && rest.is_empty(),
                 "Unvollständiges JPEG oder zusätzliche Daten nach dem Bildende"
             );
-            let icc = if icc_parts.is_empty() {
-                None
-            } else {
+            if !icc_parts.is_empty() {
                 let parts = icc_parts
                     .into_iter()
                     .collect::<Option<Vec<&[u8]>>>()
                     .context("Unvollständige JPEG-ICC-Segmente")?;
-                Some(parts.concat())
-            };
-            return Ok((hash.finalize().into(), icc));
+                metadata.icc = Some(parts.concat());
+            }
+            return Ok((hash.finalize().into(), metadata));
         }
         let length = usize::from(u16::from_be_bytes(
             rest.get(..2).context("JPEG-Segment fehlt")?.try_into()?,
@@ -104,6 +103,8 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<([u8; 32], Option<Vec<u8>
                             && icc_parts[index - 1].replace(&body[14..]).is_none(),
                         "Doppelte oder widersprüchliche JPEG-ICC-Segmente"
                     );
+                } else if resizing && code == 0xe1 && body.starts_with(b"Exif\0\0") {
+                    metadata.read_exif(&body[6..])?;
                 } else if resizing {
                     ensure!(
                         (code == 0xe0
@@ -160,8 +161,8 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Option<Vec<u8>>)> {
-    let (_, icc) = scan_markers(data, true)?;
+pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, ResizeMetadata)> {
+    let (_, metadata) = scan_markers(data, true)?;
     let header = turbojpeg::read_header(data)?;
     let (width, height) = (header.width.try_into()?, header.height.try_into()?);
     crate::resize::check_dimensions(width, height, fast_image_resize::PixelType::U8x4)?;
@@ -181,10 +182,10 @@ pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Option<Vec<u8>>
         metadata: Default::default(),
         source_is_vp8: false,
     })?;
-    if icc.is_some() && header.colorspace == Colorspace::Gray {
+    if metadata.icc.is_some() && header.colorspace == Colorspace::Gray {
         raster.color = png::ColorType::Grayscale;
     }
-    Ok((raster, icc))
+    Ok((raster, metadata))
 }
 
 pub const MAX_AXIS: u32 = 65_500;
@@ -252,7 +253,7 @@ pub fn encode_resized(
         }
         bytes.extend_from_slice(&encoded[offset..]);
         ensure!(
-            scan_markers(&bytes, true)?.1.as_ref() == Some(&icc.bytes),
+            scan_markers(&bytes, true)?.1.icc.as_ref() == Some(&icc.bytes),
             "JPEG-ICC-Prüfung fehlgeschlagen"
         );
         bytes

@@ -1,4 +1,4 @@
-use crate::resize::Raster;
+use crate::resize::{Raster, ResizeMetadata};
 use anyhow::{Context, Result, ensure};
 use fast_image_resize::{PixelType, images::Image as PixelImage, pixels::U16x4};
 use sha2::{Digest, Sha256};
@@ -151,11 +151,12 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Option<Vec<u8>>)> {
+pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, ResizeMetadata)> {
     metadata_hash(data)?;
     let mut chunks = &data[SIGNATURE.len()..];
     let mut has_gamma_or_chromaticities = false;
     let mut has_icc = false;
+    let mut metadata = ResizeMetadata::default();
     let mut has_srgb = false;
     let mut image_data_started = false;
     while !chunks.is_empty() {
@@ -165,6 +166,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Opti
             b"IHDR" | b"tRNS" | b"IEND" => (),
             b"PLTE" | b"IDAT" => image_data_started = true,
             b"sRGB" => has_srgb = true,
+            b"eXIf" => metadata.read_exif(&chunk[8..chunk.len() - 4])?,
             b"iCCP" => {
                 ensure!(
                     !has_icc && !image_data_started,
@@ -201,7 +203,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Opti
         "Größenänderung mit gAMA/cHRM erfordert eine sRGB-Kennzeichnung oder ein ICC-Profil"
     );
     let intent = info.srgb.unwrap_or(png::SrgbRenderingIntent::Perceptual);
-    let icc = if has_icc {
+    metadata.icc = if has_icc {
         Some(
             info.icc_profile
                 .as_deref()
@@ -236,7 +238,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Opti
                 png::ColorType::Indexed => anyhow::bail!("Ungültiger 16-Bit-PNG-Farbtyp"),
             };
         }
-        return Ok((Raster { pixels, color }, intent, icc));
+        return Ok((Raster { pixels, color }, intent, metadata));
     }
     let (pixels, alpha) = match frame.color_type {
         png::ColorType::Rgba => (decoded, true),
@@ -263,7 +265,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Opti
     Ok((
         Raster {
             pixels: PixelImage::from_vec_u8(width, height, pixels, PixelType::U8x4)?,
-            color: if icc.is_some()
+            color: if metadata.icc.is_some()
                 && matches!(
                     frame.color_type,
                     png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha
@@ -276,7 +278,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Opti
             },
         },
         intent,
-        icc,
+        metadata,
     ))
 }
 
