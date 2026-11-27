@@ -25,6 +25,8 @@ Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. J
 
 Diese fünf Formate sind für den Ausbau vorgesehen. Die Reihenfolge beginnt bei Einzelbildern, für die bereits Referenzen zu Farbtiefe, Farbprofilen und Transparenz vorliegen. Animationen erfordern zusätzlich eine Vorschau und Prüfung des gesamten zeitlichen Ablaufs.
 
+Jeder Schritt wird mit den vereinbarten Referenzen über die öffentliche CLI geprüft. Abweichungen in einem zugesagten Modus werden behoben und auf Windows und Ubuntu erneut geprüft, bevor die Umsetzung des nächsten Formats beginnt.
+
 | Reihenfolge | Geplanter Umfang | Reproduzierbare Abnahme |
 | --- | --- | --- |
 | 1. TIFF | Einseitige TIFFs für Scans und Fotobearbeitung verlustfrei schreiben und lesen. Mit 8 und 16 Bit pro Kanal beginnen. | Einen 16-Bit-Verlauf mit ICC-Profil und abgestuftem Alpha als TIFF ausgeben, unabhängig dekodieren und mit den ursprünglichen Kanalwerten vergleichen. Einen mehrseitigen Scan als solchen erkennen und die Einschränkung in der Planung melden, bis alle Seiten unterstützt werden. |
@@ -37,7 +39,11 @@ Die Formatmatrix weist Lesen und Schreiben je Plattform getrennt aus. Unterstüt
 
 **TIFF im Bildkern und in der CLI.** Einseitige Graustufen- und RGB-Dateien lassen sich mit 8 und 16 Bit pro Kanal lesen, skalieren und mit Deflate schreiben. Der Referenztest verwendet acht Varianten eines gedrehten, rechteckigen Bildes. Er prüft mit unabhängigen Decodern die PNG- und TIFF-Ausgaben einschließlich ICC-Profil, niedriger Bits und Farbwerten unter transparenten Pixeln. Ein zweiseitiger Scan prüft die Meldung vor dem Schreiben. [TIFF-Test und Referenzbilder](../tests/integration/tiff_cli.py) · [Formate und Grenzen der CLI](cli.md#formate-bei-größenänderungen)
 
-**Vorversuch für AVIF.** Ein 16 × 16 großes RGBA-Muster enthält 256 bekannte Farbwerte, vier Alphastufen und das ICC-Referenzprofil. Bei voller Farbauflösung (4:4:4), vollem Wertebereich und Qualität 100 lieferte Pillow 13.0.0 mit libavif 1.4.2 bei 200 Pixeln abweichende RGB-Werte. Alle Alphawerte und die Profilbytes stimmten überein. Bei Qualität 80 wichen 256 Farbwerte und sechs Alphawerte ab. Der nächste Versuch prüft einen explizit verlustfreien Kodierpfad gegen diese Pixel, einschließlich der Farben unter Alpha null. Für den Qualitätsmodus folgen eine Fotoreferenz und der Vergleich von Dateigröße und Farbabweichung. [AVIF-Vorversuch wiederholen](../tests/codec/probe_avif.py)
+**AVIF-Vorversuch und Umsetzung.** Ein 16 × 16 großes RGBA-Muster enthält 256 bekannte Farbwerte, vier Alphastufen und das ICC-Referenzprofil. Im Pillow-Vorversuch bei Qualität 100 änderte sich bei 200 Pixeln mindestens ein Farbkanal. Der verlustfreie CLI-Export verwendet stattdessen für RGB die Identitätsmatrix und erhält alle 256 Pixel einschließlich der Farben unter Alpha null. Die Prüfung mit einem zweiten Decoder umfasst auch reine Graustufen, Graustufen mit Alpha und ein vollständig deckendes Bild mit eigenem Alphakanal. [Vorversuch](../tests/codec/probe_avif.py) · [Abnahmetest der CLI](../tests/integration/avif_cli.py)
+
+Beim 192 × 192 Pixel großen Referenzfoto ergab der lokale Lauf mit dem schnellen Preset 72.149 Byte für die pixelgenaue Ausgabe. Bei Qualität 85 waren es 11.365 Byte mit einer mittleren absoluten Abweichung von 2,317 je RGB-Kanal auf einer Skala von 0 bis 255. Bei Qualität 35 waren es 2.722 Byte und 7,609. Die Werte beziehen sich auf dieses Foto. [Fotoreferenz und Herkunft](../tests/fixtures/README.md)
+
+**Danach HEIC.** Zuerst den Import eines iPhone-Fotos mit bekannter Ausrichtung, Farbkennzeichnung und Aufnahmezeit gegen die vorhandenen Ausgabeformate prüfen. Der geprüfte Leser dient anschließend zusammen mit einem unabhängigen Decoder zur Kontrolle des HEIC-Exports.
 
 ## Gemeinsame Bedien- und Abnahmeregeln
 

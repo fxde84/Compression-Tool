@@ -4,11 +4,11 @@ Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalie
 
 ## Projektstand
 
-Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP und einseitiges TIFF in frei gewählten Größen kombinieren. TIFF lässt sich auch in Originalgröße konvertieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftetes WebP erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF und statisches AVIF in frei gewählten Größen kombinieren. TIFF lässt sich auch in Originalgröße konvertieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP- und AVIF-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
 ## CLI bauen und verwenden
 
-Im Projektordner mit stabilem Rust-Toolchain, CMake und C-Compiler bauen (unter Windows MSVC Build Tools und Windows SDK). Die Builds für Windows und Ubuntu übersetzen libjpeg-turbo und libwebp aus den von Cargo bezogenen Quellen.
+Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools und das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif und libaom werden beim Bauen in das Programm eingebunden.
 
 ```sh
 cargo build --release --locked --workspace
@@ -16,6 +16,7 @@ cargo run --release --locked -- capabilities
 cargo run --release --locked -- run "input/Original.png" "output/Original.png"
 cargo run --release --locked -- run "input/Motiv.png" "output/Motiv.webp"
 cargo run --release --locked -- run "input/Scan.png" "output/Scan.tif"
+cargo run --release --locked -- run "input/Foto.png" "output/Foto.avif"
 cargo run --release --locked -- run --job auftrag.json
 ```
 
@@ -53,6 +54,7 @@ python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe
+python tests/integration/avif_cli.py target/release/compression-tool.exe
 python tests/integration/icc_resize_cli.py target/release/compression-tool.exe
 python tests/integration/exif_resize_cli.py target/release/compression-tool.exe
 python tests/integration/metadata_resize_cli.py target/release/compression-tool.exe

@@ -1,3 +1,4 @@
+mod avif_image;
 mod exif;
 mod icc;
 mod job;
@@ -48,6 +49,8 @@ pub enum Operation {
     ConvertPngToWebpLossy,
     ResizeToPngLossless,
     ResizeToTiffLossless,
+    ResizeToAvifLossless,
+    ResizeToAvifLossy,
     ResizeToJpegLossy,
     ResizeToWebpLossless,
     ResizeToWebpLossy,
@@ -164,6 +167,10 @@ fn read_source(source: &Path) -> Result<Source> {
         source_bytes.len() <= MAX_BYTES,
         "Quelldatei überschreitet 128 MiB"
     );
+    ensure!(
+        !avif_image::has_signature(&source_bytes),
+        "AVIF ist derzeit als Ausgabeformat verfügbar. AVIF-Eingabe wird noch nicht unterstützt"
+    );
     Ok(Source {
         sha256: format!("{:x}", Sha256::digest(&source_bytes)),
         path: source,
@@ -197,7 +204,7 @@ fn prepare_original(
     preset: Preset,
     quality: Option<u8>,
 ) -> Result<(Plan, Reference)> {
-    if let Some(settings) = tiff_image::original_size(&source.bytes, destination) {
+    if let Some(settings) = ResizeSettings::for_conversion(&source.bytes, destination) {
         let image = resize::ResizeSource::read(source)?;
         let plan = image.prepare(source, destination, preset, quality, settings)?;
         return Ok((plan, Reference::Resize(Box::new(image))));

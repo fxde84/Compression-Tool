@@ -1,5 +1,5 @@
 use crate::resize::{Raster, check_dimensions};
-use crate::{Metadata, Preset, Resampling, ResizeSettings, Size, extension};
+use crate::{Metadata, Preset};
 use anyhow::{Result, bail, ensure};
 use fast_image_resize::{PixelType, images::Image, pixels::U16x4};
 use png::ColorType;
@@ -14,17 +14,6 @@ pub fn has_signature(bytes: &[u8]) -> bool {
     matches!(
         bytes.get(..4),
         Some(b"II\x2a\0" | b"MM\0\x2a" | b"II\x2b\0" | b"MM\0\x2b")
-    )
-}
-
-pub fn original_size(source: &[u8], destination: &std::path::Path) -> Option<ResizeSettings> {
-    (has_signature(source) || matches!(extension(destination).as_str(), "tif" | "tiff")).then_some(
-        ResizeSettings {
-            size: Size::Percent { percent: 100.0 },
-            allow_upscale: false,
-            resampling: Resampling::Nearest,
-            metadata: Default::default(),
-        },
     )
 }
 

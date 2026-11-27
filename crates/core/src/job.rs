@@ -252,7 +252,7 @@ pub fn plan_job_cancellable(
             for output in &mut input.outputs {
                 if output.resize.is_none() {
                     output.resize =
-                        crate::tiff_image::original_size(&source.bytes, &output.destination);
+                        ResizeSettings::for_conversion(&source.bytes, &output.destination);
                 }
             }
         }

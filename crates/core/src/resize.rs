@@ -159,6 +159,17 @@ fn check_axis(value: u32) -> Result<()> {
 }
 
 impl ResizeSettings {
+    pub(crate) fn for_conversion(source: &[u8], destination: &std::path::Path) -> Option<Self> {
+        (tiff_image::has_signature(source)
+            || matches!(extension(destination).as_str(), "tif" | "tiff" | "avif"))
+        .then_some(Self {
+            size: Size::Percent { percent: 100.0 },
+            allow_upscale: false,
+            resampling: Resampling::Nearest,
+            metadata: MetadataSettings::default(),
+        })
+    }
+
     fn geometry(
         self,
         width: u32,
@@ -448,6 +459,18 @@ impl ResizeSource {
         );
         let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
+            ("avif", quality) => {
+                ensure!(
+                    output_width.max(output_height)
+                        <= libavif_sys::AVIF_DEFAULT_IMAGE_DIMENSION_LIMIT,
+                    "AVIF unterstützt hier höchstens 32768 Pixel je Achse"
+                );
+                match quality {
+                    None => Operation::ResizeToAvifLossless,
+                    Some(0..=100) => Operation::ResizeToAvifLossy,
+                    _ => bail!("AVIF-Qualität muss zwischen 0 und 100 liegen"),
+                }
+            }
             ("tif" | "tiff", None) => {
                 ensure!(
                     metadata.exif.is_none(),
@@ -484,7 +507,9 @@ impl ResizeSource {
             ("webp", Some(0..=100)) => Operation::ResizeToWebpLossy,
             ("webp", Some(_)) => bail!("WebP-Qualität muss zwischen 0 und 100 liegen"),
             ("png", Some(_)) => bail!("PNG-Ausgabe unterstützt keine verlustbehaftete Qualität"),
-            _ => bail!("Größenänderung erfordert eine PNG-, JPEG-, WebP- oder TIFF-Zieldatei"),
+            _ => {
+                bail!("Größenänderung erfordert eine PNG-, JPEG-, WebP-, TIFF- oder AVIF-Zieldatei")
+            }
         };
         if matches!(
             operation,
@@ -568,6 +593,25 @@ impl ResizeSource {
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
+            Operation::ResizeToAvifLossless | Operation::ResizeToAvifLossy => {
+                let bytes = crate::avif_image::encode(
+                    &image,
+                    self.icc.as_ref().map(|p| p.bytes.as_slice()),
+                    &metadata,
+                    plan.preset,
+                    plan.quality,
+                )?;
+                (
+                    bytes,
+                    "avif",
+                    "libavif/libaom",
+                    if plan.quality.is_some() {
+                        "lossy_verified"
+                    } else {
+                        "lossless_verified"
+                    },
+                )
+            }
             Operation::ResizeToTiffLossless => {
                 let bytes = tiff_image::encode(
                     &image,

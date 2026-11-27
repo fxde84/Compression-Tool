@@ -1,4 +1,4 @@
-# Kommandozeile für PNG, JPEG, WebP und TIFF
+# Kommandozeile für PNG, JPEG, WebP, TIFF und AVIF
 
 Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB- oder RGBA-PNGs als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
 
@@ -116,11 +116,14 @@ Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je A
 | PNG | Statische Graustufen-, Graustufen-Alpha-, RGB- und RGBA-Bilder bis 16 Bit pro Kanal sowie Palettenbilder. | Quellen bis 8 Bit ergeben RGB8 oder RGBA8, bei einem Graustufenprofil Grau8 oder Grau-Alpha8. Bei 16 Bit bleiben Farbtiefe und Graustufen- bzw. RGB-Farbmodell erhalten. Oxipng optimiert die geprüften Ausgabepixel. |
 | JPEG | Statische 8-Bit-DCT-JPEGs in RGB, YCbCr oder Graustufen, mit regulärem JFIF ohne Vorschaubild, Adobe-Farbraumkennung oder ICC-Profil. | Erneute Kodierung mit explizitem `quality` von 1 bis 100. RGB wird mit 4:4:4 geschrieben, profiliertes Grau als einkanaliges JPEG. `fast` schreibt sequenziell, `thorough` progressiv. Alpha und transparenter Rand führen zu einem Planungsfehler. |
 | WebP | Statische VP8- und VP8L-Bilder, auch mit RGB-ICC-Profil. | Ohne `quality` verlustfrei, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
+| AVIF | Derzeit nur Ausgabe. | Statische 8-Bit-Bilder in RGB oder Grau, auf Wunsch mit Alpha. Ohne Qualitätsangabe ist die Ausgabe pixelgenau. Ein explizites `quality` von 0 bis 100 aktiviert den Qualitätsmodus. Alle Alphawerte bleiben in beiden Modi exakt. |
 | TIFF | Klassische TIFF-Dateien mit einer Seite. Graustufen und RGB mit 8 oder 16 Bit pro Kanal und optionalem unassoziiertem Alpha. Zusammenhängende Kanäle, unter anderem unkomprimiert, Deflate oder LZW. | `.tif` und `.tiff` verwenden verlustfreies Deflate. `fast` und `thorough` wählen den Kompressionsaufwand. Farbtiefe, Transparenz und eingebettete ICC-Profile bleiben erhalten. |
 
 Für einen Scan in Originalgröße genügt `compression-tool run "Scan.tif" "Scan.png"`. Sobald Quelle oder Ziel TIFF ist, verwendet auch ein Auftrag ohne `resize` die Bildkonvertierung mit 100 Prozent. Die sichtbare Ausrichtung wird in die Pixel übernommen. Wer Aufnahmedaten benötigt, kann XMP über `resize.metadata.xmp` wählen. Der Export speichert das Paket in TIFF-Tag 700. Eine vollständige EXIF-Übernahme bei TIFF ist offen. Fordert ein Auftrag sie beim Lesen von TIFF oder für vorhandene EXIF-Daten beim Schreiben von TIFF an, meldet die Vorschau die Einschränkung. Druckauflösung und anwendungsspezifische Tags werden bei der Konvertierung verworfen.
 
 Mehrseitige Scans, Unterbilder, Photoshop-Ebenendaten, BigTIFF, CMYK, vormultipliziertes Alpha und getrennte Kanalebenen werden bei der Planung gemeldet. [TIFF-Referenztest](../tests/integration/tiff_cli.py)
+
+Für AVIF in Originalgröße genügt `compression-tool run "Foto.png" "Foto.avif"`. Mit `--avif-lossy 85` wählt man die Qualität für einen kleineren Export. In JSON-Aufträgen funktioniert das mit `quality: 85` je AVIF-Ziel. Ohne diese Angabe verwendet RGB ein verlustfreies AV1-Bild in 4:4:4 mit Identitätsmatrix und vollem Wertebereich. Der Kern dekodiert jede Ausgabe vor dem Speichern und vergleicht bei verlustfreiem Export alle Pixelwerte. Im Qualitätsmodus prüft er die Alphawerte exakt. Eingebettete ICC-Profile sowie ausgewählte EXIF- und XMP-Daten werden zurückgelesen und verglichen. Mehr als 8 Bit pro Kanal und Achsen über 32.768 Pixel meldet bereits die Planung. [AVIF-Referenztest](../tests/integration/avif_cli.py)
 
 Bilder ohne Farbprofil werden als sRGB interpretiert. Bei einem PNG mit sRGB-Kennzeichnung übernimmt die PNG-Ausgabe die Wiedergabeabsicht. JFIF-Dichteangaben werden beim Skalieren verworfen. Für EXIF und XMP gelten die Metadatenschalter der jeweiligen Ausgabe.
 

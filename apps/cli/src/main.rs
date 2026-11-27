@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP oder TIFF ausgeben. Verlustfrei ist Standard. WebP-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF oder AVIF ausgeben. Verlustfrei ist Standard. WebP- und AVIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -49,13 +49,14 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(json!({
             "schema_version": 1, "commands": ["capabilities", "plan", "run"],
-            "operations": ["optimize_png_lossless", "optimize_jpeg_lossless", "optimize_webp_lossless", "reencode_webp_lossy", "convert_png_to_webp_lossless", "convert_png_to_webp_lossy", "resize_to_png_lossless", "resize_to_tiff_lossless", "resize_to_jpeg_lossy", "resize_to_webp_lossless", "resize_to_webp_lossy"], "presets": ["fast", "thorough"],
-            "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)", "optimize_webp_lossless": "libwebp", "reencode_webp_lossy": "libwebp", "convert_png_to_webp_lossless": "libwebp", "convert_png_to_webp_lossy": "libwebp", "resize_to_png_lossless": "oxipng 10.2.1", "resize_to_tiff_lossless": "tiff 0.11.3 (Deflate)", "resize_to_jpeg_lossy": "libjpeg-turbo (turbojpeg 1.5.1)", "resize_to_webp_lossless": "libwebp", "resize_to_webp_lossy": "libwebp"},
+            "operations": ["optimize_png_lossless", "optimize_jpeg_lossless", "optimize_webp_lossless", "reencode_webp_lossy", "convert_png_to_webp_lossless", "convert_png_to_webp_lossy", "resize_to_png_lossless", "resize_to_tiff_lossless", "resize_to_avif_lossless", "resize_to_avif_lossy", "resize_to_jpeg_lossy", "resize_to_webp_lossless", "resize_to_webp_lossy"], "presets": ["fast", "thorough"],
+            "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)", "optimize_webp_lossless": "libwebp", "reencode_webp_lossy": "libwebp", "convert_png_to_webp_lossless": "libwebp", "convert_png_to_webp_lossy": "libwebp", "resize_to_png_lossless": "oxipng 10.2.1", "resize_to_avif_lossless": "libavif/libaom", "resize_to_avif_lossy": "libavif/libaom", "resize_to_tiff_lossless": "tiff 0.11.3 (Deflate)", "resize_to_jpeg_lossy": "libjpeg-turbo (turbojpeg 1.5.1)", "resize_to_webp_lossless": "libwebp", "resize_to_webp_lossy": "libwebp"},
             "webp": {"animated": false, "png_sources": ["Rgb8", "Rgba8"], "metadata": ["ICC", "EXIF", "XMP"], "default_mode": "lossless", "lossless_exact": true, "lossy_quality": {"min": 0, "max": 100}},
             "resize": {
                 "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff"],
-                "output_formats": ["png", "jpeg", "webp", "tiff"], "size_modes": ["percent", "width", "height", "box"],
+                "output_formats": ["png", "jpeg", "webp", "tiff", "avif"], "size_modes": ["percent", "width", "height", "box"],
                 "png_16bit": {"source_color_types": ["Grayscale", "GrayscaleAlpha", "Rgb", "Rgba"], "output_formats": ["png", "tiff"], "output_bit_depth": 16},
+                "avif": {"output_only": true, "animated": false, "bit_depths": [8], "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "max_axis": 32768},
                 "tiff": {"pages": 1, "bit_depths": [8, 16], "color": ["gray", "gray_alpha", "rgb", "rgba"], "alpha": "unassociated", "write_compression": "deflate", "orientation": true, "icc": true, "xmp": true, "exif_copy": false},
                 "jpeg_quality": {"min": 1, "max": 100}, "max_jpeg_axis": 65500,
                 "box_fits": ["contain", "pad", "crop", "stretch"], "default_fit": "contain",
@@ -114,7 +115,25 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                             _ => bail!(USAGE),
                         });
                     }
+                    [flag, value] if flag == "--avif-lossy" && quality.is_none() => {
+                        ensure!(
+                            Path::new(dest)
+                                .extension()
+                                .is_some_and(|e| e.eq_ignore_ascii_case("avif")),
+                            "--avif-lossy erfordert ein AVIF-Ziel"
+                        );
+                        quality =
+                            Some(value.to_str().and_then(|s| s.parse::<u8>().ok()).context(
+                                "AVIF-Qualität muss eine ganze Zahl von 0 bis 100 sein",
+                            )?);
+                    }
                     [flag, value] if flag == "--webp-lossy" && quality.is_none() => {
+                        ensure!(
+                            !Path::new(dest)
+                                .extension()
+                                .is_some_and(|e| e.eq_ignore_ascii_case("avif")),
+                            "Für AVIF die Option --avif-lossy verwenden"
+                        );
                         quality =
                             Some(value.to_str().and_then(|s| s.parse::<u8>().ok()).context(
                                 "WebP-Qualität muss eine ganze Zahl von 0 bis 100 sein",
