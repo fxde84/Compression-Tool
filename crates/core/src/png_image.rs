@@ -143,6 +143,86 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
+pub fn for_webp(data: &[u8]) -> Result<crate::webp_image::Image> {
+    use crate::webp_image::{Image, Metadata, check_dimensions};
+    metadata_hash(data)?;
+    let mut chunks = &data[SIGNATURE.len()..];
+    let mut metadata = Metadata::default();
+    let mut has_icc = false;
+    while !chunks.is_empty() {
+        let chunk = take_chunk(&mut chunks)?;
+        let kind = &chunk[4..8];
+        let body = &chunk[8..chunk.len() - 4];
+        match kind {
+            b"IHDR" | b"IDAT" | b"IEND" => (),
+            b"iCCP" => {
+                ensure!(!has_icc, "Mehrere PNG-Farbprofile");
+                has_icc = true;
+            }
+            b"eXIf" => ensure!(
+                metadata.exif.replace(body.to_vec()).is_none(),
+                "Mehrere EXIF-Blöcke"
+            ),
+            b"iTXt" => {
+                let xmp = body
+                    .strip_prefix(b"XML:com.adobe.xmp\0\0\0\0\0")
+                    .context("Nur unkomprimiertes Standard-XMP ist nach WebP übertragbar")?;
+                ensure!(
+                    metadata.xmp.replace(xmp.to_vec()).is_none(),
+                    "Mehrere XMP-Blöcke"
+                );
+            }
+            _ => anyhow::bail!(
+                "PNG-Block {} kann derzeit nicht unverändert nach WebP übernommen werden",
+                String::from_utf8_lossy(kind)
+            ),
+        }
+    }
+    let mut decoder = png::Decoder::new(Cursor::new(data));
+    decoder.ignore_checksums(false);
+    decoder.set_limits(png::Limits { bytes: MAX_BYTES });
+    let mut reader = decoder.read_info()?;
+    let info = reader.info();
+    let (width, height) = (info.width, info.height);
+    check_dimensions(width, height)?;
+    ensure!(
+        info.bit_depth == png::BitDepth::Eight
+            && matches!(info.color_type, png::ColorType::Rgb | png::ColorType::Rgba),
+        "WebP-Export erfordert ein RGB- oder RGBA-PNG mit 8 Bit pro Kanal"
+    );
+    let alpha = info.color_type == png::ColorType::Rgba;
+    if has_icc {
+        metadata.icc = Some(
+            info.icc_profile
+                .as_deref()
+                .context("PNG-Farbprofil konnte nicht gelesen werden")?
+                .to_vec(),
+        );
+    }
+    let mut pixels = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .context("PNG-Pixelpuffer zu groß")?
+    ];
+    reader.next_frame(&mut pixels)?;
+    reader.finish()?;
+    if !alpha {
+        pixels = pixels
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect();
+    }
+    Ok(Image {
+        width,
+        height,
+        alpha,
+        pixels,
+        metadata,
+        source_is_vp8: false,
+    })
+}
+
 pub fn optimize(
     source_bytes: &[u8],
     reference: &Fingerprint,

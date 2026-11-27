@@ -26,7 +26,9 @@ jobs:
         run: python tests/integration/png_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: JPEG-Koeffizienten und Metadaten unabhängig prüfen
         run: python tests/integration/jpeg_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
-      - name: Lizenzhinweise zu libjpeg-turbo beilegen
+      - name: WebP-Modi, Transparenz und Metadaten prüfen
+        run: python tests/integration/webp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Lizenzhinweise zu JPEG und WebP beilegen
         shell: python
         run: |
           import json, shutil, subprocess
@@ -40,10 +42,19 @@ jobs:
               shutil.copyfile(native / name, dest / name)
           shutil.copyfile(roots["turbojpeg"] / "LICENSE", dest / "rust-turbojpeg-LICENSE")
           (dest / "NOTICE.txt").write_text("This software is based in part on the work of the Independent JPEG Group.\n", encoding="utf-8")
+          dest = Path("target/release/licenses/webp")
+          dest.mkdir(parents=True, exist_ok=True)
+          native = roots["libwebp-sys"] / "vendor"
+          for name in ("COPYING", "PATENTS"):
+              shutil.copyfile(native / name, dest / name)
+          for package in ("webp", "libwebp-sys"):
+              for path in roots[package].glob("LICENSE*"):
+                  if path.is_file():
+                      shutil.copyfile(path, dest / f"{package}-{path.name}")
       - uses: actions/upload-artifact@v4
         with:
           name: compression-tool-${{ runner.os }}-x64
           path: |
             target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
-            target/release/licenses/jpeg/
+            target/release/licenses/
           if-no-files-found: error

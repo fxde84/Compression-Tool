@@ -4,16 +4,17 @@ Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalie
 
 ## Projektstand
 
-Der Rust-Kern optimiert statische PNGs mit Oxipng und vorhandene 8-Bit-DCT-JPEGs mit libjpeg-turbo in Originalgröße. Die CLI bietet `capabilities`, `plan` und `run`. Sie prüft je nach Format die Pixel oder den codierten Bildinhalt und die Metadaten. WebP im Produkt, Größenänderung und Stapelaufträge gehören zum weiteren Verlauf von Schritt 1. Tauri 2 ist für die Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. RGB- und RGBA-PNGs mit 8 Bit pro Kanal lassen sich nach WebP konvertieren. Verlustfrei ist der Standard, eine verlustbehaftete WebP-Ausgabe verlangt eine ausdrückliche Qualitätswahl. Der nächste Teil von Schritt 1 umfasst Größenänderungen und Stapelaufträge. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
 ## CLI bauen und verwenden
 
-Im Projektordner mit stabilem Rust-Toolchain, CMake und C-Compiler bauen (unter Windows MSVC Build Tools und Windows SDK). Der Build übersetzt libjpeg-turbo aus den von Cargo bezogenen Quellen. Die CI verlinkt die Bibliothek statisch.
+Im Projektordner mit stabilem Rust-Toolchain, CMake und C-Compiler bauen (unter Windows MSVC Build Tools und Windows SDK). Die Builds für Windows und Ubuntu übersetzen libjpeg-turbo und libwebp aus den von Cargo bezogenen Quellen.
 
 ```sh
 cargo build --release --locked --workspace
 cargo run --release --locked -- capabilities
 cargo run --release --locked -- run "input/Original.png" "output/Original.png"
+cargo run --release --locked -- run "input/Motiv.png" "output/Motiv.webp"
 ```
 
 Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Der GitHub-Actions-Lauf für den betreffenden Commit enthält beide ausführbaren Dateien als Build-Artefakte. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
@@ -29,4 +30,12 @@ python -m pip install Pillow==13.0.0 jpeglib==1.0.2
 python tests/codec/test_webp_exact.py
 ```
 
-Nach dem Release-Build unter Windows `python tests/integration/png_cli.py target/release/compression-tool.exe` und `python tests/integration/jpeg_cli.py target/release/compression-tool.exe` ausführen. Unter Linux den Programmpfad ohne `.exe` angeben. GitHub Actions führt die Tests auf Windows und Ubuntu aus. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`.
+Die Integrationstests rufen die gebaute CLI auf. Unter Windows im Projektordner ausführen, unter Linux den Programmpfad ohne `.exe` angeben.
+
+```sh
+python tests/integration/png_cli.py target/release/compression-tool.exe
+python tests/integration/jpeg_cli.py target/release/compression-tool.exe
+python tests/integration/webp_cli.py target/release/compression-tool.exe
+```
+
+GitHub Actions führt die Tests auf Windows und Ubuntu aus. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`.

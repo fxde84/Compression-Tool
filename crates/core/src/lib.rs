@@ -1,5 +1,6 @@
 mod jpeg_image;
 mod png_image;
+mod webp_image;
 
 use anyhow::{Context, Result, ensure};
 use png_image::MAX_BYTES;
@@ -22,6 +23,10 @@ pub enum Preset {
 pub enum Operation {
     OptimizePngLossless,
     OptimizeJpegLossless,
+    OptimizeWebpLossless,
+    ReencodeWebpLossy,
+    ConvertPngToWebpLossless,
+    ConvertPngToWebpLossy,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +37,8 @@ pub struct Plan {
     pub source: PathBuf,
     pub destination: PathBuf,
     pub preset: Preset,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<u8>,
     pub source_sha256: String,
     pub input_bytes: usize,
     pub width: u32,
@@ -44,11 +51,13 @@ pub struct Plan {
 pub(crate) enum Candidate {
     Original(&'static str),
     Smaller(Vec<u8>),
+    Encoded(Vec<u8>),
 }
 
 enum Reference {
     Png(png_image::Fingerprint),
     Jpeg(jpeg_image::Fingerprint),
+    Webp(webp_image::Image),
 }
 
 pub struct Prepared {
@@ -72,6 +81,19 @@ fn entry_exists(path: &Path) -> Result<bool> {
 }
 
 pub fn prepare(source: &Path, destination: &Path, preset: Preset) -> Result<Prepared> {
+    prepare_with_quality(source, destination, preset, None)
+}
+
+pub fn prepare_with_quality(
+    source: &Path,
+    destination: &Path,
+    preset: Preset,
+    quality: Option<u8>,
+) -> Result<Prepared> {
+    ensure!(
+        quality.is_none_or(|q| q <= 100),
+        "WebP-Qualität muss zwischen 0 und 100 liegen"
+    );
     let source = std::path::absolute(source)?;
     let destination = std::path::absolute(destination)?;
     let destination_exists = entry_exists(&destination)?;
@@ -98,9 +120,53 @@ pub fn prepare(source: &Path, destination: &Path, preset: Preset) -> Result<Prep
         source_bytes.len() <= MAX_BYTES,
         "Quelldatei überschreitet 128 MiB"
     );
-    let (reference, operation, width, height, bit_depth, color_type) = if source_bytes
-        .starts_with(&[0xff, 0xd8])
+    let extension = destination
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let webp_input = source_bytes.starts_with(b"RIFF") && source_bytes.get(8..12) == Some(b"WEBP");
+    let webp_target = extension == "webp";
+    ensure!(
+        quality.is_none() || webp_target || webp_input,
+        "Qualitätswahl erfordert WebP-Ausgabe"
+    );
+    let (reference, operation, width, height, bit_depth, color_type) = if webp_input || webp_target
     {
+        let (image, operation) = if webp_input {
+            (
+                webp_image::read(&source_bytes)?,
+                if quality.is_some() {
+                    Operation::ReencodeWebpLossy
+                } else {
+                    Operation::OptimizeWebpLossless
+                },
+            )
+        } else {
+            ensure!(
+                source_bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "WebP-Ausgabe erfordert derzeit eine PNG- oder WebP-Quelle"
+            );
+            (
+                png_image::for_webp(&source_bytes)?,
+                if quality.is_some() {
+                    Operation::ConvertPngToWebpLossy
+                } else {
+                    Operation::ConvertPngToWebpLossless
+                },
+            )
+        };
+        let (width, height) = (image.width, image.height);
+        let color = if image.alpha { "Rgba" } else { "Rgb" };
+        (
+            Reference::Webp(image),
+            operation,
+            width,
+            height,
+            8,
+            color.to_owned(),
+        )
+    } else if source_bytes.starts_with(&[0xff, 0xd8]) {
         let image = jpeg_image::inspect(&source_bytes)?;
         let (width, height, color) = (image.width, image.height, format!("{:?}", image.colorspace));
         (
@@ -138,7 +204,6 @@ pub fn prepare(source: &Path, destination: &Path, preset: Preset) -> Result<Prep
                 operation == Operation::OptimizePngLossless,
                 "PNG-Ziel erfordert eine PNG-Quelle"
             ),
-            "webp" => anyhow::bail!("WebP-Ausgabe wird noch nicht unterstützt"),
             _ => (),
         }
     }
@@ -148,6 +213,7 @@ pub fn prepare(source: &Path, destination: &Path, preset: Preset) -> Result<Prep
         source,
         destination,
         preset,
+        quality,
         source_sha256: format!("{:x}", Sha256::digest(&source_bytes)),
         input_bytes: source_bytes.len(),
         width,
@@ -169,7 +235,7 @@ pub fn reopen(plan: Plan) -> Result<Prepared> {
         plan.source.is_absolute() && plan.destination.is_absolute(),
         "Plan benötigt absolute Pfade"
     );
-    let job = prepare(&plan.source, &plan.destination, plan.preset)?;
+    let job = prepare_with_quality(&plan.source, &plan.destination, plan.preset, plan.quality)?;
     // A newly occupied destination must use the normal skip policy. A formerly
     // occupied destination becoming free changes the planned action and needs a new plan.
     ensure!(
@@ -225,10 +291,33 @@ pub fn run(job: Prepared) -> Result<Report> {
     let candidate = match &reference {
         Reference::Png(image) => png_image::optimize(&source_bytes, image, plan.preset)?,
         Reference::Jpeg(image) => jpeg_image::optimize(&source_bytes, image, plan.preset)?,
+        Reference::Webp(image) => webp_image::encode(
+            image,
+            plan.preset,
+            plan.quality,
+            matches!(
+                plan.operation,
+                Operation::OptimizeWebpLossless | Operation::ReencodeWebpLossy
+            )
+            .then_some(plan.input_bytes),
+        )?,
     };
-    let (bytes, reason) = match &candidate {
-        Candidate::Smaller(bytes) => (bytes, "smaller_verified"),
-        Candidate::Original(reason) => (&source_bytes, *reason),
+    let (bytes, status, reason) = match &candidate {
+        Candidate::Smaller(bytes) => (bytes, "optimized", "smaller_verified"),
+        Candidate::Original(reason) => (&source_bytes, "original_copied", *reason),
+        Candidate::Encoded(bytes) => (
+            bytes,
+            if plan.operation == Operation::ReencodeWebpLossy {
+                "reencoded"
+            } else {
+                "converted"
+            },
+            if plan.quality.is_some() {
+                "lossy_verified"
+            } else {
+                "lossless_verified"
+            },
+        ),
     };
     let jpeg_scan_mode = if plan.operation == Operation::OptimizeJpegLossless {
         Some(if turbojpeg::read_header(bytes)?.is_progressive {
@@ -251,14 +340,14 @@ pub fn run(job: Prepared) -> Result<Report> {
     }
     Ok(Report {
         schema_version: 1,
-        status: if reason == "smaller_verified" {
-            "optimized"
-        } else {
-            "original_copied"
-        },
+        status,
         reason,
         output_bytes: Some(bytes.len()),
-        saved_bytes: Some(plan.input_bytes - bytes.len()),
+        saved_bytes: if matches!(candidate, Candidate::Encoded(_)) {
+            None
+        } else {
+            Some(plan.input_bytes - bytes.len())
+        },
         verified: true,
         jpeg_scan_mode,
         plan,

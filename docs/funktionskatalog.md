@@ -13,7 +13,7 @@ Erster Planungsstand aus der [Übergabe](../uebergabe-bildkompression.md), 27. N
 
 ## Geplante Formatunterstützung
 
-Im aktuellen CLI-Stand lässt sich eine einzelne PNG- oder JPEG-Datei in Originalgröße optimieren. Der WebP-Encoder ist separat erprobt. Größenänderung, Formatwechsel und gemeinsame Verarbeitung mehrerer Quellen folgen im weiteren Verlauf von Schritt 1. [CLI-Funktionsumfang und Prüfverfahren](cli.md)
+Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. Für WebP stehen außerdem PNG-Konvertierung und eine explizite Qualitätswahl zur Verfügung. Zulässige PNG-Quellen sind statisches 8-Bit-RGB und RGBA mit übertragbaren Metadaten. Größenänderung und gemeinsame Verarbeitung mehrerer Quellen folgen im weiteren Verlauf von Schritt 1. [CLI-Funktionsumfang und Prüfverfahren](cli.md)
 
 | Format | Eingabe und Ausgabe für die erste Version | Grenzen und Qualität |
 | --- | --- | --- |

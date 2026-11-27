@@ -39,7 +39,7 @@ Unter Windows x64 durchlief dasselbe erzeugte 3 × 2 RGBA-PNG zwei Kodierungen m
 | Alphakanal und Abmessungen | identisch | identisch |
 | ICC-Profil und EXIF-Orientierung 6 | erhalten | erhalten |
 
-Der WebP-Referenztest ist auf Windows und Ubuntu erfolgreich durchgelaufen. Der Bildkern verwendet Oxipng und bindet für bestehende JPEGs die Transformations-API von libjpeg-turbo direkt ein. Die CLI benötigt dadurch kein separates jpegtran-Programm. WebP im Kern, Messungen für große Stapel und die Installation der Desktop-App stehen aus. [WebP-Versuch](https://github.com/fxde84/Compression-Tool/actions/runs/45997846185) · [CLI und Qualitätsprüfungen](cli.md)
+Der WebP-Referenztest ist auf Windows und Ubuntu erfolgreich durchgelaufen. Der Bildkern verwendet Oxipng, die Transformation von libjpeg-turbo und libwebp für WebP-Einzelbilder. Der WebP-Auftrag übernimmt ICC, EXIF und XMP und vergleicht nach dem Kodieren die dekodierten Kanäle entsprechend dem gewählten Modus. Die ausführbare CLI benötigt dafür keine separaten Codec-Programme. Stapelmessungen und Desktop-Installation folgen. [WebP-Versuch](https://github.com/fxde84/Compression-Tool/actions/runs/45997846185) · [CLI und Qualitätsprüfungen](cli.md)
 
 [Testcode](../tests/codec/test_webp_exact.py) · [Wiederholung](../README.md) · [Pillow-WebP-Optionen](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#webp)
 
