@@ -4,7 +4,10 @@ mod png_image;
 mod resize;
 mod webp_image;
 
-pub use job::{Input, InputPlan, Job, JobPlan, JobReport, Output, OutputReport, plan_job, run_job};
+pub use job::{
+    Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport, plan_job,
+    plan_job_cancellable, run_job, run_job_with_progress,
+};
 pub use resize::{Compression, Fit, Resampling, Resize, ResizeResult, ResizeSettings, Size};
 
 use anyhow::{Context, Result, ensure};

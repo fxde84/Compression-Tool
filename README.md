@@ -18,6 +18,8 @@ cargo run --release --locked -- run "input/Motiv.png" "output/Motiv.webp"
 cargo run --release --locked -- run --job auftrag.json
 ```
 
+Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)
+
 Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Der GitHub-Actions-Lauf für den betreffenden Commit enthält beide ausführbaren Dateien als Build-Artefakte. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
 
 ## Ersten Codec-Versuch ausführen
@@ -27,7 +29,7 @@ Der Test erzeugt ein kleines PNG im Speicher, kodiert es mit zwei WebP-Einstellu
 Mit Python 3.12 in einer virtuellen Umgebung im Projektordner ausführen:
 
 ```sh
-python -m pip install Pillow==13.0.0 jpeglib==1.0.2
+python -m pip install Pillow==13.0.0 jpeglib==1.0.2 pypng==0.20220715.0
 python tests/codec/test_webp_exact.py
 ```
 
@@ -38,6 +40,8 @@ python tests/integration/png_cli.py target/release/compression-tool.exe
 python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe
+python tests/integration/quality_cli.py target/release/compression-tool.exe
+python tests/integration/cancel_cli.py target/release/compression-tool.exe
 ```
 
-GitHub Actions führt die Tests auf Windows und Ubuntu aus. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`.
+GitHub Actions führt die Tests auf Windows und Ubuntu aus. Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die beiden PNG-Presets. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)

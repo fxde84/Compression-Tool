@@ -1,0 +1,83 @@
+"""Interrupt a real batch at an output boundary and resume the saved plan."""
+
+import json
+import os
+import random
+import signal
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+from resize_cli import invoke, job, write_json
+
+
+def check(binary, root, mode):
+    Image.new("RGB", (18, 11), "green").save(root / "small.png", compress_level=0)
+    samples = random.Random(31).randbytes(512 * 512 * 4)
+    Image.frombytes("RGBA", (512, 512), samples).save(root / "detail.png", compress_level=0)
+    targets = ["out/small.png", "out/detail.png", "out/last.png"]
+    recipe, saved = root / "job.json", root / "plan.json"
+    write_json(recipe, job(
+        ("small.png", [{"destination": targets[0]}]),
+        ("detail.png", [{"destination": targets[1], "preset": "thorough"},
+                        {"destination": targets[2]}]),
+    ))
+    write_json(saved, invoke(binary, "plan", "--job", recipe))
+    command = [binary, "run", mode, {"--job": recipe, "--plan": saved}[mode], "--progress"]
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    with subprocess.Popen(command, creationflags=flags, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, encoding="utf-8") as child:
+        events = []
+        try:
+            for line in child.stderr:
+                event = json.loads(line)
+                assert event["total"] == 3 and event["schema_version"] == 1
+                events.append((event["index"], event["status"]))
+                if (event["index"], event["status"]) == (2, "started"):
+                    child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            stdout, _ = child.communicate(timeout=60)
+        finally:
+            if child.poll() is None:
+                child.kill()
+        assert child.returncode == 130, (child.returncode, events, stdout)
+    report = json.loads(stdout)
+    assert report["status"] == "cancelled" and len(report["outputs"]) == 3
+    first, active, pending = report["outputs"]
+    assert first["verified"] and active["verified"] and pending["status"] == "cancelled"
+    assert events == [(1, "started"), (1, first["status"]), (2, "started"), (2, active["status"])]
+    assert sorted(p.name for p in (root / "out").iterdir()) == ["detail.png", "small.png"]
+    before = [(root / path).read_bytes() for path in targets[:2]]
+    resumed = invoke(binary, "run", "--plan", saved)
+    assert resumed["status"] == "completed"
+    assert [entry["status"] for entry in resumed["outputs"][:2]] == ["skipped", "skipped"]
+    assert [(root / path).read_bytes() for path in targets[:2]] == before
+    assert resumed["outputs"][2]["verified"]
+    with Image.open(root / targets[2]) as result:
+        assert result.tobytes() == samples
+
+
+def main():
+    binary = Path(sys.argv[1]).resolve()
+    if os.name == "nt" and "--console" not in sys.argv:
+        # CI workers can start without a console. Give only our test processes
+        # a hidden console so CTRL_BREAK_EVENT can target the child's group.
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        result = subprocess.run([sys.executable, __file__, binary, "--console"],
+                                creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup,
+                                capture_output=True, timeout=150)
+        sys.stdout.buffer.write(result.stdout)
+        sys.stderr.buffer.write(result.stderr)
+        return result.returncode
+    for mode in ("--job", "--plan"):
+        with tempfile.TemporaryDirectory() as temp:
+            check(binary, Path(temp), mode)
+    print("Stapelabbruch, Fortschrittskanal und Wiederaufnahme mit beiden Startwegen geprüft.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

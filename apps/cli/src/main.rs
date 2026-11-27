@@ -1,6 +1,7 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, Plan, Preset, plan_job, prepare_with_quality, reopen, run, run_job,
+    JobPlan, Plan, Preset, plan_job, plan_job_cancellable, prepare_with_quality, reopen, run,
+    run_job_with_progress,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -8,14 +9,40 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json\ncompression-tool run --plan PLAN.json\nAufträge können je Quelle mehrere Größen als PNG, JPEG oder WebP ausgeben. Verlustfrei ist Standard. WebP-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG oder WebP ausgeben. Verlustfrei ist Standard. WebP-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum SavedPlan {
     Single(Plan),
     Batch(JobPlan),
+}
+
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+fn handle_interrupt() -> Result<()> {
+    ctrlc::set_handler(|| CANCELLED.store(true, Ordering::Relaxed))
+        .context("Stapelabbruch einrichten")
+}
+
+fn run_batch(plan: JobPlan, progress: bool) -> Result<Value> {
+    let mut err = io::stderr().lock();
+    let report = run_job_with_progress(plan, &CANCELLED, |event| {
+        if progress && serde_json::to_writer(&mut err, &event).is_ok() {
+            let _ = writeln!(err);
+        }
+    })?;
+    Ok(serde_json::to_value(report)?)
+}
+
+fn progress_option(options: &[OsString]) -> Result<bool> {
+    match options {
+        [] => Ok(false),
+        [flag] if flag == "--progress" => Ok(true),
+        _ => bail!(USAGE),
+    }
 }
 
 fn dispatch(args: &[OsString]) -> Result<Value> {
@@ -35,24 +62,39 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
             },
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
+            "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130},
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),
-        [cmd, flag, path] if cmd == "run" && flag == "--plan" => {
+        [cmd, flag, path, options @ ..] if cmd == "run" && flag == "--plan" => {
+            let progress = progress_option(options)?;
             let file = std::fs::File::open(path).context("Plandatei öffnen")?;
             match serde_json::from_reader(file).context("Plandatei lesen")? {
-                SavedPlan::Single(plan) => Ok(serde_json::to_value(run(reopen(plan)?)?)?),
-                SavedPlan::Batch(plan) => Ok(serde_json::to_value(run_job(plan)?)?),
+                SavedPlan::Single(plan) => {
+                    ensure!(!progress, "--progress erfordert einen Stapelplan");
+                    Ok(serde_json::to_value(run(reopen(plan)?)?)?)
+                }
+                SavedPlan::Batch(plan) => {
+                    handle_interrupt()?;
+                    run_batch(plan, progress)
+                }
             }
         }
-        [cmd, flag, path] if (cmd == "plan" || cmd == "run") && flag == "--job" => {
+        [cmd, flag, path, options @ ..] if (cmd == "plan" || cmd == "run") && flag == "--job" => {
+            let progress = progress_option(options)?;
+            ensure!(cmd == "run" || !progress, "--progress erfordert run");
             let path = std::path::absolute(path)?;
             let file = std::fs::File::open(&path).context("Auftragsdatei öffnen")?;
             let job = serde_json::from_reader(file).context("Auftragsdatei lesen")?;
-            let plan = plan_job(job, path.parent().context("Auftragsordner fehlt")?)?;
+            let base = path.parent().context("Auftragsordner fehlt")?;
             if cmd == "plan" {
-                Ok(serde_json::to_value(plan)?)
-            } else {
-                Ok(serde_json::to_value(run_job(plan)?)?)
+                return Ok(serde_json::to_value(plan_job(job, base)?)?);
+            }
+            handle_interrupt()?;
+            match plan_job_cancellable(job, base, &CANCELLED)? {
+                Some(plan) => run_batch(plan, progress),
+                None => Ok(
+                    json!({"schema_version": 1, "status": "cancelled", "phase": "planning", "outputs": []}),
+                ),
             }
         }
         [cmd, source, dest, options @ ..] if cmd == "plan" || cmd == "run" => {
@@ -101,6 +143,7 @@ fn main() -> ExitCode {
     let (value, code) = match dispatch(&args) {
         Ok(value) => {
             let code = match value["status"].as_str() {
+                Some("cancelled") => ExitCode::from(130),
                 Some("partial" | "error") => ExitCode::FAILURE,
                 _ => ExitCode::SUCCESS,
             };

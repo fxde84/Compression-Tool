@@ -17,7 +17,7 @@ Den gespeicherten Plan als UTF-8 ohne BOM schreiben (z. B. mit PowerShell 7 oder
 
 ## JSON-Vertrag 1
 
-Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. `--help` gibt eine Textübersicht aus. Exitcode 0 bedeutet abgeschlossener Auftrag, gültiger Plan, Funktionsauskunft oder übersprungene Datei. Exitcode 1 bedeutet Eingabe-, Auftrags- oder Ausgabefehler.
+Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. `--help` gibt eine Textübersicht aus. Exitcode 0 bedeutet abgeschlossener Auftrag, gültiger Plan, Funktionsauskunft oder übersprungene Datei. Exitcode 1 bedeutet Eingabe-, Auftrags- oder Ausgabefehler. Exitcode 130 kennzeichnet einen abgebrochenen Stapel.
 
 | Ergebnis | Felder und Bedeutung |
 | --- | --- |
@@ -128,3 +128,18 @@ Der Stapelplan enthält `schema_version` und `inputs`. Jeder Eintrag in `inputs`
 Der Stapelbericht enthält `schema_version`, `status` und eine flache Liste `outputs` in Auftragsreihenfolge. `completed` bedeutet, dass alle Ziele geschrieben oder wegen vorhandener Ziele übersprungen wurden. Bei `partial` oder `error` gilt Exitcode 1. Ausgabefehler enthalten ihren `plan` und eine `message`. Andere Ziele werden weiter verarbeitet und erfolgreiche Dateien bleiben erhalten. Ein älterer Einzelplan wird weiterhin mit `run --plan` ausgeführt.
 
 Ein erfolgreich verarbeitetes Größenziel hat den Status `resized`. `resize_result` nennt Ein- und Ausgabeformat, Ein- und Ausgabemaße sowie `dimensions_changed`. `compression` nennt unabhängig davon Codec und Kodiermodus. `plan.input_bytes` und `output_bytes` zeigen beide Dateigrößen. Bei diesen Aufträgen bleibt `saved_bytes` leer, weil sich die Bildmaße oder die Kodierung ändern können.
+
+### Fortschritt, Abbruch und Wiederaufnahme
+
+Mit einem gespeicherten Plan lässt sich ein unterbrochener Lauf mit denselben Quellen, Einstellungen und Zielpfaden fortsetzen.
+
+```sh
+compression-tool plan --job auftrag.json > plan.json
+compression-tool run --plan plan.json --progress > bericht.json
+```
+
+`--progress` gilt für `run --job` und `run --plan` mit einem Stapelplan. Auf stderr erscheint je begonnener Ausgabe eine JSON-Zeile mit `status: "started"` und danach eine mit ihrem Ergebnisstatus, etwa `resized`, `skipped` oder `error`. Jede Zeile enthält `schema_version`, den einsbasierten Ausgabeindex `index`, die Gesamtzahl der Ausgaben `total` und die absoluten Pfade `source` und `destination`. Der Abschlussbericht geht an stdout.
+
+Strg+C fordert den Abbruch an. Die aktive Ausgabe durchläuft noch Kodierung, Prüfung und Veröffentlichung oder meldet ihren Fehler. Sobald ausstehende Ausgaben wegen des Abbruchs entfallen, lautet der Gesamtstatus `cancelled` und der Exitcode ist 130. Jeder ausstehende Eintrag enthält seinen `plan` und `status: "cancelled"`. Abgeschlossene Einträge behalten ihren tatsächlichen Status. Wenn die letzte Ausgabe bereits läuft und alle Ziele einen Ergebnisstatus erreichen, gilt der reguläre Abschlussstatus. Erkennt `run --job` den Abbruch bereits bei der Planung, enthält der Bericht `phase: "planning"` und eine leere Liste `outputs`.
+
+Zum Fortsetzen denselben `run --plan`-Befehl erneut ausführen. Der Kern prüft den Quellhash und überspringt belegte Ziele. Das gilt auch für eine Zieldatei, die jemand zwischen den Läufen angelegt hat. Ist eine Quelle schon bei der Planung beschädigt, endet die Vorprüfung vor dem ersten Schreibvorgang. Ändert sich eine Quelle erst nach dem Speichern des Plans, erhalten ihre Ausgaben beim Lauf einen Fehler. Die übrigen Quellen werden verarbeitet. Sobald die ursprünglichen Quellbytes wieder vorliegen, lässt sich derselbe Plan erneut verwenden.

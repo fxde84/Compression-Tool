@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +57,10 @@ pub struct JobReport {
 #[serde(untagged)]
 pub enum OutputReport {
     Success(Report),
+    Cancelled {
+        plan: Plan,
+        status: &'static str,
+    },
     Error {
         plan: Plan,
         status: &'static str,
@@ -140,10 +145,22 @@ fn check_paths<'a>(
 }
 
 pub fn plan_job(job: Job, base: &Path) -> Result<JobPlan> {
+    plan_job_cancellable(job, base, &AtomicBool::new(false))?.context("Planung abgebrochen")
+}
+
+/// A cancelled preflight has no executable plan and has written no outputs.
+pub fn plan_job_cancellable(
+    job: Job,
+    base: &Path,
+    cancelled: &AtomicBool,
+) -> Result<Option<JobPlan>> {
     ensure!(job.schema_version == 1, "Unbekannte Auftragsversion");
     ensure!(!job.inputs.is_empty(), "Auftrag enthält keine Quellen");
     let mut paths = Vec::with_capacity(job.inputs.len());
     for input in &job.inputs {
+        if cancelled.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         ensure!(!input.outputs.is_empty(), "Quelle enthält keine Ausgaben");
         ensure!(!input.source.as_os_str().is_empty(), "Quellpfad fehlt");
         let source = std::path::absolute(base.join(&input.source))?;
@@ -165,6 +182,9 @@ pub fn plan_job(job: Job, base: &Path) -> Result<JobPlan> {
     )?;
     let mut inputs = Vec::with_capacity(job.inputs.len());
     for (input, (source_path, destinations)) in job.inputs.into_iter().zip(paths) {
+        if cancelled.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         let source = read_source(&source_path)?;
         let resize_source = input
             .outputs
@@ -178,30 +198,38 @@ pub fn plan_job(job: Job, base: &Path) -> Result<JobPlan> {
                     source.path.display()
                 )
             })?;
-        let outputs =
-            input
-                .outputs
-                .into_iter()
-                .zip(destinations)
-                .map(|(output, destination)| {
-                    let preset = output.preset.unwrap_or(Preset::Fast);
-                    match output.resize {
-                        Some(settings) => resize_source
-                            .as_ref()
-                            .expect("Skalierungsquelle")
-                            .prepare(&source, &destination, preset, output.quality, settings),
-                        None => prepare_original(&source, &destination, preset, output.quality)
-                            .map(|(plan, _)| plan),
-                    }
-                    .with_context(|| format!("Ziel planen: {}", destination.display()))
-                })
-                .collect::<Result<_>>()?;
+        let mut outputs = Vec::with_capacity(input.outputs.len());
+        for (output, destination) in input.outputs.into_iter().zip(destinations) {
+            if cancelled.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            let preset = output.preset.unwrap_or(Preset::Fast);
+            let plan = match output.resize {
+                Some(settings) => resize_source.as_ref().expect("Skalierungsquelle").prepare(
+                    &source,
+                    &destination,
+                    preset,
+                    output.quality,
+                    settings,
+                ),
+                None => prepare_original(&source, &destination, preset, output.quality)
+                    .map(|(plan, _)| plan),
+            }
+            .with_context(|| {
+                format!(
+                    "Ausgabe planen: {} → {}",
+                    source.path.display(),
+                    destination.display()
+                )
+            })?;
+            outputs.push(plan);
+        }
         inputs.push(InputPlan { outputs });
     }
-    Ok(JobPlan {
+    Ok(Some(JobPlan {
         schema_version: 1,
         inputs,
-    })
+    }))
 }
 
 fn run_output(
@@ -233,6 +261,24 @@ fn run_output(
 }
 
 pub fn run_job(plan: JobPlan) -> Result<JobReport> {
+    run_job_with_progress(plan, &AtomicBool::new(false), |_| {})
+}
+
+#[derive(Serialize)]
+pub struct JobProgress<'a> {
+    pub schema_version: u32,
+    pub index: usize,
+    pub total: usize,
+    pub source: &'a Path,
+    pub destination: &'a Path,
+    pub status: &'static str,
+}
+
+pub fn run_job_with_progress(
+    plan: JobPlan,
+    cancelled: &AtomicBool,
+    mut progress: impl FnMut(JobProgress<'_>),
+) -> Result<JobReport> {
     ensure!(plan.schema_version == 1, "Unbekannte Planversion");
     ensure!(!plan.inputs.is_empty(), "Plan enthält keine Quellen");
     for input in &plan.inputs {
@@ -258,8 +304,22 @@ pub fn run_job(plan: JobPlan) -> Result<JobReport> {
                 .map(|output| output.destination.as_path())
         }),
     )?;
-    let mut outputs = Vec::new();
-    for input in plan.inputs {
+    let total: usize = plan.inputs.iter().map(|input| input.outputs.len()).sum();
+    let mut notify = |index, plan: &Plan, status| {
+        progress(JobProgress {
+            schema_version: 1,
+            index,
+            total,
+            source: &plan.source,
+            destination: &plan.destination,
+            status,
+        })
+    };
+    let mut outputs = Vec::with_capacity(total);
+    'batch: for input in &plan.inputs {
+        if cancelled.load(Ordering::Relaxed) {
+            break;
+        }
         let first = &input.outputs[0];
         let source = read_source(&first.source).and_then(|source| {
             ensure!(
@@ -274,27 +334,48 @@ pub fn run_job(plan: JobPlan) -> Result<JobReport> {
             }
             _ => Ok(None),
         };
-        for expected in input.outputs {
+        for expected in &input.outputs {
+            if cancelled.load(Ordering::Relaxed) {
+                break 'batch;
+            }
+            let index = outputs.len() + 1;
+            notify(index, expected, "started");
             let result = match (&source, &resize_source) {
                 (Err(error), _) => Err(anyhow::anyhow!("{error:#}")),
                 (_, Err(error)) if expected.resize.is_some() => Err(anyhow::anyhow!("{error:#}")),
                 (Ok(source), resize_source) => run_output(
                     source,
                     resize_source.as_ref().ok().and_then(Option::as_ref),
-                    &expected,
+                    expected,
                 ),
             };
+            notify(
+                index,
+                expected,
+                result.as_ref().map_or("error", |report| report.status),
+            );
             outputs.push(match result {
                 Ok(report) => OutputReport::Success(report),
                 Err(error) => OutputReport::Error {
-                    plan: expected,
+                    plan: expected.clone(),
                     status: "error",
                     message: format!("{error:#}"),
                 },
             });
         }
     }
-    let status = if outputs
+    let status = if outputs.len() < total {
+        let remaining = plan
+            .inputs
+            .into_iter()
+            .flat_map(|input| input.outputs)
+            .skip(outputs.len());
+        outputs.extend(remaining.map(|plan| OutputReport::Cancelled {
+            plan,
+            status: "cancelled",
+        }));
+        "cancelled"
+    } else if outputs
         .iter()
         .all(|output| matches!(output, OutputReport::Success(_)))
     {
@@ -312,4 +393,30 @@ pub fn run_job(plan: JobPlan) -> Result<JobReport> {
         status,
         outputs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancelled_preflight_needs_no_source_and_creates_no_output() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let job = Job {
+            schema_version: 1,
+            inputs: vec![Input {
+                source: "missing.png".into(),
+                outputs: vec![Output {
+                    destination: "out/image.png".into(),
+                    preset: None,
+                    quality: None,
+                    resize: None,
+                }],
+            }],
+        };
+        let plan = plan_job_cancellable(job, root.path(), &AtomicBool::new(true))?;
+        assert!(plan.is_none());
+        assert!(!root.path().join("out").exists());
+        Ok(())
+    }
 }

@@ -28,3 +28,16 @@ Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. J
 - Der Auftragsplan zeigt Zielpfade, Kollisionen und ungeeignete Formatkombinationen vor dem Schreiben. Bestehende Ziele standardmäßig überspringen. Nur validierte temporäre Dateien als Ergebnis übernehmen.
 - Größenänderung, Formatwechsel und Kompression im Bericht getrennt ausweisen. Einzelfehler, Abbruch und Wiederholung anhand eines Stapels prüfen. Erfolgreiche Ausgaben bei Teilfehlern behalten.
 - Desktop, CLI und MCP mit demselben Rezept vergleichen. Den Icon Katalog später als optionales Profil mit eigenen Größen und Benennungsregeln ergänzen.
+
+## Qualität und Stapelzuverlässigkeit
+
+Die folgenden Werte stammen vom lokalen Windows-x64-Release-Build vom 27. November 2026 mit Oxipng 10.2.1. Jede Zeile verwendet dasselbe deterministisch erzeugte Bild mit 257 × 129 Pixeln für beide Presets. Gemessen wurde die Zeit vom Start des CLI-Prozesses bis zum Empfang des Berichts, einschließlich Lesen, Prüfen und Schreiben. Die Zeiten sind Mediane aus je drei Läufen mit freien Zielpfaden und hängen vom Rechner ab.
+
+| Referenz | Quelle in Bytes | `fast` in Bytes | Zeit | `thorough` in Bytes | Zeit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RGBA, 8 Bit je Kanal | 132.832 | 2.772 | 18,0 ms | 1.682 | 38,5 ms |
+| RGBA, 16 Bit je Kanal | 265.454 | 14.807 | 45,2 ms | 13.640 | 160,6 ms |
+
+PyPNG dekodiert die Ausgaben unabhängig vom Rust-Kern. Der Test vergleicht jeden RGBA-Kanal mit den erzeugten Werten einschließlich der unteren Bits, der abgestuften Alphawerte und des RGB unter Alpha null. Pillow prüft die sRGB-Kennzeichnung. Weitere Referenzen prüfen ICC, EXIF-Orientierung, JPEG-Koeffizienten, scharfe und weiche Transparenz sowie einen 4000 × 4000 großen Export. [Presetvergleich und Formatgrenzen](../tests/integration/quality_cli.py) · [Große PNG-Referenz](../tests/integration/png_cli.py) · [JPEG-Prüfung](../tests/integration/jpeg_cli.py) · [Transparenz beim Skalieren](../tests/integration/resize_cli.py)
+
+Für PNG, JPEG und WebP prüft ein Stapeltest beschädigte Quellen vor der Planung sowie Änderungen zwischen Plan und Lauf. Nach dem Wiederherstellen der Quelle ergänzt derselbe Plan die fehlenden Ausgaben. Ein weiterer Test unterbricht die laufende CLI per Konsolensignal und prüft Bericht, fertige Dateien und Wiederaufnahme auf beiden Startwegen. [Beschädigte Eingaben](../tests/integration/quality_cli.py) · [Stapelabbruch](../tests/integration/cancel_cli.py) · [Bedienung](cli.md#fortschritt-abbruch-und-wiederaufnahme)
