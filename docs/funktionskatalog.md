@@ -29,6 +29,18 @@ Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. J
 - Größenänderung, Formatwechsel und Kompression im Bericht getrennt ausweisen. Einzelfehler, Abbruch und Wiederholung anhand eines Stapels prüfen. Erfolgreiche Ausgaben bei Teilfehlern behalten.
 - Desktop, CLI und MCP mit demselben Rezept vergleichen. Den Icon Katalog später als optionales Profil mit eigenen Größen und Benennungsregeln ergänzen.
 
+### Bestätigte Anforderung für Mehrgrößen-Exporte
+
+Ein gespeichertes Rezept ordnet jeder gewünschten Zielgröße einen eigenen, frei wählbaren Zielordner zu. Beim nächsten Pack zieht der Anwender den Quellordner oder ein ZIP mit Unterordnern in die App, wählt das Rezept und startet den gesamten Export einmal. Der Bildkern kann heute mehrere explizit angegebene Ziele aus einem Original erzeugen. Geplant sind der Import kompletter Packs, die automatische Bildung der Zielpfade und die Wiederverwendung des Rezepts mit einer neuen Quelle.
+
+Beim Website-Export aus dem Icon Maker liefert ein Pack beispielsweise 512 × 512 Pixel große Originale. Das Rezept erzeugt daraus komprimierte PNGs mit 256, 128, 64 und 32 Pixeln Kantenlänge, jede Größe direkt aus dem jeweiligen Original. Die Liste der Größen ist frei konfigurierbar. Im Website-Rezept bleibt der Dateiname erhalten. Größenordner und relative Motivordner unterscheiden gleichnamige Dateien. Wer andere Namen braucht, kann eine Vorlage mit Originalnamen, Größe, Datum oder Uhrzeit verwenden. Ein bereits nach Größen sortiertes Pack lässt sich auch in seinen vorhandenen Größen komprimieren und mit gleicher Ordnerstruktur ausgeben. Vor dem Start zeigt die Vorschau die Zielpfade und etwaige Überschneidungen.
+
+**Geplante Abnahme**
+
+- Ein Referenzpack enthält die beiden 512er-Originale `Audio/mute.png` und `Video/mute.png`. Ein Start mit vier Zielgrößen ergibt acht Dateien. Im 32er-Ordner liegen beispielsweise `32/Audio/mute.png` und `32/Video/mute.png`. Alle Zielmaße, Dateinamen und relativen Pfade stimmen mit der Vorschau überein.
+- Dasselbe Pack als ZIP ergibt dieselbe Ausgabe wie der Ordnerimport. Das gespeicherte Rezept funktioniert auch für ein weiteres Pack. Ein Rezept mit acht Zielgrößen und acht zugeordneten Ordnern läuft ebenfalls mit einem Start.
+- Ein zweiter Durchgang prüft die optionale Umbenennung. Führen zwei Quellen laut Vorlage zum selben Zielpfad, zeigt die Vorschau beide Quellen und den betroffenen Pfad. Beim Komprimieren eines bereits sortierten Packs bleiben gleichnamige Icons in ihren jeweiligen Größenordnern.
+
 ## Qualität und Stapelzuverlässigkeit
 
 Die folgenden Werte stammen vom lokalen Windows-x64-Release-Build vom 27. November 2026 mit Oxipng 10.2.1. Jede Zeile verwendet dasselbe deterministisch erzeugte Bild mit 257 × 129 Pixeln für beide Presets. Gemessen wurde die Zeit vom Start des CLI-Prozesses bis zum Empfang des Berichts, einschließlich Lesen, Prüfen und Schreiben. Die Zeiten sind Mediane aus je drei Läufen mit freien Zielpfaden und hängen vom Rechner ab.
