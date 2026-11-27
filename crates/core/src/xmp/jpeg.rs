@@ -1,7 +1,7 @@
 //! Adobe XMP Part 3, §1.1.3.1: JPEG transport and partitioning of complete RDF properties.
-use super::{MAX_BYTES, NOTE, RDF, document, property_value};
+use super::{MAX_BYTES, NOTE, RDF, descriptions, document, escaped, property_value, rdf_root};
 use anyhow::{Context, Result, ensure};
-use roxmltree::{Document, Node};
+use roxmltree::Node;
 use std::{borrow::Cow, collections::HashSet, ops::Range, str};
 
 pub(crate) const STANDARD_ID: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
@@ -109,31 +109,6 @@ impl Packets<'_> {
     }
 }
 
-fn rdf_root<'a, 'i>(doc: &'a Document<'i>) -> Result<Node<'a, 'i>> {
-    let root = doc.root_element();
-    if root.has_tag_name((RDF, "RDF")) || root.has_tag_name((RDF, "Description")) {
-        return Ok(root);
-    }
-    let mut roots = root.children().filter(|n| n.has_tag_name((RDF, "RDF")));
-    let rdf = roots
-        .next()
-        .context("Extended XMP erfordert ein RDF-Dokument")?;
-    ensure!(roots.next().is_none(), "Mehrere RDF-Wurzeln im XMP-Paket");
-    Ok(rdf)
-}
-
-fn descriptions<'a, 'i>(rdf: Node<'a, 'i>) -> Result<Vec<Node<'a, 'i>>> {
-    if rdf.has_tag_name((RDF, "Description")) {
-        return Ok(vec![rdf]);
-    }
-    let nodes: Vec<_> = rdf.children().filter(Node::is_element).collect();
-    ensure!(
-        !nodes.is_empty() && nodes.iter().all(|n| n.has_tag_name((RDF, "Description"))),
-        "Ungültige RDF-Bildbeschreibung in Extended XMP"
-    );
-    Ok(nodes)
-}
-
 fn qname<'a>(text: &'a str, node: Node) -> &'a str {
     let name = &text[node.range().start + 1..node.range().end];
     &name[..name.find([' ', '\r', '\n', '\t', '/', '>']).unwrap()]
@@ -173,16 +148,6 @@ fn members<'a, 'i>(desc: Node<'a, 'i>) -> impl Iterator<Item = Property<'a, 'i>>
             range: n.range(),
             element: Some(n),
         }))
-}
-
-fn escaped(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('\t', "&#9;")
-        .replace('\n', "&#10;")
-        .replace('\r', "&#13;")
 }
 
 // RDF permits multiple rdf:Description elements for the same subject. Move each with its

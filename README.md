@@ -26,7 +26,7 @@ Eingebettete RGB- und Graustufen-ICC-Profile werden beim Skalieren automatisch b
 
 Skalierungsaufträge berücksichtigen alle acht EXIF-Ausrichtungen. Eine Zielbreite, ein Ausschnitt oder ein Rand beziehen sich auf das sichtbare Bild. Die Ausgabe speichert die ausgerichteten Pixel auch beim Wechsel zwischen PNG, JPEG und WebP. [EXIF beim Skalieren](docs/cli.md#exif-beim-skalieren)
 
-Mit `"metadata": {"exif": true, "xmp": true}` im jeweiligen `resize`-Abschnitt übernimmt die CLI beide Metadatenblöcke. Beide Schalter lassen sich einzeln setzen und sind standardmäßig aus. Der XMP-Schalter gilt auch für Pakete, die in der Quelle in EXIF-Tag 700 liegen. Vorhandene Drehhinweise werden auf 1 gesetzt. Große XMP-Pakete bis 8 MiB lassen sich zwischen PNG, WebP und JPEG übertragen. Bei Bedarf schreibt die CLI Adobe Extended XMP. [Metadaten je Skalierungsziel](docs/cli.md#metadaten-je-skalierungsziel)
+Mit `"metadata": {"exif": true, "xmp": true}` im jeweiligen `resize`-Abschnitt übernimmt die CLI beide Metadatenblöcke. Beide Schalter lassen sich einzeln setzen und sind standardmäßig aus. Liegt XMP im Bildformat und in EXIF-Tag 700, führt der XMP-Schalter ergänzende Angaben zusammen. Bei widersprüchlichen Werten nennt die Planung das betroffene Feld. Vorhandene Drehhinweise werden auf 1 gesetzt. Große XMP-Pakete bis 8 MiB lassen sich zwischen PNG, WebP und JPEG übertragen. Bei Bedarf schreibt die CLI Adobe Extended XMP. [Metadaten je Skalierungsziel](docs/cli.md#metadaten-je-skalierungsziel)
 
 Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Der GitHub-Actions-Lauf für den betreffenden Commit enthält beide ausführbaren Dateien als Build-Artefakte. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
 
@@ -54,6 +54,7 @@ python tests/integration/exif_resize_cli.py target/release/compression-tool.exe
 python tests/integration/metadata_resize_cli.py target/release/compression-tool.exe
 python tests/integration/extended_xmp_cli.py target/release/compression-tool.exe
 python tests/integration/embedded_xmp_cli.py target/release/compression-tool.exe
+python tests/integration/reconcile_xmp_cli.py target/release/compression-tool.exe
 python tests/integration/quality_cli.py target/release/compression-tool.exe
 python tests/integration/cancel_cli.py target/release/compression-tool.exe
 ```

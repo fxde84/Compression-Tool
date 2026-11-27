@@ -185,8 +185,9 @@ def check_errors(binary, root):
         save_source(src, image, EXIF + bad)
         assert "XMP" in invoke(binary, "run", "--job", recipe, code=1)["message"]
         assert not dest.parent.exists()
-    save_source(src, image, EXIF + original, xml + b" ")
-    assert "Abweichende XMP-Pakete" in invoke(binary, "plan", "--job", recipe, code=1)["message"]
+    save_source(src, image, EXIF + original, xml.replace(b"Flo", b"Ada"))
+    message = invoke(binary, "plan", "--job", recipe, code=1)["message"]
+    assert "Widersprüchliche XMP-Werte" in message and "rights" in message
     assert not dest.parent.exists()
     stripped = root / "conflict-without-xmp.png"
     write_json(recipe, job((src.name, [output(stripped, keep_exif=True)])))

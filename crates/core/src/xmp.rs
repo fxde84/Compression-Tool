@@ -2,6 +2,7 @@ use anyhow::{Context, Result, ensure};
 use roxmltree::{Attribute, Document, Node, ParsingOptions};
 use std::ops::Range;
 pub(crate) mod jpeg;
+mod reconcile;
 
 pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 const TIFF: &str = "http://ns.adobe.com/tiff/1.0/";
@@ -36,13 +37,25 @@ pub(crate) struct Packet {
     pub orientation: Option<u8>,
 }
 
-/// Keep the orientation available to outputs that omit XMP, even when two copies
-/// differ in descriptive fields. An output retaining XMP must have one unambiguous packet.
+pub(crate) struct Source {
+    pub orientation: Option<u8>,
+    packet: Result<Packet>,
+}
+
+impl Source {
+    pub fn normalized(&self, width: u32, height: u32) -> Result<Vec<u8>> {
+        self.packet
+            .as_ref()
+            .map_err(|err| anyhow::anyhow!("{err:#}"))?
+            .normalized(width, height)
+    }
+}
+
 pub(crate) fn read_sources(
     native: Option<Vec<u8>>,
     embedded: Option<&[u8]>,
     exif_orientation: Option<u8>,
-) -> Result<(Option<Packet>, bool)> {
+) -> Result<Option<Source>> {
     let bytes = match (native, embedded) {
         (Some(bytes), Some(tag)) if bytes != tag => {
             let native = Packet::parse(bytes)?;
@@ -50,21 +63,27 @@ pub(crate) fn read_sources(
             if let (Some(first), Some(second)) = (native.orientation, embedded.orientation) {
                 ensure!(
                     exif_orientation.is_some() || first == second,
-                    "Widersprüchliche XMP-Ausrichtungen im Bildformat und in EXIF-Tag 700"
+                    "Widersprüchliche XMP-Ausrichtungen im Bildformat ({first}) und in EXIF-Tag 700 ({second})"
                 );
             }
-            let packet = if native.orientation.is_some() {
-                native
-            } else {
-                embedded
-            };
-            return Ok((Some(packet), true));
+            let orientation = native.orientation.or(embedded.orientation);
+            let packet = reconcile::merge(&native.text, &embedded.text)
+                .and_then(Packet::parse)
+                .context("XMP im Bildformat und in EXIF-Tag 700 zusammenführen");
+            return Ok(Some(Source {
+                orientation,
+                packet,
+            }));
         }
         (Some(bytes), _) => bytes,
         (None, Some(tag)) => tag.to_vec(),
-        (None, None) => return Ok((None, false)),
+        (None, None) => return Ok(None),
     };
-    Ok((Some(Packet::parse(bytes)?), false))
+    let packet = Packet::parse(bytes)?;
+    Ok(Some(Source {
+        orientation: packet.orientation,
+        packet: Ok(packet),
+    }))
 }
 
 fn attribute_range(text: &str, attr: Attribute) -> Range<usize> {
@@ -179,6 +198,41 @@ impl Packet {
         );
         Ok(out.into_bytes())
     }
+}
+
+fn rdf_root<'a, 'i>(doc: &'a Document<'i>) -> Result<Node<'a, 'i>> {
+    let root = doc.root_element();
+    if root.has_tag_name((RDF, "RDF")) || root.has_tag_name((RDF, "Description")) {
+        return Ok(root);
+    }
+    let mut roots = root.children().filter(|n| n.has_tag_name((RDF, "RDF")));
+    let rdf = roots
+        .next()
+        .context("XMP-Zusammenführung erfordert ein RDF-Dokument")?;
+    ensure!(roots.next().is_none(), "Mehrere RDF-Wurzeln im XMP-Paket");
+    Ok(rdf)
+}
+
+fn descriptions<'a, 'i>(rdf: Node<'a, 'i>) -> Result<Vec<Node<'a, 'i>>> {
+    if rdf.has_tag_name((RDF, "Description")) {
+        return Ok(vec![rdf]);
+    }
+    let nodes: Vec<_> = rdf.children().filter(Node::is_element).collect();
+    ensure!(
+        !nodes.is_empty() && nodes.iter().all(|n| n.has_tag_name((RDF, "Description"))),
+        "Ungültige RDF-Bildbeschreibung im XMP-Paket"
+    );
+    Ok(nodes)
+}
+
+fn escaped(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('\t', "&#9;")
+        .replace('\n', "&#10;")
+        .replace('\r', "&#13;")
 }
 
 fn document(text: &str) -> Result<Document<'_>> {

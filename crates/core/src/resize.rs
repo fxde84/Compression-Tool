@@ -276,8 +276,7 @@ pub(crate) struct ResizeSource {
     format: &'static str,
     icc: Option<IccProfile>,
     exif: Option<crate::exif::Exif>,
-    xmp: Option<crate::xmp::Packet>,
-    conflicting_xmp: bool,
+    xmp: Option<crate::xmp::Source>,
 }
 
 impl ResizeSource {
@@ -306,8 +305,7 @@ impl ResizeSource {
         let exif = metadata.exif.map(crate::exif::Exif::parse).transpose()?;
         let embedded = exif.as_ref().and_then(crate::exif::Exif::embedded_xmp);
         let exif_orientation = exif.as_ref().and_then(|e| e.orientation);
-        let (xmp, conflicting_xmp) =
-            crate::xmp::read_sources(metadata.xmp, embedded, exif_orientation)?;
+        let xmp = crate::xmp::read_sources(metadata.xmp, embedded, exif_orientation)?;
         let orientation = exif_orientation.or_else(|| xmp.as_ref().and_then(|p| p.orientation));
         if let Some(orientation) = orientation {
             image.pixels = crate::exif::orient(image.pixels, orientation);
@@ -327,7 +325,6 @@ impl ResizeSource {
             icc,
             exif,
             xmp,
-            conflicting_xmp,
         })
     }
 
@@ -344,10 +341,6 @@ impl ResizeSource {
             result.exif = exif.normalized(width, height)?;
         }
         if settings.xmp {
-            ensure!(
-                !self.conflicting_xmp,
-                "Abweichende XMP-Pakete im Bildformat und in EXIF-Tag 700"
-            );
             result.xmp = self
                 .xmp
                 .as_ref()
