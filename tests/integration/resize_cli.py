@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 
 def invoke(binary, *args, code=0):
@@ -167,6 +167,43 @@ def test_alpha_and_color(binary, root):
     assert cropped.size == (4, 4) and cropped.getextrema() == ((0, 0), (0, 0), (255, 255))
 
 
+def test_transparent_icon_sizes(binary, root):
+    icon = Image.new("P", (512, 512), 0)
+    # Hidden magenta surrounds blue rings and a thin blue stroke.
+    icon.putpalette([255, 0, 255] + [0, 0, 255] * 3)
+    icon.info["transparency"] = bytes([0, 32, 128, 255])
+    draw = ImageDraw.Draw(icon)
+    for inset, index in ((49, 1), (52, 2), (55, 3)):
+        draw.ellipse((inset, inset, 511 - inset, 511 - inset), fill=index)
+    draw.line((61, 425, 421, 470), fill=3, width=2)
+    master = icon.convert("RGBA")
+    alpha = master.getchannel("A")
+    sizes = (256, 128, 64)
+    inputs = []
+    for image in (icon, master):
+        source = f"master-{image.mode}.png"
+        image.save(root / source)
+        inputs.append((source, [
+            target(f"out/{image.mode}-{size}.png", "width", width=size) for size in sizes
+        ]))
+    recipe = root / "icon-sizes.json"
+    write_json(recipe, job(*inputs))
+    report = invoke(binary, "run", "--job", recipe)
+    assert report["status"] == "completed" and len(report["outputs"]) == 2 * len(sizes)
+    for size in sizes:
+        result = read_image(root / f"out/RGBA-{size}.png")
+        assert result.size == (size, size) and result.mode == "RGBA"
+        assert result.tobytes() == read_image(root / f"out/P-{size}.png").tobytes()
+        # Independent single-channel resize directly from the master, with 8-bit rounding.
+        reference = alpha.resize(result.size, Image.Resampling.BILINEAR)
+        coverage = result.getchannel("A").tobytes()
+        assert max(abs(a - b) for a, b in zip(coverage, reference.tobytes(), strict=True)) <= 1
+        assert any(0 < a < 255 for a in coverage)
+        for red, green, blue, opacity in result.get_flattened_data():
+            if opacity:
+                assert (red, green, blue) == (0, 0, 255)
+
+
 def test_preflight_and_partial_failure(binary, root):
     recipe = root / "pruefung.json"
     plan_file = root / "plan-fehler.json"
@@ -224,6 +261,7 @@ def main():
         root = Path(temp)
         test_sizes(binary, root)
         test_alpha_and_color(binary, root)
+        test_transparent_icon_sizes(binary, root)
         test_preflight_and_partial_failure(binary, root)
     print("Resize CLI: geometry, direct source processing, transparency and batch results verified")
 
