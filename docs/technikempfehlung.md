@@ -23,7 +23,7 @@ Beide Varianten eignen sich für die Desktop-App. Für dieses Projekt gewichte i
 | Fall | Vorgeschlagene Einstellung | Nachweis vor Freigabe |
 | --- | --- | --- |
 | PNG in Originalgröße | Oxipng mit schnellem und gründlichem Preset. Alpha-Optimierung, 16→8-Bit-Skalierung und Reduktionen von Farbtiefe und Farbtyp für den strikten Erhalt abschalten. Metadaten standardmäßig behalten. | Dekodierte Kanäle in Originalpräzision einschließlich unsichtbarem RGB, Farbtiefe, ggf. RGBA-Farbtyp, ICC und relevante Chunks prüfen. Wenn ein erforderlicher Chunk entfällt oder keine Ersparnis entsteht, bei unverändertem Auftrag Originalbytes anbieten. |
-| Bestehendes JPEG | `jpegtran -optimize -copy all` für geeignete DCT-JPEGs. Größenänderung mit JPEG-Ausgabe als neue verlustbehaftete Kodierung kennzeichnen. | Quantisierte Koeffizienten, Quantisierungstabellen und Sampling je Komponente vergleichen. Zusätzlich ICC-Segmente und EXIF-Orientierung kontrollieren. |
+| Bestehendes JPEG | libjpeg-turbo als Bibliothek einbinden und die Huffman-Codierung auf den vorhandenen DCT-Koeffizienten optimieren. Größenänderung mit JPEG-Ausgabe bleibt ein eigener, verlustbehafteter Auftrag. | Quantisierte Koeffizienten, Quantisierungstabellen und Sampling je Komponente vergleichen. Zusätzlich ICC-Segmente und EXIF-Orientierung kontrollieren. |
 | WebP | Für strikte RGBA8-Ausgabe libwebp mit `lossless` und `exact`. ICC, EXIF und XMP nach Auftragsregel ausdrücklich übernehmen. Verlustbehaftete Kodierung separat anwählbar. | Dekodierte RGBA8-Bytes und verlangte Metadaten vergleichen. 16-Bit-Quellen bei gefordertem Erhalt der Farbtiefe und Mehrbildquellen bei einem Einzelbild-Encoder bereits in der Planung ablehnen. |
 | Größenänderung | Kandidat `fast_image_resize`. Für weiche Ränder in einen definierten linearen Arbeitsfarbraum überführen, Alpha für die Filterung vormultiplizieren und zur Ausgabe zurückwandeln. Nächster Nachbar für Pixelgrafik. | Referenzkanten auf hellen und dunklen Flächen vergleichen. Bei profilbehafteten Quellen Farbraum und Rücktransformation prüfen. Jede Zielgröße aus der Quelle ableiten. |
 
@@ -39,7 +39,7 @@ Unter Windows x64 durchlief dasselbe erzeugte 3 × 2 RGBA-PNG zwei Kodierungen m
 | Alphakanal und Abmessungen | identisch | identisch |
 | ICC-Profil und EXIF-Orientierung 6 | erhalten | erhalten |
 
-Der WebP-Referenztest ist auf Windows und Ubuntu erfolgreich durchgelaufen. Oxipng ist inzwischen im Bildkern integriert und über die öffentliche CLI auf beiden Plattformen geprüft. Die Integration von jpegtran und WebP in den Kern, Messungen für große Stapel sowie die Installation der Desktop-App stehen aus. [WebP-Versuch](https://github.com/fxde84/Compression-Tool/actions/runs/45997846185) · [PNG-Integrationstest und Messwerte](cli.md)
+Der WebP-Referenztest ist auf Windows und Ubuntu erfolgreich durchgelaufen. Der Bildkern verwendet Oxipng und bindet für bestehende JPEGs die Transformations-API von libjpeg-turbo direkt ein. Die CLI benötigt dadurch kein separates jpegtran-Programm. WebP im Kern, Messungen für große Stapel und die Installation der Desktop-App stehen aus. [WebP-Versuch](https://github.com/fxde84/Compression-Tool/actions/runs/45997846185) · [CLI und Qualitätsprüfungen](cli.md)
 
 [Testcode](../tests/codec/test_webp_exact.py) · [Wiederholung](../README.md) · [Pillow-WebP-Optionen](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#webp)
 

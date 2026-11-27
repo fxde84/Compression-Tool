@@ -4,11 +4,11 @@ Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalie
 
 ## Projektstand
 
-Rust und Tauri 2 sind freigegeben. Der erste Teil von Schritt 1 optimiert statische PNG-Dateien in Originalgröße mit Oxipng. Der gemeinsame Rust-Kern plant Aufträge und vergleicht die dekodierten Pixel sowie Metadaten vor der Ausgabe. Die CLI bietet `capabilities`, `plan` und `run`. JPEG, WebP im Produkt, Größenänderung und Stapelaufträge folgen im weiteren Verlauf von Schritt 1. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Der Rust-Kern optimiert statische PNGs mit Oxipng und vorhandene 8-Bit-DCT-JPEGs mit libjpeg-turbo in Originalgröße. Die CLI bietet `capabilities`, `plan` und `run`. Sie prüft je nach Format die Pixel oder den codierten Bildinhalt und die Metadaten. WebP im Produkt, Größenänderung und Stapelaufträge gehören zum weiteren Verlauf von Schritt 1. Tauri 2 ist für die Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
 ## CLI bauen und verwenden
 
-Im Projektordner mit aktuellem stabilem Rust-Toolchain und C-Compiler bauen (unter Windows MSVC Build Tools und Windows SDK).
+Im Projektordner mit stabilem Rust-Toolchain, CMake und C-Compiler bauen (unter Windows MSVC Build Tools und Windows SDK). Der Build übersetzt libjpeg-turbo aus den von Cargo bezogenen Quellen. Die CI verlinkt die Bibliothek statisch.
 
 ```sh
 cargo build --release --locked --workspace
@@ -25,8 +25,8 @@ Der Test erzeugt ein kleines PNG im Speicher, kodiert es mit zwei WebP-Einstellu
 Mit Python 3.12 in einer virtuellen Umgebung im Projektordner ausführen:
 
 ```sh
-python -m pip install Pillow==13.0.0
+python -m pip install Pillow==13.0.0 jpeglib==1.0.2
 python tests/codec/test_webp_exact.py
 ```
 
-Für den PNG-Integrationstest nach dem Release-Build unter Windows `python tests/integration/png_cli.py target/release/compression-tool.exe` ausführen, unter Linux den Programmpfad ohne `.exe` angeben. GitHub Actions führt beide Tests auf Windows und Ubuntu aus. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`.
+Nach dem Release-Build unter Windows `python tests/integration/png_cli.py target/release/compression-tool.exe` und `python tests/integration/jpeg_cli.py target/release/compression-tool.exe` ausführen. Unter Linux den Programmpfad ohne `.exe` angeben. GitHub Actions führt die Tests auf Windows und Ubuntu aus. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`.

@@ -166,15 +166,10 @@ pub fn optimize(
         ..oxipng::Options::from_preset(level)
     };
     let candidate = oxipng::optimize_from_memory(source_bytes, &options)?;
-    let reconstructed = if candidate != source_bytes {
-        transplant_idat(source_bytes, &candidate)?
-    } else {
-        None
-    };
     if candidate == source_bytes {
         return Ok(Candidate::Original("no_savings"));
     }
-    Ok(match reconstructed {
+    Ok(match transplant_idat(source_bytes, &candidate)? {
         Some(bytes) if bytes.len() >= source_bytes.len() => Candidate::Original("no_savings"),
         Some(bytes) if inspect(&bytes)? == *reference => Candidate::Smaller(bytes),
         _ => Candidate::Original("properties_changed"),

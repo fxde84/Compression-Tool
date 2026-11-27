@@ -26,8 +26,24 @@ jobs:
         run: python tests/integration/png_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: JPEG-Koeffizienten und Metadaten unabhängig prüfen
         run: python tests/integration/jpeg_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Lizenzhinweise zu libjpeg-turbo beilegen
+        shell: python
+        run: |
+          import json, shutil, subprocess
+          from pathlib import Path
+          packages = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version=1", "--locked"]))["packages"]
+          roots = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
+          native = roots["turbojpeg-sys"] / "libjpeg-turbo"
+          dest = Path("target/release/licenses/jpeg")
+          dest.mkdir(parents=True, exist_ok=True)
+          for name in ("LICENSE.md", "README.ijg"):
+              shutil.copyfile(native / name, dest / name)
+          shutil.copyfile(roots["turbojpeg"] / "LICENSE", dest / "rust-turbojpeg-LICENSE")
+          (dest / "NOTICE.txt").write_text("This software is based in part on the work of the Independent JPEG Group.\n", encoding="utf-8")
       - uses: actions/upload-artifact@v4
         with:
           name: compression-tool-${{ runner.os }}-x64
-          path: target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+          path: |
+            target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+            target/release/licenses/jpeg/
           if-no-files-found: error
