@@ -55,6 +55,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
             "resize": {
                 "command_option": "--job", "source_formats": ["png", "jpeg", "webp"],
                 "output_formats": ["png", "jpeg", "webp"], "size_modes": ["percent", "width", "height", "box"],
+                "png_16bit": {"source_color_types": ["Grayscale", "GrayscaleAlpha", "Rgb", "Rgba"], "output_formats": ["png"], "output_bit_depth": 16},
                 "jpeg_quality": {"min": 1, "max": 100}, "max_jpeg_axis": 65500,
                 "box_fits": ["contain", "pad", "crop", "stretch"], "default_fit": "contain",
                 "allow_upscale": false, "resampling": ["smooth", "nearest"], "default_resampling": "smooth",

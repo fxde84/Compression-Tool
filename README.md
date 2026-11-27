@@ -20,6 +20,8 @@ cargo run --release --locked -- run --job auftrag.json
 
 Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)
 
+16-Bit-PNGs lassen sich über denselben JSON-Auftrag skalieren. Ein PNG-Ziel übernimmt automatisch 16 Bit pro Kanal, einschließlich eines vorhandenen Alphakanals. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
+
 Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Der GitHub-Actions-Lauf für den betreffenden Commit enthält beide ausführbaren Dateien als Build-Artefakte. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
 
 ## Ersten Codec-Versuch ausführen
@@ -40,6 +42,7 @@ python tests/integration/png_cli.py target/release/compression-tool.exe
 python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe
+python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/quality_cli.py target/release/compression-tool.exe
 python tests/integration/cancel_cli.py target/release/compression-tool.exe
 ```

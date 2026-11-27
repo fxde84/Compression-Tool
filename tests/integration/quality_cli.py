@@ -80,11 +80,9 @@ def check_resize_limits(binary, root):
         ("icc", {"icc_profile": profile}, "iCCP"),
         ("orientation", {"exif": exif}, "eXIf"),
         ("xmp", {"pnginfo": xmp}, "iTXt"),
-        ("rgba16", None, "16-Bit"),
     ]:
         source = root / f"{name}.png"
-        if metadata is not None:
-            Image.new("RGB", (9, 5), "blue").save(source, **metadata)
+        Image.new("RGB", (9, 5), "blue").save(source, **metadata)
         write_json(recipe, job((source.name, [target("blocked/small.png", "width", width=2)])))
         result = invoke(binary, "run", "--job", recipe, code=1)
         assert reason in result["message"] and source.name in result["message"], result

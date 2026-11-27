@@ -5,7 +5,8 @@ use crate::{
 use anyhow::{Result, bail, ensure};
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, create_srgb_mapper,
-    images::{Image, ImageRef},
+    images::Image,
+    pixels::{F32x4, U16x4},
 };
 use serde::{Deserialize, Serialize};
 
@@ -73,11 +74,12 @@ struct Geometry {
 
 const MAX_AXIS: u32 = 65_535;
 
-pub(crate) fn check_dimensions(width: u32, height: u32) -> Result<()> {
+pub(crate) fn check_dimensions(width: u32, height: u32, pixel_type: PixelType) -> Result<()> {
     check_axis(width)?;
     check_axis(height)?;
     ensure!(
-        u64::from(width) * u64::from(height) * 4 <= png_image::MAX_BYTES as u64,
+        u64::from(width) * u64::from(height) * pixel_type.size() as u64
+            <= png_image::MAX_BYTES as u64,
         "RGBA-Pixelpuffer für die Größenänderung überschreitet 128 MiB"
     );
     Ok(())
@@ -92,7 +94,7 @@ fn check_axis(value: u32) -> Result<()> {
 }
 
 impl ResizeSettings {
-    fn geometry(self, width: u32, height: u32) -> Result<Geometry> {
+    fn geometry(self, width: u32, height: u32, pixel_type: PixelType) -> Result<Geometry> {
         let ratio_x = |target| f64::from(target) / f64::from(width);
         let ratio_y = |target| f64::from(target) / f64::from(height);
         let scale = |ratio: f64| {
@@ -151,14 +153,19 @@ impl ResizeSettings {
                 }
             }
         };
-        check_dimensions(geometry.output.0, geometry.output.1)?;
+        check_dimensions(geometry.output.0, geometry.output.1, pixel_type)?;
         if self.resampling == Resampling::Smooth {
-            // U16 convolution can use either source width or source height for its intermediate plane.
+            // Convolution can use either source width or source height for its intermediate plane.
+            let working_pixel = if pixel_type == PixelType::U16x4 {
+                PixelType::F32x4
+            } else {
+                PixelType::U16x4
+            };
             let (target_width, target_height) = geometry.content;
             let mixed_area = (u64::from(width) * u64::from(target_height))
                 .max(u64::from(height) * u64::from(target_width));
             ensure!(
-                mixed_area * 8 <= 2 * png_image::MAX_BYTES as u64,
+                mixed_area * working_pixel.size() as u64 <= 2 * png_image::MAX_BYTES as u64,
                 "Zwischenpuffer für geglättete Größenänderung überschreitet 256 MiB"
             );
         }
@@ -166,8 +173,57 @@ impl ResizeSettings {
     }
 }
 
+/// Straight RGBA samples in native precision, plus the channel layout for PNG export.
+pub(crate) struct Raster {
+    pub pixels: Image<'static>,
+    pub color: png::ColorType,
+}
+
+impl Raster {
+    pub fn from_rgba8(image: webp_image::Image) -> Result<Self> {
+        Ok(Self {
+            pixels: Image::from_vec_u8(image.width, image.height, image.pixels, PixelType::U8x4)?,
+            color: if image.alpha {
+                png::ColorType::Rgba
+            } else {
+                png::ColorType::Rgb
+            },
+        })
+    }
+
+    pub fn depth(&self) -> png::BitDepth {
+        match self.pixels.pixel_type() {
+            PixelType::U8x4 => png::BitDepth::Eight,
+            PixelType::U16x4 => png::BitDepth::Sixteen,
+            _ => unreachable!("Skalierungsraster erfordert RGBA8 oder RGBA16"),
+        }
+    }
+
+    fn has_alpha(&self) -> bool {
+        matches!(
+            self.color,
+            png::ColorType::GrayscaleAlpha | png::ColorType::Rgba
+        )
+    }
+
+    fn into_rgba8(self) -> Result<webp_image::Image> {
+        ensure!(
+            self.depth() == png::BitDepth::Eight,
+            "Ziel unterstützt nur 8 Bit pro Kanal"
+        );
+        Ok(webp_image::Image {
+            width: self.pixels.width(),
+            height: self.pixels.height(),
+            alpha: self.has_alpha(),
+            pixels: self.pixels.into_vec(),
+            metadata: Default::default(),
+            source_is_vp8: false,
+        })
+    }
+}
+
 pub(crate) struct ResizeSource {
-    image: webp_image::Image,
+    image: Raster,
     intent: png::SrgbRenderingIntent,
     format: &'static str,
 }
@@ -183,13 +239,13 @@ impl ResizeSource {
                 "Größenänderung unterstützt WebP mit ICC, EXIF oder XMP noch nicht"
             );
             Ok(Self {
-                image,
+                image: Raster::from_rgba8(image)?,
                 intent,
                 format: "webp",
             })
         } else if bytes.starts_with(&[0xff, 0xd8]) {
             Ok(Self {
-                image: jpeg_image::for_resize(bytes)?,
+                image: Raster::from_rgba8(jpeg_image::for_resize(bytes)?)?,
                 intent,
                 format: "jpeg",
             })
@@ -212,14 +268,20 @@ impl ResizeSource {
         settings: ResizeSettings,
     ) -> Result<Plan> {
         let (destination, destination_exists) = check_destination(&source.path, destination)?;
-        let (width, height) = (self.image.width, self.image.height);
-        let geometry = settings.geometry(width, height)?;
+        let pixels = &self.image.pixels;
+        let (width, height) = (pixels.width(), pixels.height());
+        let geometry = settings.geometry(width, height, pixels.pixel_type())?;
         let (output_width, output_height) = geometry.output;
-        let operation = match (extension(&destination).as_str(), quality) {
+        let ext = extension(&destination);
+        ensure!(
+            self.image.depth() != png::BitDepth::Sixteen || ext == "png",
+            "Größenänderung eines 16-Bit-PNGs erfordert ein PNG-Ziel für 16 Bit pro Kanal"
+        );
+        let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
             ("jpg" | "jpeg" | "jpe", Some(1..=100)) => {
                 ensure!(
-                    !self.image.alpha && geometry.output == geometry.content,
+                    !self.image.has_alpha() && geometry.output == geometry.content,
                     "JPEG-Ausgabe unterstützt keinen Alphakanal oder transparenten Rand"
                 );
                 ensure!(
@@ -255,8 +317,8 @@ impl ResizeSource {
             input_bytes: source.bytes.len(),
             width,
             height,
-            bit_depth: 8,
-            color_type: if self.image.alpha { "Rgba" } else { "Rgb" }.into(),
+            bit_depth: self.image.depth() as u8,
+            color_type: format!("{:?}", self.image.color),
             destination_exists,
             resize: Some(Resize {
                 settings,
@@ -271,8 +333,13 @@ impl ResizeSource {
             return Ok(skipped(plan));
         }
         let resize = plan.resize.expect("Größenplan");
-        let geometry = resize.settings.geometry(plan.width, plan.height)?;
+        let geometry =
+            resize
+                .settings
+                .geometry(plan.width, plan.height, self.image.pixels.pixel_type())?;
         let image = resize_pixels(&self.image, &geometry, resize.settings.resampling)?;
+        let (output_width, output_height) = (image.pixels.width(), image.pixels.height());
+        let output_bit_depth = image.depth() as u8;
         let (bytes, output_format, codec, reason) = match plan.operation {
             Operation::ResizeToPngLossless => {
                 let (bytes, reason) = png_image::encode_resized(&image, self.intent, plan.preset)?;
@@ -280,12 +347,12 @@ impl ResizeSource {
             }
             Operation::ResizeToJpegLossy => {
                 let quality = plan.quality.expect("JPEG-Qualität");
-                let bytes = jpeg_image::encode_resized(&image, quality, plan.preset)?;
+                let bytes = jpeg_image::encode_resized(&image.into_rgba8()?, quality, plan.preset)?;
                 (bytes, "jpeg", "libjpeg-turbo", "lossy_verified")
             }
             Operation::ResizeToWebpLossless | Operation::ResizeToWebpLossy => {
                 let Candidate::Encoded(bytes) =
-                    webp_image::encode(&image, plan.preset, plan.quality, None)?
+                    webp_image::encode(&image.into_rgba8()?, plan.preset, plan.quality, None)?
                 else {
                     unreachable!("WebP-Ausgabe wird aus neuen Pixeln kodiert");
                 };
@@ -316,11 +383,12 @@ impl ResizeSource {
             resize_result: Some(ResizeResult {
                 input_width: plan.width,
                 input_height: plan.height,
-                output_width: image.width,
-                output_height: image.height,
+                output_width,
+                output_height,
+                output_bit_depth,
                 input_format: self.format,
                 output_format,
-                dimensions_changed: (plan.width, plan.height) != (image.width, image.height),
+                dimensions_changed: (plan.width, plan.height) != (output_width, output_height),
             }),
             compression: Some(Compression {
                 codec,
@@ -341,6 +409,7 @@ pub struct ResizeResult {
     pub input_height: u32,
     pub output_width: u32,
     pub output_height: u32,
+    pub output_bit_depth: u8,
     pub input_format: &'static str,
     pub output_format: &'static str,
     pub dimensions_changed: bool,
@@ -352,18 +421,15 @@ pub struct Compression {
     pub mode: &'static str,
 }
 
-fn resize_pixels(
-    source: &webp_image::Image,
-    geometry: &Geometry,
-    resampling: Resampling,
-) -> Result<webp_image::Image> {
+fn resize_pixels(source: &Raster, geometry: &Geometry, resampling: Resampling) -> Result<Raster> {
     let (width, height) = geometry.output;
     let (content_width, content_height) = geometry.content;
-    let mut pixels = if (source.width, source.height) == geometry.content {
-        source.pixels.clone()
+    let input = &source.pixels;
+    let pixel_type = input.pixel_type();
+    let mut pixels = if (input.width(), input.height()) == geometry.content {
+        input.copy()
     } else {
-        let input = ImageRef::new(source.width, source.height, &source.pixels, PixelType::U8x4)?;
-        let mut output = Image::new(content_width, content_height, PixelType::U8x4);
+        let mut output = Image::new(content_width, content_height, pixel_type);
         let mut options = ResizeOptions::new();
         if geometry.crop {
             options = options.fit_into_destination(None);
@@ -372,12 +438,15 @@ fn resize_pixels(
         match resampling {
             Resampling::Nearest => {
                 let options = options.resize_alg(ResizeAlg::Nearest).use_alpha(false);
-                resizer.resize(&input, &mut output, &options)?;
+                resizer.resize(input, &mut output, &options)?;
+            }
+            Resampling::Smooth if pixel_type == PixelType::U16x4 => {
+                smooth_rgba16(input, &mut output, &options)?;
             }
             Resampling::Smooth => {
                 let mapper = create_srgb_mapper();
-                let mut linear = Image::new(source.width, source.height, PixelType::U16x4);
-                mapper.forward_map(&input, &mut linear)?;
+                let mut linear = Image::new(input.width(), input.height(), PixelType::U16x4);
+                mapper.forward_map(input, &mut linear)?;
                 let mut filtered = Image::new(content_width, content_height, PixelType::U16x4);
                 let options = options
                     .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
@@ -391,26 +460,84 @@ fn resize_pixels(
                 }
             }
         }
-        output.into_vec()
+        output
     };
-    let padded = geometry.output != geometry.content;
-    if padded {
-        let mut canvas = vec![0; width as usize * height as usize * 4];
-        let left = ((width - content_width) / 2) as usize * 4;
+    let mut color = source.color;
+    if geometry.output != geometry.content {
+        let mut canvas = Image::new(width, height, pixel_type);
+        let pixel_bytes = pixel_type.size();
+        let left = ((width - content_width) / 2) as usize * pixel_bytes;
         let top = ((height - content_height) / 2) as usize;
-        let stride = width as usize * 4;
-        for (row, content) in pixels.chunks_exact(content_width as usize * 4).enumerate() {
+        let stride = width as usize * pixel_bytes;
+        for (row, content) in pixels
+            .buffer()
+            .chunks_exact(content_width as usize * pixel_bytes)
+            .enumerate()
+        {
             let start = (row + top) * stride + left;
-            canvas[start..start + content.len()].copy_from_slice(content);
+            canvas.buffer_mut()[start..start + content.len()].copy_from_slice(content);
         }
         pixels = canvas;
+        color = match color {
+            png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha => {
+                png::ColorType::GrayscaleAlpha
+            }
+            _ => png::ColorType::Rgba,
+        };
     }
-    Ok(webp_image::Image {
-        width,
-        height,
-        alpha: source.alpha || padded,
-        pixels,
-        metadata: Default::default(),
-        source_is_vp8: false,
-    })
+    Ok(Raster { pixels, color })
+}
+
+fn smooth_rgba16(input: &Image, output: &mut Image, options: &ResizeOptions) -> Result<()> {
+    const MAX: f32 = u16::MAX as f32;
+    // Float premultiplication preserves dark colors at low coverage. Keeping alpha
+    // in 16-bit sample units also represents every input coverage exactly.
+    let mut linear = Image::new(input.width(), input.height(), PixelType::F32x4);
+    let source = input.typed_image::<U16x4>().expect("RGBA16-Quelle");
+    for (pixel, dst) in source
+        .pixels()
+        .iter()
+        .zip(linear.typed_image_mut::<F32x4>().unwrap().pixels_mut())
+    {
+        let alpha = f32::from(pixel.0[3]);
+        for (color, dst) in pixel.0[..3].iter().zip(&mut dst.0[..3]) {
+            let srgb = f32::from(*color) / MAX;
+            let light = if srgb <= 0.04045 {
+                srgb / 12.92
+            } else {
+                ((srgb + 0.055) / 1.055).powf(2.4)
+            };
+            *dst = light * alpha;
+        }
+        dst.0[3] = alpha;
+    }
+    let mut filtered = Image::new(output.width(), output.height(), PixelType::F32x4);
+    let options = options
+        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+        .use_alpha(false);
+    Resizer::new().resize(&linear, &mut filtered, &options)?;
+    let filtered = filtered.typed_image::<F32x4>().unwrap();
+    for (pixel, dst) in filtered
+        .pixels()
+        .iter()
+        .zip(output.typed_image_mut::<U16x4>().unwrap().pixels_mut())
+    {
+        let alpha = pixel.0[3];
+        let alpha16 = alpha.clamp(0.0, MAX).round() as u16;
+        if alpha16 == 0 {
+            dst.0 = [0; 4];
+            continue;
+        }
+        for (color, dst) in pixel.0[..3].iter().zip(&mut dst.0[..3]) {
+            let light = (*color / alpha).clamp(0.0, 1.0);
+            let srgb = if light <= 0.0031308 {
+                light * 12.92
+            } else {
+                1.055 * light.powf(1.0 / 2.4) - 0.055
+            };
+            *dst = (srgb * MAX).round() as u16;
+        }
+        dst.0[3] = alpha16;
+    }
+    Ok(())
 }

@@ -139,7 +139,7 @@ pub fn for_resize(data: &[u8]) -> Result<crate::webp_image::Image> {
     scan_markers(data, true)?;
     let header = turbojpeg::read_header(data)?;
     let (width, height) = (header.width.try_into()?, header.height.try_into()?);
-    crate::resize::check_dimensions(width, height)?;
+    crate::resize::check_dimensions(width, height, fast_image_resize::PixelType::U8x4)?;
     ensure!(
         matches!(
             header.colorspace,

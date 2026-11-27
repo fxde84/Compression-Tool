@@ -1,4 +1,6 @@
+use crate::resize::Raster;
 use anyhow::{Context, Result, ensure};
+use fast_image_resize::{PixelType, images::Image as PixelImage, pixels::U16x4};
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
@@ -143,8 +145,7 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(crate::webp_image::Image, png::SrgbRenderingIntent)> {
-    use crate::{resize::check_dimensions, webp_image::Image};
+pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent)> {
     metadata_hash(data)?;
     let mut chunks = &data[SIGNATURE.len()..];
     let mut has_gamma_or_chromaticities = false;
@@ -167,11 +168,12 @@ pub fn for_resize(data: &[u8]) -> Result<(crate::webp_image::Image, png::SrgbRen
     let mut reader = decoder.read_info()?;
     let info = reader.info();
     let (width, height) = (info.width, info.height);
-    check_dimensions(width, height)?;
-    ensure!(
-        info.bit_depth != png::BitDepth::Sixteen,
-        "Größenänderung unterstützt 16-Bit-PNG noch nicht"
-    );
+    let pixel_type = if info.bit_depth == png::BitDepth::Sixteen {
+        PixelType::U16x4
+    } else {
+        PixelType::U8x4
+    };
+    crate::resize::check_dimensions(width, height, pixel_type)?;
     ensure!(
         !has_gamma_or_chromaticities || info.srgb.is_some(),
         "Größenänderung erfordert sRGB oder ein Bild ohne Farbprofil"
@@ -185,6 +187,25 @@ pub fn for_resize(data: &[u8]) -> Result<(crate::webp_image::Image, png::SrgbRen
     ];
     let frame = reader.next_frame(&mut decoded)?;
     reader.finish()?;
+    if frame.bit_depth == png::BitDepth::Sixteen {
+        let color = frame.color_type;
+        let mut pixels = PixelImage::new(width, height, PixelType::U16x4);
+        let mut typed = pixels.typed_image_mut::<U16x4>().unwrap();
+        for (src, dst) in decoded
+            .chunks_exact(color.samples() * 2)
+            .zip(typed.pixels_mut())
+        {
+            let sample = |index: usize| u16::from_be_bytes([src[2 * index], src[2 * index + 1]]);
+            dst.0 = match color {
+                png::ColorType::Grayscale => [sample(0), sample(0), sample(0), u16::MAX],
+                png::ColorType::GrayscaleAlpha => [sample(0), sample(0), sample(0), sample(1)],
+                png::ColorType::Rgb => [sample(0), sample(1), sample(2), u16::MAX],
+                png::ColorType::Rgba => [sample(0), sample(1), sample(2), sample(3)],
+                png::ColorType::Indexed => anyhow::bail!("Ungültiger 16-Bit-PNG-Farbtyp"),
+            };
+        }
+        return Ok((Raster { pixels, color }, intent));
+    }
     let (pixels, alpha) = match frame.color_type {
         png::ColorType::Rgba => (decoded, true),
         png::ColorType::Rgb => (
@@ -208,38 +229,61 @@ pub fn for_resize(data: &[u8]) -> Result<(crate::webp_image::Image, png::SrgbRen
         png::ColorType::Indexed => anyhow::bail!("PNG-Palette konnte nicht aufgelöst werden"),
     };
     Ok((
-        Image {
-            width,
-            height,
-            alpha,
-            pixels,
-            metadata: Default::default(),
-            source_is_vp8: false,
+        Raster {
+            pixels: PixelImage::from_vec_u8(width, height, pixels, PixelType::U8x4)?,
+            color: if alpha {
+                png::ColorType::Rgba
+            } else {
+                png::ColorType::Rgb
+            },
         },
         intent,
     ))
 }
 
 pub fn encode_resized(
-    image: &crate::webp_image::Image,
+    image: &Raster,
     intent: png::SrgbRenderingIntent,
     preset: crate::Preset,
 ) -> Result<(Vec<u8>, &'static str)> {
-    let rgb;
-    let (samples, color) = if image.alpha {
-        (&image.pixels[..], png::ColorType::Rgba)
-    } else {
-        rgb = image
-            .pixels
-            .chunks_exact(4)
-            .flat_map(|p| [p[0], p[1], p[2]])
-            .collect::<Vec<_>>();
-        (&rgb[..], png::ColorType::Rgb)
+    let (width, height) = (image.pixels.width(), image.pixels.height());
+    let (depth, color) = (image.depth(), image.color);
+    let packed;
+    let samples = match depth {
+        png::BitDepth::Eight if color == png::ColorType::Rgba => image.pixels.buffer(),
+        png::BitDepth::Eight => {
+            packed = image
+                .pixels
+                .buffer()
+                .chunks_exact(4)
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect::<Vec<_>>();
+            &packed
+        }
+        png::BitDepth::Sixteen => {
+            let channels: &[usize] = match color {
+                png::ColorType::Grayscale => &[0],
+                png::ColorType::GrayscaleAlpha => &[0, 3],
+                png::ColorType::Rgb => &[0, 1, 2],
+                png::ColorType::Rgba => &[0, 1, 2, 3],
+                png::ColorType::Indexed => anyhow::bail!("Ungültiger 16-Bit-PNG-Farbtyp"),
+            };
+            let mut bytes =
+                Vec::with_capacity(width as usize * height as usize * channels.len() * 2);
+            for pixel in image.pixels.typed_image::<U16x4>().unwrap().pixels() {
+                for &channel in channels {
+                    bytes.extend_from_slice(&pixel.0[channel].to_be_bytes());
+                }
+            }
+            packed = bytes;
+            &packed
+        }
+        _ => unreachable!("Skalierungsraster erfordert 8 oder 16 Bit"),
     };
     let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(color);
-    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_depth(depth);
     encoder.set_source_srgb(intent);
     let mut writer = encoder.write_header()?;
     writer.write_image_data(samples)?;
@@ -251,7 +295,7 @@ pub fn encode_resized(
             reference.height,
             reference.bit_depth,
             reference.color_type
-        ) == (image.width, image.height, 8, color)
+        ) == (width, height, depth as u8, color)
             && reference.pixels == <[u8; 32]>::from(Sha256::digest(samples)),
         "PNG-Prüfung der skalierten Pixel fehlgeschlagen"
     );
