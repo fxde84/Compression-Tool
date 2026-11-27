@@ -1,7 +1,8 @@
+mod jpeg_image;
 mod png_image;
 
 use anyhow::{Context, Result, ensure};
-use png_image::{Fingerprint, MAX_BYTES, inspect};
+use png_image::MAX_BYTES;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -20,6 +21,7 @@ pub enum Preset {
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
     OptimizePngLossless,
+    OptimizeJpegLossless,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -39,10 +41,20 @@ pub struct Plan {
     pub destination_exists: bool,
 }
 
+pub(crate) enum Candidate {
+    Original(&'static str),
+    Smaller(Vec<u8>),
+}
+
+enum Reference {
+    Png(png_image::Fingerprint),
+    Jpeg(jpeg_image::Fingerprint),
+}
+
 pub struct Prepared {
     plan: Plan,
     source_bytes: Vec<u8>,
-    reference: Fingerprint,
+    reference: Reference,
 }
 
 impl Prepared {
@@ -86,19 +98,62 @@ pub fn prepare(source: &Path, destination: &Path, preset: Preset) -> Result<Prep
         source_bytes.len() <= MAX_BYTES,
         "Quelldatei überschreitet 128 MiB"
     );
-    let reference = inspect(&source_bytes)?;
+    let (reference, operation, width, height, bit_depth, color_type) = if source_bytes
+        .starts_with(&[0xff, 0xd8])
+    {
+        let image = jpeg_image::inspect(&source_bytes)?;
+        let (width, height, color) = (image.width, image.height, format!("{:?}", image.colorspace));
+        (
+            Reference::Jpeg(image),
+            Operation::OptimizeJpegLossless,
+            width,
+            height,
+            8,
+            color,
+        )
+    } else {
+        let image = png_image::inspect(&source_bytes)?;
+        let (width, height, depth, color) = (
+            image.width,
+            image.height,
+            image.bit_depth,
+            format!("{:?}", image.color_type),
+        );
+        (
+            Reference::Png(image),
+            Operation::OptimizePngLossless,
+            width,
+            height,
+            depth,
+            color,
+        )
+    };
+    if let Some(ext) = destination.extension().and_then(|s| s.to_str()) {
+        match ext.to_ascii_lowercase().as_str() {
+            "jpg" | "jpeg" | "jpe" => ensure!(
+                operation == Operation::OptimizeJpegLossless,
+                "JPEG-Ziel erfordert eine JPEG-Quelle"
+            ),
+            "png" => ensure!(
+                operation == Operation::OptimizePngLossless,
+                "PNG-Ziel erfordert eine PNG-Quelle"
+            ),
+            "webp" => anyhow::bail!("WebP-Ausgabe wird noch nicht unterstützt"),
+            _ => (),
+        }
+    }
     let plan = Plan {
         schema_version: 1,
-        operation: Operation::OptimizePngLossless,
+        operation,
         source,
         destination,
         preset,
         source_sha256: format!("{:x}", Sha256::digest(&source_bytes)),
         input_bytes: source_bytes.len(),
-        width: reference.width,
-        height: reference.height,
-        bit_depth: reference.bit_depth,
-        color_type: format!("{:?}", reference.color_type),
+        width,
+        height,
+        bit_depth,
+        color_type,
         destination_exists,
     };
     Ok(Prepared {
@@ -141,6 +196,8 @@ pub struct Report {
     pub output_bytes: Option<usize>,
     pub saved_bytes: Option<usize>,
     pub verified: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jpeg_scan_mode: Option<&'static str>,
 }
 
 fn skipped(plan: Plan) -> Report {
@@ -152,6 +209,7 @@ fn skipped(plan: Plan) -> Report {
         output_bytes: None,
         saved_bytes: None,
         verified: false,
+        jpeg_scan_mode: None,
     }
 }
 
@@ -164,36 +222,22 @@ pub fn run(job: Prepared) -> Result<Report> {
     if plan.destination_exists || entry_exists(&plan.destination)? {
         return Ok(skipped(plan));
     }
-    let level = match plan.preset {
-        Preset::Fast => 1,
-        Preset::Thorough => 4,
+    let candidate = match &reference {
+        Reference::Png(image) => png_image::optimize(&source_bytes, image, plan.preset)?,
+        Reference::Jpeg(image) => jpeg_image::optimize(&source_bytes, image, plan.preset)?,
     };
-    let options = oxipng::Options {
-        optimize_alpha: false,
-        scale_16: false,
-        bit_depth_reduction: false,
-        color_type_reduction: false,
-        palette_reduction: false,
-        grayscale_reduction: false,
-        interlace: None,
-        strip: oxipng::StripChunks::None,
-        max_decompressed_size: Some(MAX_BYTES),
-        ..oxipng::Options::from_preset(level)
+    let (bytes, reason) = match &candidate {
+        Candidate::Smaller(bytes) => (bytes, "smaller_verified"),
+        Candidate::Original(reason) => (&source_bytes, *reason),
     };
-    let candidate = oxipng::optimize_from_memory(&source_bytes, &options)?;
-    let reconstructed = if candidate != source_bytes {
-        png_image::transplant_idat(&source_bytes, &candidate)?
+    let jpeg_scan_mode = if plan.operation == Operation::OptimizeJpegLossless {
+        Some(if turbojpeg::read_header(bytes)?.is_progressive {
+            "progressive"
+        } else {
+            "sequential"
+        })
     } else {
         None
-    };
-    let (bytes, reason) = if candidate == source_bytes {
-        (&source_bytes, "no_savings")
-    } else {
-        match reconstructed.as_ref() {
-            Some(png) if png.len() >= source_bytes.len() => (&source_bytes, "no_savings"),
-            Some(png) if inspect(png)? == reference => (png, "smaller_verified"),
-            _ => (&source_bytes, "properties_changed"),
-        }
     };
     let parent = plan.destination.parent().context("Zielordner fehlt")?;
     fs::create_dir_all(parent)?;
@@ -216,6 +260,7 @@ pub fn run(job: Prepared) -> Result<Report> {
         output_bytes: Some(bytes.len()),
         saved_bytes: Some(plan.input_bytes - bytes.len()),
         verified: true,
+        jpeg_scan_mode,
         plan,
     })
 }

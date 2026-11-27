@@ -10,20 +10,40 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      TURBOJPEG_STATIC: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install Pillow==13.0.0
+      - run: python -m pip install Pillow==13.0.0 jpeglib==1.0.2
       - run: python tests/codec/test_webp_exact.py
       - run: cargo fmt --all -- --check
       - run: cargo build --release --locked --workspace
-      - run: cargo test --locked --workspace
+      - run: cargo test --release --locked --workspace
       - name: PNG-Auftrag ausführen und unabhängig prüfen
         run: python tests/integration/png_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: JPEG-Koeffizienten und Metadaten unabhängig prüfen
+        run: python tests/integration/jpeg_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Lizenzhinweise zu libjpeg-turbo beilegen
+        shell: python
+        run: |
+          import json, shutil, subprocess
+          from pathlib import Path
+          packages = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version=1", "--locked"]))["packages"]
+          roots = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
+          native = roots["turbojpeg-sys"] / "libjpeg-turbo"
+          dest = Path("target/release/licenses/jpeg")
+          dest.mkdir(parents=True, exist_ok=True)
+          for name in ("LICENSE.md", "README.ijg"):
+              shutil.copyfile(native / name, dest / name)
+          shutil.copyfile(roots["turbojpeg"] / "LICENSE", dest / "rust-turbojpeg-LICENSE")
+          (dest / "NOTICE.txt").write_text("This software is based in part on the work of the Independent JPEG Group.\n", encoding="utf-8")
       - uses: actions/upload-artifact@v4
         with:
           name: compression-tool-${{ runner.os }}-x64
-          path: target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+          path: |
+            target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+            target/release/licenses/jpeg/
           if-no-files-found: error

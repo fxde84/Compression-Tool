@@ -13,6 +13,8 @@ Erster Planungsstand aus der [Übergabe](../uebergabe-bildkompression.md), 27. N
 
 ## Geplante Formatunterstützung
 
+Im aktuellen CLI-Stand lässt sich eine einzelne PNG- oder JPEG-Datei in Originalgröße optimieren. Der WebP-Encoder ist separat erprobt. Größenänderung, Formatwechsel und gemeinsame Verarbeitung mehrerer Quellen folgen im weiteren Verlauf von Schritt 1. [CLI-Funktionsumfang und Prüfverfahren](cli.md)
+
 | Format | Eingabe und Ausgabe für die erste Version | Grenzen und Qualität |
 | --- | --- | --- |
 | PNG | Statische PNGs lesen und verlustfrei schreiben. Originaloptimierung mit mehreren Aufwandsstufen. | Farbtyp, Farbtiefe einschließlich 16 Bit, ICC und Alpha nach Vorgabe prüfen. APNG separat erfassen. |

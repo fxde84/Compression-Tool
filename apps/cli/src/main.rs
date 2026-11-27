@@ -6,13 +6,14 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE.png ZIEL.png [--preset fast|thorough]\ncompression-tool run QUELLE.png ZIEL.png [--preset fast|thorough]\ncompression-tool run --plan PLAN.json";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough]\ncompression-tool run --plan PLAN.json\nFormate: PNG und JPEG in Originalgröße";
 
 fn dispatch(args: &[OsString]) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(json!({
             "schema_version": 1, "commands": ["capabilities", "plan", "run"],
-            "operations": ["optimize_png_lossless"], "presets": ["fast", "thorough"],
+            "operations": ["optimize_png_lossless", "optimize_jpeg_lossless"], "presets": ["fast", "thorough"],
+            "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)"},
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),
