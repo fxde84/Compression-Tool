@@ -29,6 +29,14 @@ Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. J
 - Größenänderung, Formatwechsel und Kompression im Bericht getrennt ausweisen. Einzelfehler, Abbruch und Wiederholung anhand eines Stapels prüfen. Erfolgreiche Ausgaben bei Teilfehlern behalten.
 - Desktop, CLI und MCP mit demselben Rezept vergleichen. Den Icon Katalog später als optionales Profil mit eigenen Größen und Benennungsregeln ergänzen.
 
+### Geplante Stapelbearbeitung von Metadaten
+
+Ein Metadatenfeld lässt sich für ausgewählte Bilder aus mehreren Ordnern oder Packs in einem Auftrag bearbeiten. Der erste Anwendungsfall ist der Copyright-Vermerk. Der Anwender wählt seine Kamerafotos aus, gibt den Vermerk einmal ein und kann die Metadaten auch ohne Größenänderung bearbeiten. Die Änderung gilt für das ausgewählte Feld. Individuelle Angaben wie Bildtitel und Aufnahmezeit bleiben erhalten.
+
+Für bereits ausgefüllte Copyright-Felder sind zwei Regeln vorgeschlagen: nur fehlende Einträge ergänzen oder vorhandene Werte ausdrücklich ersetzen. Die Vorschau soll zeigen, welche Bilder sich mit der gewählten Regel ändern.
+
+**Geplante Abnahme.** Ein Referenzstapel enthält 1.000 Bilder in mehreren Ordnern, darunter Fotos mit leerem, identischem und abweichendem Copyright-Vermerk. Nach einem Lauf liest ein unabhängiges Werkzeug die gespeicherten Vermerke zurück. Erwartete Werte werden pro Datei mit der Vorschau verglichen. Bei reiner Metadatenbearbeitung werden außerdem Bildmaße, Bildinhalt und die individuellen Metadaten geprüft.
+
 ### Geplante Ausgabeoptionen für Ordner und Originaldateien
 
 - **Eingabeordner als Ausgabeordner verwenden.** Der hineingezogene Grundordner kann als Zielbasis dienen. „Ordnerstruktur beibehalten“ übernimmt auf Wunsch die relativen Unterordner unter der Zielbasis. Gleichnamige Dateien aus verschiedenen Unterordnern lassen sich so getrennt ausgeben. Der Plan zeigt den vollständigen Zielpfad je Datei und berücksichtigt die neuen Ausgaben beim selben Import nur als Ziele.
