@@ -21,6 +21,12 @@ Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. J
 | JPEG | Vorhandene DCT-JPEGs ohne neue Quantisierung optimieren. Neue JPEGs nach expliziter Wahl verlustbehaftet schreiben. | ICC und Orientierung berücksichtigen. JPEG besitzt keinen Alphakanal. Bei gefordertem Alpha bereits in der Planung ablehnen. |
 | WebP | Statische WebP-Bilder lesen. Exakte verlustfreie RGBA8-Ausgabe und bewusst gewählte verlustbehaftete Ausgabe anbieten. | Unsichtbare RGB-Werte, ICC, EXIF und XMP nach gewähltem Profil prüfen. Bei gefordertem Erhalt von 16 Bit oder mehreren Frames ungeeignete Ausgaben ablehnen. |
 
+### Abnahme für transparente PNGs
+
+Bei „Verlustfrei optimieren“ in Originalgröße müssen alle Farb- und Alphawerte exakt erhalten bleiben, auch die schwächste Deckkraft an einer Kante und die Farbe vollständig transparenter Pixel. Ein indiziertes PNG behält seine Palette mit Transparenz, ein RGBA-PNG seinen Farbtyp. Die Ausgabe muss kleiner oder bytegleich mit der Eingabe sein. Das gilt auch bei einem zweiten Durchlauf. Der CLI-Test prüft beide Darstellungen desselben 256er-Motivs mit weicher Kante in beiden Optimierungsstufen. [PNG-Integrationstest](../tests/integration/png_cli.py)
+
+Beim Verkleinern entsteht eine neue Sollkontur in der Zielgröße. Der Skalierungstest prüft bereits, dass verborgene Farben beim Verkleinern keine sichtbaren Farbsäume erzeugen. Für den späteren Rückimport mit freigegebener Referenz soll die Prüfung zusätzlich neu sichtbare Pixel, verschwundene Pixel und geänderte Teiltransparenz gegen die passende Größe und Designrevision melden. Eine Prüfung allein darf keine Kante verändern. Erfordert der Auftrag eine Maskenkorrektur oder ausdrücklich RGBA, soll der Bericht die Änderung sowie Farbtyp und Bytes vor und nach dem Export ausweisen. [Skalierungstest](../tests/integration/resize_cli.py)
+
 ### Beschlossene Reihenfolge für weitere Formate
 
 Diese fünf Formate sind für den Ausbau vorgesehen. Die Reihenfolge beginnt bei Einzelbildern, für die bereits Referenzen zu Farbtiefe, Farbprofilen und Transparenz vorliegen. Animationen erfordern zusätzlich eine Vorschau und Prüfung des gesamten zeitlichen Ablaufs.

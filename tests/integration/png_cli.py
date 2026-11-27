@@ -9,7 +9,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
-from PIL import Image, ImageCms, PngImagePlugin
+from PIL import Image, ImageCms, ImageDraw, PngImagePlugin
 
 
 def invoke(binary, *args, success=True):
@@ -23,6 +23,41 @@ def invoke(binary, *args, success=True):
 def chunk(kind, data):
     return (struct.pack(">I", len(data)) + kind + data
             + struct.pack(">I", zlib.crc32(kind + data)))
+
+
+def check_transparent_icon(binary, root):
+    icon = Image.new("P", (256, 256), 0)
+    # Identical edge colors with distinct alpha, plus hidden magenta outside the icon.
+    icon.putpalette([255, 0, 255] + [24, 100, 200] * 4)
+    icon.info["transparency"] = bytes([0, 1, 80, 90, 255])
+    draw = ImageDraw.Draw(icon)
+    for index in range(1, 5):
+        inset = 24 + index
+        draw.rounded_rectangle((inset, inset, 255 - inset, 255 - inset), radius=32, fill=index)
+
+    rgba = icon.convert("RGBA")
+    expected = rgba.tobytes()
+    for original in (icon, rgba):
+        source = root / f"icon-{original.mode}.png"
+        original.save(source, compress_level=0)
+        source_bytes = source.read_bytes()
+        for preset in ("fast", "thorough"):
+            current = source
+            for pass_number in (1, 2):
+                dest = root / f"icon-{original.mode}-{preset}-{pass_number}.png"
+                before = current.read_bytes()
+                report = invoke(binary, "run", current, dest, "--preset", preset)
+                after = dest.read_bytes()
+                assert report["verified"] and report["output_bytes"] == len(after), report
+                assert report["saved_bytes"] == len(before) - len(after), report
+                if pass_number == 1:
+                    assert len(after) < len(before), "Uncompressed fixture should yield savings"
+                assert len(after) < len(before) or after == before
+                with Image.open(dest) as output:
+                    assert output.mode == original.mode and output.size == icon.size
+                    assert output.convert("RGBA").tobytes() == expected
+                current = dest
+        assert source.read_bytes() == source_bytes
 
 
 def check(binary, root):
@@ -106,3 +141,4 @@ def check(binary, root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         check(Path(sys.argv[1]).resolve(), Path(folder))
+        check_transparent_icon(Path(sys.argv[1]).resolve(), Path(folder))
