@@ -1,6 +1,11 @@
+mod job;
 mod jpeg_image;
 mod png_image;
+mod resize;
 mod webp_image;
+
+pub use job::{Input, InputPlan, Job, JobPlan, JobReport, Output, OutputReport, plan_job, run_job};
+pub use resize::{Compression, Fit, Resampling, Resize, ResizeResult, ResizeSettings, Size};
 
 use anyhow::{Context, Result, ensure};
 use png_image::MAX_BYTES;
@@ -27,9 +32,13 @@ pub enum Operation {
     ReencodeWebpLossy,
     ConvertPngToWebpLossless,
     ConvertPngToWebpLossy,
+    ResizeToPngLossless,
+    ResizeToJpegLossy,
+    ResizeToWebpLossless,
+    ResizeToWebpLossy,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub schema_version: u32,
@@ -46,6 +55,8 @@ pub struct Plan {
     pub bit_depth: u8,
     pub color_type: String,
     pub destination_exists: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resize: Option<Resize>,
 }
 
 pub(crate) enum Candidate {
@@ -62,8 +73,14 @@ enum Reference {
 
 pub struct Prepared {
     plan: Plan,
-    source_bytes: Vec<u8>,
+    source: Source,
     reference: Reference,
+}
+
+struct Source {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    sha256: String,
 }
 
 impl Prepared {
@@ -90,21 +107,17 @@ pub fn prepare_with_quality(
     preset: Preset,
     quality: Option<u8>,
 ) -> Result<Prepared> {
-    ensure!(
-        quality.is_none_or(|q| q <= 100),
-        "WebP-Qualität muss zwischen 0 und 100 liegen"
-    );
+    let source = read_source(source)?;
+    let (plan, reference) = prepare_original(&source, destination, preset, quality)?;
+    Ok(Prepared {
+        plan,
+        source,
+        reference,
+    })
+}
+
+fn read_source(source: &Path) -> Result<Source> {
     let source = std::path::absolute(source)?;
-    let destination = std::path::absolute(destination)?;
-    let destination_exists = entry_exists(&destination)?;
-    ensure!(
-        source != destination
-            && !(destination_exists
-                && fs::canonicalize(&source)?
-                    == fs::canonicalize(&destination).unwrap_or_default()),
-        "Quelle und Ziel bezeichnen dieselbe Datei"
-    );
-    ensure!(destination.file_name().is_some(), "Zieldateiname fehlt");
     let file =
         File::open(&source).with_context(|| format!("Quelle öffnen: {}", source.display()))?;
     let metadata = file.metadata()?;
@@ -120,11 +133,46 @@ pub fn prepare_with_quality(
         source_bytes.len() <= MAX_BYTES,
         "Quelldatei überschreitet 128 MiB"
     );
-    let extension = destination
-        .extension()
+    Ok(Source {
+        sha256: format!("{:x}", Sha256::digest(&source_bytes)),
+        path: source,
+        bytes: source_bytes,
+    })
+}
+
+fn check_destination(source: &Path, destination: &Path) -> Result<(PathBuf, bool)> {
+    let destination = std::path::absolute(destination)?;
+    let exists = entry_exists(&destination)?;
+    ensure!(
+        source != destination
+            && !(exists
+                && fs::canonicalize(source)? == fs::canonicalize(&destination).unwrap_or_default()),
+        "Quelle und Ziel bezeichnen dieselbe Datei"
+    );
+    ensure!(destination.file_name().is_some(), "Zieldateiname fehlt");
+    Ok((destination, exists))
+}
+
+fn extension(path: &Path) -> String {
+    path.extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
-        .to_ascii_lowercase();
+        .to_ascii_lowercase()
+}
+
+fn prepare_original(
+    source: &Source,
+    destination: &Path,
+    preset: Preset,
+    quality: Option<u8>,
+) -> Result<(Plan, Reference)> {
+    ensure!(
+        quality.is_none_or(|q| q <= 100),
+        "WebP-Qualität muss zwischen 0 und 100 liegen"
+    );
+    let (destination, destination_exists) = check_destination(&source.path, destination)?;
+    let source_bytes = &source.bytes;
+    let extension = extension(&destination);
     let webp_input = source_bytes.starts_with(b"RIFF") && source_bytes.get(8..12) == Some(b"WEBP");
     let webp_target = extension == "webp";
     ensure!(
@@ -135,7 +183,7 @@ pub fn prepare_with_quality(
     {
         let (image, operation) = if webp_input {
             (
-                webp_image::read(&source_bytes)?,
+                webp_image::read(source_bytes)?,
                 if quality.is_some() {
                     Operation::ReencodeWebpLossy
                 } else {
@@ -148,7 +196,7 @@ pub fn prepare_with_quality(
                 "WebP-Ausgabe erfordert derzeit eine PNG- oder WebP-Quelle"
             );
             (
-                png_image::for_webp(&source_bytes)?,
+                png_image::for_webp(source_bytes)?,
                 if quality.is_some() {
                     Operation::ConvertPngToWebpLossy
                 } else {
@@ -167,7 +215,7 @@ pub fn prepare_with_quality(
             color.to_owned(),
         )
     } else if source_bytes.starts_with(&[0xff, 0xd8]) {
-        let image = jpeg_image::inspect(&source_bytes)?;
+        let image = jpeg_image::inspect(source_bytes)?;
         let (width, height, color) = (image.width, image.height, format!("{:?}", image.colorspace));
         (
             Reference::Jpeg(image),
@@ -178,7 +226,7 @@ pub fn prepare_with_quality(
             color,
         )
     } else {
-        let image = png_image::inspect(&source_bytes)?;
+        let image = png_image::inspect(source_bytes)?;
         let (width, height, depth, color) = (
             image.width,
             image.height,
@@ -210,23 +258,20 @@ pub fn prepare_with_quality(
     let plan = Plan {
         schema_version: 1,
         operation,
-        source,
+        source: source.path.clone(),
         destination,
         preset,
         quality,
-        source_sha256: format!("{:x}", Sha256::digest(&source_bytes)),
+        source_sha256: source.sha256.clone(),
         input_bytes: source_bytes.len(),
         width,
         height,
         bit_depth,
         color_type,
         destination_exists,
+        resize: None,
     };
-    Ok(Prepared {
-        plan,
-        source_bytes,
-        reference,
-    })
+    Ok((plan, reference))
 }
 
 pub fn reopen(plan: Plan) -> Result<Prepared> {
@@ -236,21 +281,24 @@ pub fn reopen(plan: Plan) -> Result<Prepared> {
         "Plan benötigt absolute Pfade"
     );
     let job = prepare_with_quality(&plan.source, &plan.destination, plan.preset, plan.quality)?;
+    verify_plan(&plan, &job.plan)?;
+    Ok(job)
+}
+
+fn verify_plan(expected: &Plan, actual: &Plan) -> Result<()> {
     // A newly occupied destination must use the normal skip policy. A formerly
     // occupied destination becoming free changes the planned action and needs a new plan.
     ensure!(
-        !plan.destination_exists || job.plan.destination_exists,
+        !expected.destination_exists || actual.destination_exists,
         "Ziel wurde entfernt. Auftrag neu planen"
     );
-    let expected = Plan {
-        destination_exists: job.plan.destination_exists,
-        ..plan
-    };
+    let mut checked = actual.clone();
+    checked.destination_exists = expected.destination_exists;
     ensure!(
-        job.plan == expected,
+        &checked == expected,
         "Quelle oder Plandaten geändert. Auftrag neu planen"
     );
-    Ok(job)
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -264,6 +312,10 @@ pub struct Report {
     pub verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jpeg_scan_mode: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resize_result: Option<resize::ResizeResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compression: Option<resize::Compression>,
 }
 
 fn skipped(plan: Plan) -> Report {
@@ -276,21 +328,32 @@ fn skipped(plan: Plan) -> Report {
         saved_bytes: None,
         verified: false,
         jpeg_scan_mode: None,
+        resize_result: None,
+        compression: None,
     }
 }
 
 pub fn run(job: Prepared) -> Result<Report> {
     let Prepared {
         plan,
-        source_bytes,
+        source,
         reference,
     } = job;
-    if plan.destination_exists || entry_exists(&plan.destination)? {
+    run_original(&source, plan, reference)
+}
+
+fn should_skip(plan: &Plan) -> Result<bool> {
+    Ok(plan.destination_exists || entry_exists(&plan.destination)?)
+}
+
+fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Report> {
+    if should_skip(&plan)? {
         return Ok(skipped(plan));
     }
+    let source_bytes = &source.bytes;
     let candidate = match &reference {
-        Reference::Png(image) => png_image::optimize(&source_bytes, image, plan.preset)?,
-        Reference::Jpeg(image) => jpeg_image::optimize(&source_bytes, image, plan.preset)?,
+        Reference::Png(image) => png_image::optimize(source_bytes, image, plan.preset)?,
+        Reference::Jpeg(image) => jpeg_image::optimize(source_bytes, image, plan.preset)?,
         Reference::Webp(image) => webp_image::encode(
             image,
             plan.preset,
@@ -304,7 +367,7 @@ pub fn run(job: Prepared) -> Result<Report> {
     };
     let (bytes, status, reason) = match &candidate {
         Candidate::Smaller(bytes) => (bytes, "optimized", "smaller_verified"),
-        Candidate::Original(reason) => (&source_bytes, "original_copied", *reason),
+        Candidate::Original(reason) => (source_bytes, "original_copied", *reason),
         Candidate::Encoded(bytes) => (
             bytes,
             if plan.operation == Operation::ReencodeWebpLossy {
@@ -328,15 +391,8 @@ pub fn run(job: Prepared) -> Result<Report> {
     } else {
         None
     };
-    let parent = plan.destination.parent().context("Zielordner fehlt")?;
-    fs::create_dir_all(parent)?;
-    let mut temp = NamedTempFile::new_in(parent)?;
-    temp.write_all(bytes)?;
-    temp.as_file().sync_all()?;
-    match temp.persist_noclobber(&plan.destination) {
-        Ok(_) => (),
-        Err(e) if e.error.kind() == ErrorKind::AlreadyExists => return Ok(skipped(plan)),
-        Err(e) => return Err(e.into()),
+    if !publish(&plan.destination, bytes)? {
+        return Ok(skipped(plan));
     }
     Ok(Report {
         schema_version: 1,
@@ -350,6 +406,21 @@ pub fn run(job: Prepared) -> Result<Report> {
         },
         verified: true,
         jpeg_scan_mode,
+        resize_result: None,
+        compression: None,
         plan,
     })
+}
+
+fn publish(destination: &Path, bytes: &[u8]) -> Result<bool> {
+    let parent = destination.parent().context("Zielordner fehlt")?;
+    fs::create_dir_all(parent)?;
+    let mut temp = NamedTempFile::new_in(parent)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    match temp.persist_noclobber(destination) {
+        Ok(_) => Ok(true),
+        Err(e) if e.error.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.into()),
+    }
 }

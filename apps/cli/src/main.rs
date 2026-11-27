@@ -1,27 +1,59 @@
 use anyhow::{Context, Result, bail};
-use compression_core::{Preset, prepare_with_quality, reopen, run};
+use compression_core::{
+    JobPlan, Plan, Preset, plan_job, prepare_with_quality, reopen, run, run_job,
+};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool run --plan PLAN.json\nFormate: PNG, JPEG und WebP in Originalgröße. Verlustfrei ist Standard. WebP-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json\ncompression-tool run --plan PLAN.json\nAufträge können je Quelle mehrere Größen als PNG, JPEG oder WebP ausgeben. Verlustfrei ist Standard. WebP-Qualität: 0 bis 100.";
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedPlan {
+    Single(Plan),
+    Batch(JobPlan),
+}
 
 fn dispatch(args: &[OsString]) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(json!({
             "schema_version": 1, "commands": ["capabilities", "plan", "run"],
-            "operations": ["optimize_png_lossless", "optimize_jpeg_lossless", "optimize_webp_lossless", "reencode_webp_lossy", "convert_png_to_webp_lossless", "convert_png_to_webp_lossy"], "presets": ["fast", "thorough"],
-            "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)", "optimize_webp_lossless": "libwebp", "reencode_webp_lossy": "libwebp", "convert_png_to_webp_lossless": "libwebp", "convert_png_to_webp_lossy": "libwebp"},
+            "operations": ["optimize_png_lossless", "optimize_jpeg_lossless", "optimize_webp_lossless", "reencode_webp_lossy", "convert_png_to_webp_lossless", "convert_png_to_webp_lossy", "resize_to_png_lossless", "resize_to_jpeg_lossy", "resize_to_webp_lossless", "resize_to_webp_lossy"], "presets": ["fast", "thorough"],
+            "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)", "optimize_webp_lossless": "libwebp", "reencode_webp_lossy": "libwebp", "convert_png_to_webp_lossless": "libwebp", "convert_png_to_webp_lossy": "libwebp", "resize_to_png_lossless": "oxipng 10.2.1", "resize_to_jpeg_lossy": "libjpeg-turbo (turbojpeg 1.5.1)", "resize_to_webp_lossless": "libwebp", "resize_to_webp_lossy": "libwebp"},
             "webp": {"animated": false, "png_sources": ["Rgb8", "Rgba8"], "metadata": ["ICC", "EXIF", "XMP"], "default_mode": "lossless", "lossless_exact": true, "lossy_quality": {"min": 0, "max": 100}},
+            "resize": {
+                "command_option": "--job", "source_formats": ["png", "jpeg", "webp"],
+                "output_formats": ["png", "jpeg", "webp"], "size_modes": ["percent", "width", "height", "box"],
+                "jpeg_quality": {"min": 1, "max": 100}, "max_jpeg_axis": 65500,
+                "box_fits": ["contain", "pad", "crop", "stretch"], "default_fit": "contain",
+                "allow_upscale": false, "resampling": ["smooth", "nearest"], "default_resampling": "smooth",
+                "working_color_space": "linear_srgb", "resizer": "fast_image_resize 6.2.0",
+                "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
+            },
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),
         [cmd, flag, path] if cmd == "run" && flag == "--plan" => {
             let file = std::fs::File::open(path).context("Plandatei öffnen")?;
-            let plan = serde_json::from_reader(file).context("Plandatei lesen")?;
-            Ok(serde_json::to_value(run(reopen(plan)?)?)?)
+            match serde_json::from_reader(file).context("Plandatei lesen")? {
+                SavedPlan::Single(plan) => Ok(serde_json::to_value(run(reopen(plan)?)?)?),
+                SavedPlan::Batch(plan) => Ok(serde_json::to_value(run_job(plan)?)?),
+            }
+        }
+        [cmd, flag, path] if (cmd == "plan" || cmd == "run") && flag == "--job" => {
+            let path = std::path::absolute(path)?;
+            let file = std::fs::File::open(&path).context("Auftragsdatei öffnen")?;
+            let job = serde_json::from_reader(file).context("Auftragsdatei lesen")?;
+            let plan = plan_job(job, path.parent().context("Auftragsordner fehlt")?)?;
+            if cmd == "plan" {
+                Ok(serde_json::to_value(plan)?)
+            } else {
+                Ok(serde_json::to_value(run_job(plan)?)?)
+            }
         }
         [cmd, source, dest, options @ ..] if cmd == "plan" || cmd == "run" => {
             let mut preset = None;
@@ -67,7 +99,13 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let (value, code) = match dispatch(&args) {
-        Ok(value) => (value, ExitCode::SUCCESS),
+        Ok(value) => {
+            let code = match value["status"].as_str() {
+                Some("partial" | "error") => ExitCode::FAILURE,
+                _ => ExitCode::SUCCESS,
+            };
+            (value, code)
+        }
         Err(e) => (
             json!({"schema_version": 1, "status": "error", "message": format!("{e:#}")}),
             ExitCode::FAILURE,

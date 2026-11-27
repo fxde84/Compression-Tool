@@ -14,7 +14,7 @@ pub struct Fingerprint {
 
 // Read marker boundaries even between progressive scans. A byte-stuffed FF or
 // restart marker inside entropy data does not introduce a metadata segment.
-fn scan_markers(data: &[u8]) -> Result<[u8; 32]> {
+fn scan_markers(data: &[u8], resizing: bool) -> Result<[u8; 32]> {
     let mut rest = data
         .strip_prefix(&[0xff, 0xd8])
         .context("JPEG-Signatur fehlt")?;
@@ -79,6 +79,16 @@ fn scan_markers(data: &[u8]) -> Result<[u8; 32]> {
                 frame = true;
             }
             0xe0..=0xef | 0xfe => {
+                if resizing {
+                    ensure!(
+                        (code == 0xe0
+                            && body.starts_with(b"JFIF\0")
+                            && body.len() == 14
+                            && body[12..] == [0, 0])
+                            || (code == 0xee && body.starts_with(b"Adobe") && body.len() == 12),
+                        "Größenänderung unterstützt das JPEG-Metadatensegment FF{code:02X} noch nicht"
+                    );
+                }
                 ensure!(
                     !(code == 0xe2 && body.starts_with(b"MPF\0")),
                     "Mehrbild-JPEG wird nicht unterstützt"
@@ -110,7 +120,7 @@ fn transcode(data: &[u8], progressive: bool, copy_metadata: bool) -> Result<turb
 }
 
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
-    let metadata = scan_markers(data)?;
+    let metadata = scan_markers(data, false)?;
     let header = turbojpeg::read_header(data)?;
     // A fixed sequential, optimized serialization gives the same byte stream
     // for the same quantized blocks, quantization tables and component layout.
@@ -123,6 +133,62 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
         metadata,
         coefficients: Sha256::digest(&*normalized).into(),
     })
+}
+
+pub fn for_resize(data: &[u8]) -> Result<crate::webp_image::Image> {
+    scan_markers(data, true)?;
+    let header = turbojpeg::read_header(data)?;
+    let (width, height) = (header.width.try_into()?, header.height.try_into()?);
+    crate::resize::check_dimensions(width, height)?;
+    ensure!(
+        matches!(
+            header.colorspace,
+            Colorspace::Gray | Colorspace::RGB | Colorspace::YCbCr
+        ),
+        "Größenänderung unterstützt nur RGB-, YCbCr- und Graustufen-JPEGs"
+    );
+    let image = turbojpeg::decompress(data, turbojpeg::PixelFormat::RGBA)?;
+    Ok(crate::webp_image::Image {
+        width,
+        height,
+        alpha: false,
+        pixels: image.pixels,
+        metadata: Default::default(),
+        source_is_vp8: false,
+    })
+}
+
+pub const MAX_AXIS: u32 = 65_500;
+
+pub fn encode_resized(
+    image: &crate::webp_image::Image,
+    quality: u8,
+    preset: Preset,
+) -> Result<Vec<u8>> {
+    let mut compressor = turbojpeg::Compressor::new()?;
+    compressor.set_quality(i32::from(quality))?;
+    compressor.set_subsamp(turbojpeg::Subsamp::None)?;
+    let thorough = preset == Preset::Thorough;
+    compressor.set_optimize(thorough)?;
+    compressor.set_progressive(thorough)?;
+    let (width, height) = (image.width as usize, image.height as usize);
+    let input = turbojpeg::Image {
+        pixels: image.pixels.as_slice(),
+        width,
+        height,
+        pitch: width * 4,
+        format: turbojpeg::PixelFormat::RGBX,
+    };
+    let encoded = compressor.compress_to_owned(input)?;
+    let header = turbojpeg::read_header(&encoded)?;
+    ensure!(
+        (header.width, header.height) == (width, height)
+            && header.is_progressive == thorough
+            && header.subsamp == turbojpeg::Subsamp::None,
+        "JPEG-Prüfung von Abmessungen oder Kodiermodus fehlgeschlagen"
+    );
+    turbojpeg::decompress(&encoded, turbojpeg::PixelFormat::RGB)?;
+    Ok(encoded.to_vec())
 }
 
 pub fn optimize(data: &[u8], reference: &Fingerprint, preset: Preset) -> Result<Candidate> {

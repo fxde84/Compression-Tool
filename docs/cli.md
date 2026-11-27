@@ -1,6 +1,6 @@
 # Kommandozeile für PNG, JPEG und WebP
 
-Die CLI verarbeitet pro Auftrag ein Bild in Originalgröße. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB- oder RGBA-PNGs als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
+Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB- oder RGBA-PNGs als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
 
 ```sh
 compression-tool capabilities
@@ -61,3 +61,70 @@ Unterstützt sind einzelne sequenzielle und progressive 8-Bit-DCT-JPEGs mit Huff
 Die Presets wählen den libwebp-Suchaufwand (Methode 1 bzw. 6). Bei einer Konvertierung oder ausdrücklich gewählten Neukodierung schreibt die CLI das angeforderte Format auch bei Dateiwachstum. Der Bericht zeigt die Eingangsgröße in `plan.input_bytes` und die tatsächliche Ausgangsgröße in `output_bytes`. `saved_bytes` ist dann `null`.
 
 Der PNG-Export unterstützt statische RGB- und RGBA-Dateien mit 8 Bit pro Kanal und bis zu 16.383 Pixeln je Achse. Der RGBA-Arbeitspuffer ist auf 128 MiB begrenzt. ICC-Profil, EXIF einschließlich Orientierung sowie Standard-XMP aus einem unkomprimierten iTXt-Block werden übertragen. Weitere PNG-Blöcke, etwa Druckauflösung, gAMA, sRGB oder freie Kommentare, führen bereits beim Planen zu einer Meldung mit dem Blocknamen. Dasselbe gilt für unbekannte WebP-Blöcke. Der Export unterstützt Einzelbilder. 16-Bit-PNG und Animation werden bei der Planung abgewiesen. Die direkte PNG-Optimierung unterstützt weiterhin zusätzliche PNG-Eigenschaften und Farbtiefen.
+
+## Mehrere Größen aus Originalbildern
+
+Ein JSON-Auftrag listet die Quelldateien und für jede Quelle ihre Ziele auf. Pfade im Auftrag sind absolut oder relativ zum Ordner der JSON-Datei. Das Zielformat ergibt sich aus der Dateiendung. Ohne `resize` gelten die Regeln für Originalgröße. `preset` ist optional und hat den Standardwert `fast`.
+
+Der Beispielauftrag `auftrag.json` kombiniert zwei Größen mit einer Optimierung in Originalgröße.
+
+```json
+{
+  "schema_version": 1,
+  "inputs": [
+    {
+      "source": "input/Produkt.png",
+      "outputs": [
+        { "destination": "output/Produkt.png" },
+        {
+          "destination": "output/Produkt-1600.png",
+          "resize": { "size": { "mode": "width", "width": 1600 } }
+        },
+        {
+          "destination": "output/Produkt-512.webp",
+          "resize": { "size": { "mode": "box", "width": 512, "height": 512, "fit": "pad" } }
+        }
+      ]
+    }
+  ]
+}
+```
+
+```sh
+compression-tool plan --job auftrag.json > plan.json
+compression-tool run --plan plan.json
+compression-tool run --job auftrag.json
+```
+
+| `resize.size.mode` | Parameter und Ergebnis |
+| --- | --- |
+| `percent` | `percent` ist eine positive Zahl, etwa 73 oder 73.5. Beide Achsen werden im selben Verhältnis skaliert. |
+| `width`, `height` | `width` bzw. `height` in Pixeln. Die andere Seite wird proportional berechnet. |
+| `box` mit `contain` | `width` und `height` begrenzen die Ausgabe. Das Bild wird proportional eingepasst. Das ist die Voreinstellung für eine Box. |
+| `box` mit `pad` | Proportional einpassen und zur exakten Boxgröße mittig mit transparenten Pixeln auffüllen. |
+| `box` mit `crop` | Die Box proportional füllen und mittig auf die exakte Größe zuschneiden. |
+| `box` mit `stretch` | Das Bild auf die exakten Maße strecken. Dabei kann sich das Seitenverhältnis ändern. |
+
+Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je Achse. Standardmäßig begrenzen `percent`, `width`, `height`, `contain` und `pad` die Motivgröße auf das Original. Falls `crop` oder `stretch` eine Vergrößerung benötigt, muss `resize.allow_upscale` ausdrücklich auf `true` stehen.
+
+`resize.resampling` wählt `smooth` oder `nearest`. `smooth` rechnet RGB von sRGB in einen linearen 16-Bit-Arbeitsfarbraum um. Bilineare Faltung gewichtet RGB mit Alpha, löst die Gewichtung anschließend auf und kodiert zurück in sRGB. Durch die Filterung vollständig transparente 8-Bit-Ausgabepixel erhalten RGB null. `nearest` übernimmt die gewählten Originalpixel einschließlich RGB unter Alpha null und eignet sich für Pixelgrafik. [fast_image_resize 6.2.0](https://docs.rs/fast_image_resize/6.2.0/fast_image_resize/)
+
+### Formate bei Größenänderungen
+
+| Format | Quelle | Ziel |
+| --- | --- | --- |
+| PNG | Statische RGB-, RGBA-, Graustufen- und Palettenbilder bis 8 Bit pro Kanal. Palette und PNG-Transparenz werden beim Dekodieren aufgelöst. | RGB8 oder RGBA8 mit sRGB-Kennzeichnung. Der Encoder validiert die neuen Pixel, danach optimiert Oxipng sie verlustfrei. |
+| JPEG | Statische 8-Bit-DCT-JPEGs in RGB, YCbCr oder Graustufen, mit regulärem JFIF ohne Vorschaubild bzw. Adobe-Farbraumkennung. | Erneute JPEG-Kodierung mit explizitem `quality` von 1 bis 100. Der Encoder nutzt 4:4:4. `fast` schreibt sequenziell, `thorough` progressiv mit optimierten Huffman-Tabellen. Alpha und transparenter Rand führen zu einem Planungsfehler. |
+| WebP | Statische VP8- und VP8L-Bilder ohne ICC, EXIF oder XMP. | Ohne `quality` verlustfrei mit exakten RGBA-Werten, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
+
+Bilder ohne Farbprofil werden als sRGB interpretiert. PNG-sRGB-Kennzeichnungen und ihre Gamma- bzw. Primärfarben-Ersatzwerte sind als Quelle zulässig. Bei PNG-Ausgabe wird die sRGB-Wiedergabeabsicht übernommen. Bei JPEG- oder WebP-Ausgabe gilt die sRGB-Annahme des Ausgabeformats. JFIF-Dichteangaben werden dabei nicht übertragen. Eingaben mit ICC, EXIF, XMP, weiteren PNG-Blöcken und 16-Bit-PNG werden für die Größenänderung beim Planen abgewiesen. Die Unterstützung solcher Eigenschaften in Originalgröße ist oben für jedes Format beschrieben.
+
+Der Kern verarbeitet Quellen und Ziele nacheinander. Je Quelle entstehen alle Größen aus demselben unveränderten dekodierten Bild. Der Quell- und der RGBA-Pixelpuffer für Eingabe und Ausgabe sind auf je 128 MiB begrenzt. Die Achsengrenze liegt bei 65.535 Pixeln für PNG, 65.500 Pixeln für JPEG und 16.383 Pixeln für WebP-Ausgaben. Zusätzlich begrenzt der Plan die Faltungszwischenfläche auf 256 MiB. Linearisierte Pixel, Alphagewichtung und Codecs benötigen weitere Arbeitspuffer.
+
+### Plan und Bericht
+
+Der Stapelplan enthält `schema_version` und `inputs`. Jeder Eintrag in `inputs` enthält eine Liste `outputs` mit Einzelplänen. Die Pläne speichern die absoluten Pfade, den Quellhash sowie unter `resize` die Einstellungen und die berechneten Zielmaße. Doppelte Ziele und Ziele, die zugleich Stapelquellen sind, führen beim Planen zu einem Fehler. Ein Planungsfehler schreibt keine Ausgaben.
+
+Der Stapelbericht enthält `schema_version`, `status` und eine flache Liste `outputs` in Auftragsreihenfolge. `completed` bedeutet, dass alle Ziele geschrieben oder wegen vorhandener Ziele übersprungen wurden. Bei `partial` oder `error` gilt Exitcode 1. Ausgabefehler enthalten ihren `plan` und eine `message`. Andere Ziele werden weiter verarbeitet und erfolgreiche Dateien bleiben erhalten. Ein älterer Einzelplan wird weiterhin mit `run --plan` ausgeführt.
+
+Ein erfolgreich verarbeitetes Größenziel hat den Status `resized`. `resize_result` nennt Ein- und Ausgabeformat, Ein- und Ausgabemaße sowie `dimensions_changed`. `compression` nennt unabhängig davon Codec und Kodiermodus. `plan.input_bytes` und `output_bytes` zeigen beide Dateigrößen. Bei diesen Aufträgen bleibt `saved_bytes` leer, weil sich die Bildmaße oder die Kodierung ändern können.

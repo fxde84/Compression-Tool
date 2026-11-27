@@ -13,7 +13,7 @@ Erster Planungsstand aus der [Übergabe](../uebergabe-bildkompression.md), 27. N
 
 ## Geplante Formatunterstützung
 
-Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. Für WebP stehen außerdem PNG-Konvertierung und eine explizite Qualitätswahl zur Verfügung. Zulässige PNG-Quellen sind statisches 8-Bit-RGB und RGBA mit übertragbaren Metadaten. Größenänderung und gemeinsame Verarbeitung mehrerer Quellen folgen im weiteren Verlauf von Schritt 1. [CLI-Funktionsumfang und Prüfverfahren](cli.md)
+Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. JSON-Aufträge können mehrere explizit angegebene Quellen mit frei gewählten Zielgrößen, Formaten und Presets kombinieren. Der Integrationstest prüft einen Ordner mit Hoch- und Querformat, gemischte Formate und Einstellungen, Transparenz, Kollisionen und Teilfehler. Die Metadaten- und Farbtiefenunterstützung für Größenänderungen ist im CLI-Vertrag aufgeführt. [CLI-Funktionsumfang und Prüfverfahren](cli.md)
 
 | Format | Eingabe und Ausgabe für die erste Version | Grenzen und Qualität |
 | --- | --- | --- |

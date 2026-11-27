@@ -143,6 +143,125 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
+pub fn for_resize(data: &[u8]) -> Result<(crate::webp_image::Image, png::SrgbRenderingIntent)> {
+    use crate::{resize::check_dimensions, webp_image::Image};
+    metadata_hash(data)?;
+    let mut chunks = &data[SIGNATURE.len()..];
+    let mut has_gamma_or_chromaticities = false;
+    while !chunks.is_empty() {
+        let chunk = take_chunk(&mut chunks)?;
+        let kind = &chunk[4..8];
+        match kind {
+            b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND" | b"sRGB" => (),
+            b"gAMA" | b"cHRM" => has_gamma_or_chromaticities = true,
+            _ => anyhow::bail!(
+                "Größenänderung unterstützt den PNG-Block {} noch nicht",
+                String::from_utf8_lossy(kind)
+            ),
+        }
+    }
+    let mut decoder = png::Decoder::new(Cursor::new(data));
+    decoder.ignore_checksums(false);
+    decoder.set_limits(png::Limits { bytes: MAX_BYTES });
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info()?;
+    let info = reader.info();
+    let (width, height) = (info.width, info.height);
+    check_dimensions(width, height)?;
+    ensure!(
+        info.bit_depth != png::BitDepth::Sixteen,
+        "Größenänderung unterstützt 16-Bit-PNG noch nicht"
+    );
+    ensure!(
+        !has_gamma_or_chromaticities || info.srgb.is_some(),
+        "Größenänderung erfordert sRGB oder ein Bild ohne Farbprofil"
+    );
+    let intent = info.srgb.unwrap_or(png::SrgbRenderingIntent::Perceptual);
+    let mut decoded = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .context("PNG-Pixelpuffer zu groß")?
+    ];
+    let frame = reader.next_frame(&mut decoded)?;
+    reader.finish()?;
+    let (pixels, alpha) = match frame.color_type {
+        png::ColorType::Rgba => (decoded, true),
+        png::ColorType::Rgb => (
+            decoded
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
+            false,
+        ),
+        png::ColorType::Grayscale => (
+            decoded.into_iter().flat_map(|p| [p, p, p, 255]).collect(),
+            false,
+        ),
+        png::ColorType::GrayscaleAlpha => (
+            decoded
+                .chunks_exact(2)
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
+            true,
+        ),
+        png::ColorType::Indexed => anyhow::bail!("PNG-Palette konnte nicht aufgelöst werden"),
+    };
+    Ok((
+        Image {
+            width,
+            height,
+            alpha,
+            pixels,
+            metadata: Default::default(),
+            source_is_vp8: false,
+        },
+        intent,
+    ))
+}
+
+pub fn encode_resized(
+    image: &crate::webp_image::Image,
+    intent: png::SrgbRenderingIntent,
+    preset: crate::Preset,
+) -> Result<(Vec<u8>, &'static str)> {
+    let rgb;
+    let (samples, color) = if image.alpha {
+        (&image.pixels[..], png::ColorType::Rgba)
+    } else {
+        rgb = image
+            .pixels
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect::<Vec<_>>();
+        (&rgb[..], png::ColorType::Rgb)
+    };
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+    encoder.set_color(color);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_source_srgb(intent);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(samples)?;
+    writer.finish()?;
+    let reference = inspect(&bytes)?;
+    ensure!(
+        (
+            reference.width,
+            reference.height,
+            reference.bit_depth,
+            reference.color_type
+        ) == (image.width, image.height, 8, color)
+            && reference.pixels == <[u8; 32]>::from(Sha256::digest(samples)),
+        "PNG-Prüfung der skalierten Pixel fehlgeschlagen"
+    );
+    match optimize(&bytes, &reference, preset)? {
+        crate::Candidate::Smaller(optimized) => Ok((optimized, "smaller_verified")),
+        crate::Candidate::Original(reason) => Ok((bytes, reason)),
+        crate::Candidate::Encoded(_) => unreachable!("PNG-Optimierung kodiert kein anderes Format"),
+    }
+}
+
 pub fn for_webp(data: &[u8]) -> Result<crate::webp_image::Image> {
     use crate::webp_image::{Image, Metadata, check_dimensions};
     metadata_hash(data)?;

@@ -28,6 +28,8 @@ jobs:
         run: python tests/integration/jpeg_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: WebP-Modi, Transparenz und Metadaten prüfen
         run: python tests/integration/webp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Größenänderungen und mehrere Ausgaben pro Original prüfen
+        run: python tests/integration/resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Lizenzhinweise zu JPEG und WebP beilegen
         shell: python
         run: |
@@ -51,6 +53,10 @@ jobs:
               for path in roots[package].glob("LICENSE*"):
                   if path.is_file():
                       shutil.copyfile(path, dest / f"{package}-{path.name}")
+          dest = Path("target/release/licenses/fast_image_resize")
+          dest.mkdir(parents=True, exist_ok=True)
+          for name in ("LICENSE-APACHE", "LICENSE-MIT"):
+              shutil.copyfile(roots["fast_image_resize"] / name, dest / name)
       - uses: actions/upload-artifact@v4
         with:
           name: compression-tool-${{ runner.os }}-x64
