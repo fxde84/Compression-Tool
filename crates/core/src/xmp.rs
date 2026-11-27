@@ -60,8 +60,32 @@ type MergedPacket = OnceCell<(Packet, Vec<XmpConflictDetail>)>;
 struct EmbeddedPacket {
     packet: Packet,
     strict: MergedPacket,
+    strict_conflict: OnceCell<XmpConflictError>,
     prefer_native: MergedPacket,
     prefer_tag: MergedPacket,
+}
+
+impl EmbeddedPacket {
+    fn merge(
+        &self,
+        native: &Packet,
+        policy: XmpConflict,
+    ) -> Result<(Vec<u8>, Vec<XmpConflictDetail>)> {
+        if policy == XmpConflict::Error
+            && let Some(conflict) = self.strict_conflict.get()
+        {
+            return Err(conflict.clone().into());
+        }
+        let result = reconcile::merge(&native.text, &self.packet.text, policy);
+        // All strict outputs for this source compare the same RDF packets. Cache
+        // the source diagnostics before the batch attaches a destination to each.
+        if let Err(error) = &result
+            && let Some(conflict) = error.downcast_ref::<XmpConflictError>()
+        {
+            self.strict_conflict.get_or_init(|| conflict.clone());
+        }
+        result
+    }
 }
 
 impl Source {
@@ -108,7 +132,7 @@ impl Source {
             let mut conflicts = Vec::new();
             if settings.xmp
                 && let Some(tag) = &self.second
-                && let Err(err) = reconcile::merge(&self.packet.text, &tag.packet.text, policy)
+                && let Err(err) = tag.merge(&self.packet, policy)
             {
                 conflicts = err
                     .downcast::<XmpConflictError>()
@@ -147,9 +171,9 @@ impl Source {
         let (packet, conflicts) = if let Some(cached) = cache.get() {
             cached
         } else {
-            let (bytes, conflicts) =
-                reconcile::merge(&self.packet.text, &second.packet.text, policy)
-                    .context("XMP im Bildformat und in EXIF-Tag 700 zusammenführen")?;
+            let (bytes, conflicts) = second
+                .merge(&self.packet, policy)
+                .context("XMP im Bildformat und in EXIF-Tag 700 zusammenführen")?;
             let packet = Packet::from_xml(bytes, policy == XmpConflict::Error)?;
             cache.get_or_init(|| (packet, conflicts))
         };
@@ -183,6 +207,7 @@ pub(crate) fn read_sources(
         (Some(bytes), Some(tag)) if bytes != tag => Some(Box::new(EmbeddedPacket {
             packet: Packet::parse(tag.to_vec())?,
             strict: OnceCell::new(),
+            strict_conflict: OnceCell::new(),
             prefer_native: OnceCell::new(),
             prefer_tag: OnceCell::new(),
         })),

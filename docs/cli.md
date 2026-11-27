@@ -226,7 +226,11 @@ Für jedes Ziel mit aufgelösten Feldkonflikten enthält der Plan `resize.xmp_co
 
 Bei einem Konflikt um Ausrichtung oder Bildmaße zeigt `selected_value` den gewählten Quellwert. `normalized_text` nennt den Wert für die Zieldatei, etwa `"1"` nach einer Drehung oder `"600"` für die neue Breite. Bei zwei verschiedenen XMP-Drehhinweisen zeigt `resize.xmp_orientation_conflict` beide Zahlen, auch wenn das Ziel XMP entfernt. `resize.applied_orientation` gibt die angewandte Ausrichtung an.
 
-Stoppt die Regel `error` die Planung, enthält die Fehlerantwort `destination` und die Liste `xmp_conflicts` für das blockierte Ziel. Bei gewählter XMP-Übernahme führt sie alle widersprüchlichen RDF-Felder der beiden gültigen Pakete auf. `selected_source` und `selected_value` sind dann `null`. Ältere gespeicherte Pläne mit Konfliktanzahl lassen sich weiter ausführen. Der Lauf ergänzt die Details aus der geprüften Quelldatei.
+Blockiert die Regel `error` ein Ziel, prüfen `plan --job` und `run --job` auch die weiteren Ziele und Quellen. Die Fehlerantwort führt die betroffenen Ziele in Auftragsreihenfolge unter `blocked_outputs` auf. Jeder Eintrag enthält den absoluten Quellpfad `source`, den absoluten Zielpfad `destination` und die Ursache in `message`. Bei gewählter XMP-Übernahme listet `xmp_conflicts` alle widersprüchlichen RDF-Felder der beiden gültigen Pakete für dieses Ziel. `selected_source` und `selected_value` sind dann `null`. Blockiert allein die sichtbare Ausrichtung ein Ziel ohne XMP-Übernahme, enthält sein Eintrag `xmp_orientation_conflict` mit beiden Drehhinweisen und eine leere Liste `xmp_conflicts`.
+
+Andere Hindernisse wie eine fehlende Quelle oder ein ungeeignetes Zielformat stehen mit ihrer Ursache beim jeweiligen Ziel. Die bisherigen Felder auf oberster Ebene beschreiben weiterhin den ersten Fehler. Ist das ein XMP-Konflikt, lassen sich daher auch `destination` und `xmp_conflicts` wie bisher auslesen. Bei blockierter Planung schreibt der Auftrag keine Bilddateien. Fehler am Auftrag selbst, etwa doppelte Zielpfade, meldet die CLI vor der Einzelprüfung.
+
+Ältere gespeicherte Pläne mit Konfliktanzahl lassen sich weiter ausführen. Der Lauf ergänzt die Details aus der geprüften Quelldatei.
 
 #### Adobe Extended XMP
 

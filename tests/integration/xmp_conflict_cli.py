@@ -227,6 +227,78 @@ def check_missing_and_distinct_subjects(binary, root):
                 assert values("t:Orientation") == ["1"] * len(expected_ids)
 
 
+def check_blocked_batch(binary, root):
+    base = root / "stapel"
+    base.mkdir()
+    out = base / "ausgaben"
+    a, b, missing = base / "küste.png", base / "hafen.jpg", base / "see.webp"
+    image = reference(LAYOUT[1], 16)
+    native, tag = packets()
+    save_source(a, image, EXIF + camera_with_packet(None, tag, ">", 1), native)
+    save_source(b, image, EXIF + camera_with_packet(1, packet("", 'f:city="Bonn"'), "<", 1),
+                packet("", 'f:city="Kiel"'))
+    originals = {p: p.read_bytes() for p in (a, b)}
+    recipe, saved = base / "auftrag.json", base / "plan.json"
+    batch = job(
+        (a.name, [target(out / "fertig.webp", NATIVE), target(out / "eins.jpg", "error"),
+                  target(out / "nur-drehung.png", "error", xmp=False), target(out / "zwei.webp", "error")]),
+        (missing.name, [target(out / "fehlt.png", TAG), {"destination": str(out / "fehlt.webp")}]),
+        (b.name, [target(out / "ort.webp", "error"), target(out / "format.tif", TAG)]),
+    )
+    write_json(recipe, batch)
+    err = invoke(binary, "plan", "--job", recipe, code=1)
+    assert invoke(binary, "run", "--job", recipe, "--progress", code=1) == err
+    blocked = err["blocked_outputs"]
+    assert err["status"] == "error" and "inputs" not in err
+    assert [(Path(d["source"]), Path(d["destination"]).name) for d in blocked] == [
+        (a, "eins.jpg"), (a, "nur-drehung.png"), (a, "zwei.webp"), (missing, "fehlt.png"),
+        (missing, "fehlt.webp"), (b, "ort.webp"), (b, "format.tif")]
+    for key in ("message", "destination", "xmp_conflicts", "xmp_orientation_conflict"):
+        assert err[key] == blocked[0][key]
+    for d in blocked[:3]:
+        assert d["xmp_orientation_conflict"] == {"native": 2, "tag_700": 6}
+    check_details(blocked[0]["xmp_conflicts"], "error")
+    assert blocked[1]["xmp_conflicts"] == [] and blocked[2]["xmp_conflicts"] == blocked[0]["xmp_conflicts"]
+    city, = blocked[5]["xmp_conflicts"]
+    assert (city["path"], city["native"], city["tag_700"], city["selected_value"]) == (
+        [name("f:city")], literal("Kiel"), literal("Bonn"), None)
+    assert "xmp_orientation_conflict" not in blocked[5]
+    for d in (blocked[3], blocked[4], blocked[6]):
+        assert "xmp_conflicts" not in d and "xmp_orientation_conflict" not in d and d["message"]
+
+    # An earlier read failure must leave later XMP diagnostics available.
+    reordered = deepcopy(batch)
+    reordered["inputs"][0:2] = reversed(reordered["inputs"][0:2])
+    write_json(recipe, reordered)
+    err = invoke(binary, "run", "--job", recipe, code=1)
+    assert err["blocked_outputs"] == blocked[3:5] + blocked[:3] + blocked[5:]
+    assert err["message"] == blocked[3]["message"] and "xmp_conflicts" not in err
+    assert not out.exists()
+
+    # Use the listed destinations to fix the job and independently read its exports.
+    fixes = {d["destination"]: p for d, p in zip(blocked[:3], (TAG, NATIVE, NATIVE), strict=True)}
+    fixes[blocked[5]["destination"]] = TAG
+    for entry in batch["inputs"]:
+        for spec in entry["outputs"]:
+            if spec["destination"] in fixes:
+                spec["resize"]["metadata"]["xmp_conflict"] = fixes[spec["destination"]]
+    batch["inputs"][2]["outputs"][1]["destination"] = str(out / "format.png")
+    save_source(missing, image)
+    write_json(recipe, batch)
+    write_json(saved, invoke(binary, "plan", "--job", recipe))
+    result = invoke(binary, "run", "--plan", saved)
+    assert result["status"] == "completed" and len(result["outputs"]) == 8
+    assert all(r["verified"] for r in result["outputs"])
+    for filename, policy in (("eins.jpg", TAG), ("zwei.webp", NATIVE), ("fertig.webp", NATIVE)):
+        with Image.open(out / filename) as exported:
+            check_fields(read_xmp(exported), policy, exported.width)
+    with Image.open(out / "nur-drehung.png") as exported:
+        assert read_xmp(exported) is None and exported.tobytes() == reference(LAYOUT[2], 8).tobytes()
+    with Image.open(out / "ort.webp") as exported:
+        assert ET.fromstring(read_xmp(exported)).findtext(".//f:city", namespaces=NS) == "Bonn"
+    assert all(p.read_bytes() == before for p, before in originals.items())
+
+
 def check_extended(binary, root):
     large = "Welle 🌊 " * 13000
     native = packet(f"<f:caption>{large}</f:caption>", 'f:nativeOnly="N"')
@@ -371,11 +443,14 @@ def check_subjects_and_types(binary, root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         binary, root = Path(sys.argv[1]).resolve(), Path(temp)
-        metadata = invoke(binary, "capabilities")["resize"]["metadata"]
+        capabilities = invoke(binary, "capabilities")
+        metadata = capabilities["resize"]["metadata"]
+        assert capabilities["batch"]["reports_blocked_outputs"]
         assert metadata["xmp_conflict_details"]
         assert metadata["xmp_conflict"] == {"default": "error", "values": ["error", NATIVE, TAG]}
         check_outputs(binary, root)
         check_errors(binary, root)
+        check_blocked_batch(binary, root)
         check_missing_and_distinct_subjects(binary, root)
         check_extended(binary, root)
         check_rgba16(binary, root)

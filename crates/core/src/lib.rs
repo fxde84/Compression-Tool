@@ -12,8 +12,8 @@ pub use xmp::report::{
 };
 
 pub use job::{
-    Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport, plan_job,
-    plan_job_cancellable, run_job, run_job_with_progress,
+    BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
+    PlanningFailures, plan_job, plan_job_cancellable, run_job, run_job_with_progress,
 };
 pub use resize::{
     Compression, Fit, IccAction, MetadataOutput, MetadataSettings, Resampling, Resize,

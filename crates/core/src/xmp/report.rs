@@ -56,7 +56,7 @@ pub struct XmpOrientationConflict {
     pub tag_700: u8,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct XmpConflictError {
     pub(crate) message: String,
     pub destination: PathBuf,

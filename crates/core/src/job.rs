@@ -1,10 +1,12 @@
 use crate::{
-    Plan, Preset, Report, ResizeSettings, Source, prepare_original, read_source,
-    resize::ResizeSource, run_original, verify_plan,
+    Plan, Preset, Report, ResizeSettings, Source, XmpConflictDetail, XmpConflictError,
+    XmpOrientationConflict, prepare_original, read_source, resize::ResizeSource, run_original,
+    verify_plan,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -44,6 +46,52 @@ pub struct JobPlan {
 #[serde(deny_unknown_fields)]
 pub struct InputPlan {
     pub outputs: Vec<Plan>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BlockedOutput {
+    pub source: PathBuf,
+    pub destination: PathBuf,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub xmp_conflicts: Option<Vec<XmpConflictDetail>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub xmp_orientation_conflict: Option<XmpOrientationConflict>,
+}
+
+impl BlockedOutput {
+    fn from_error(source: &Path, destination: PathBuf, error: &mut anyhow::Error) -> Self {
+        let (xmp_conflicts, xmp_orientation_conflict) =
+            match error.downcast_mut::<XmpConflictError>() {
+                Some(conflict) => {
+                    conflict.destination = destination.clone();
+                    (Some(conflict.conflicts.clone()), conflict.orientation)
+                }
+                None => (None, None),
+            };
+        Self {
+            source: source.to_owned(),
+            destination,
+            message: format!("{error:#}"),
+            xmp_conflicts,
+            xmp_orientation_conflict,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct PlanningFailures {
+    pub blocked_outputs: Vec<BlockedOutput>,
+}
+
+impl fmt::Display for PlanningFailures {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Blockierte Ausgaben bei der Planung: {}",
+            self.blocked_outputs.len()
+        )
+    }
 }
 
 #[derive(Serialize)]
@@ -148,6 +196,18 @@ pub fn plan_job(job: Job, base: &Path) -> Result<JobPlan> {
     plan_job_cancellable(job, base, &AtomicBool::new(false))?.context("Planung abgebrochen")
 }
 
+fn read_resize_source(source: &Result<Source>, needed: bool) -> Result<Option<ResizeSource>> {
+    match source {
+        Ok(source) if needed => ResizeSource::read(source).map(Some).with_context(|| {
+            format!(
+                "Quelle für Größenänderung prüfen: {}",
+                source.path.display()
+            )
+        }),
+        _ => Ok(None),
+    }
+}
+
 /// A cancelled preflight has no executable plan and has written no outputs.
 pub fn plan_job_cancellable(
     job: Job,
@@ -181,56 +241,58 @@ pub fn plan_job_cancellable(
             .flat_map(|(_, destinations)| destinations.iter().map(PathBuf::as_path)),
     )?;
     let mut inputs = Vec::with_capacity(job.inputs.len());
+    let mut blocked_outputs = Vec::new();
+    let mut first_error = None;
     for (input, (source_path, destinations)) in job.inputs.into_iter().zip(paths) {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        let source = read_source(&source_path)?;
-        let resize_source = input
-            .outputs
-            .iter()
-            .any(|output| output.resize.is_some())
-            .then(|| ResizeSource::read(&source))
-            .transpose()
-            .with_context(|| {
-                format!(
-                    "Quelle für Größenänderung prüfen: {}",
-                    source.path.display()
-                )
-            })?;
+        let source = read_source(&source_path);
+        let resize_source =
+            read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
         let mut outputs = Vec::with_capacity(input.outputs.len());
         for (output, destination) in input.outputs.into_iter().zip(destinations) {
             if cancelled.load(Ordering::Relaxed) {
                 return Ok(None);
             }
             let preset = output.preset.unwrap_or(Preset::Fast);
-            let plan = match output.resize {
-                Some(settings) => resize_source.as_ref().expect("Skalierungsquelle").prepare(
-                    &source,
-                    &destination,
-                    preset,
-                    output.quality,
-                    settings,
-                ),
-                None => prepare_original(&source, &destination, preset, output.quality)
-                    .map(|(plan, _)| plan),
-            }
-            .map_err(|mut err| {
-                if let Some(conflict) = err.downcast_mut::<crate::XmpConflictError>() {
-                    conflict.destination = destination.clone();
+            let plan = match (&source, &resize_source, output.resize) {
+                (Err(error), _, _) | (_, Err(error), Some(_)) => Err(anyhow::anyhow!("{error:#}")),
+                (Ok(source), Ok(Some(resize)), Some(settings)) => {
+                    resize.prepare(source, &destination, preset, output.quality, settings)
                 }
-                err
-            })
+                (Ok(source), _, None) => {
+                    prepare_original(source, &destination, preset, output.quality)
+                        .map(|(plan, _)| plan)
+                }
+                (Ok(_), Ok(None), Some(_)) => unreachable!("Skalierungsquelle fehlt"),
+            }
             .with_context(|| {
                 format!(
                     "Ausgabe planen: {} → {}",
-                    source.path.display(),
+                    source_path.display(),
                     destination.display()
                 )
-            })?;
-            outputs.push(plan);
+            });
+            match plan {
+                Ok(plan) => outputs.push(plan),
+                Err(mut error) => {
+                    blocked_outputs.push(BlockedOutput::from_error(
+                        &source_path,
+                        destination,
+                        &mut error,
+                    ));
+                    first_error.get_or_insert(error);
+                }
+            }
         }
         inputs.push(InputPlan { outputs });
+    }
+    if cancelled.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    if let Some(error) = first_error {
+        return Err(error.context(PlanningFailures { blocked_outputs }));
     }
     Ok(Some(JobPlan {
         schema_version: 1,
@@ -334,12 +396,8 @@ pub fn run_job_with_progress(
             );
             Ok(source)
         });
-        let resize_source = match &source {
-            Ok(source) if input.outputs.iter().any(|output| output.resize.is_some()) => {
-                ResizeSource::read(source).map(Some)
-            }
-            _ => Ok(None),
-        };
+        let resize_source =
+            read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
         for expected in &input.outputs {
             if cancelled.load(Ordering::Relaxed) {
                 break 'batch;

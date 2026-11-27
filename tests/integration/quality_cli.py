@@ -82,9 +82,16 @@ def check_resize_limits(binary, root):
     ]:
         source = root / f"{name}.png"
         Image.new("RGB", (9, 5), "blue").save(source, **metadata)
-        write_json(recipe, job((source.name, [target("blocked/small.png", "width", width=2)])))
+        write_json(recipe, job((source.name, [
+            {"destination": "blocked/original.png"},
+            target("blocked/small.png", "width", width=2),
+            target("blocked/small.webp", "width", width=2),
+        ])))
         result = invoke(binary, "run", "--job", recipe, code=1)
         assert reason in result["message"] and source.name in result["message"], result
+        blocked = result["blocked_outputs"]
+        assert [Path(d["destination"]).name for d in blocked] == ["small.png", "small.webp"]
+        assert all(reason in d["message"] and "xmp_conflicts" not in d for d in blocked)
         assert not (root / "blocked").exists()
 
 

@@ -66,7 +66,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
             },
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
-            "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130},
+            "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true},
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),
         [cmd, flag, path, options @ ..] if cmd == "run" && flag == "--plan" => {
@@ -156,6 +156,10 @@ fn main() -> ExitCode {
         Err(e) => {
             let mut error =
                 json!({"schema_version": 1, "status": "error", "message": format!("{e:#}")});
+            if let Some(failures) = e.downcast_ref::<compression_core::PlanningFailures>() {
+                error["message"] = json!(failures.blocked_outputs[0].message);
+                error["blocked_outputs"] = json!(failures.blocked_outputs);
+            }
             if let Some(conflict) = e.downcast_ref::<compression_core::XmpConflictError>() {
                 error["destination"] = json!(conflict.destination);
                 error["xmp_conflicts"] = json!(conflict.conflicts);
