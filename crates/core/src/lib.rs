@@ -40,9 +40,15 @@ pub struct Plan {
 }
 
 pub struct Prepared {
-    pub plan: Plan,
+    plan: Plan,
     source_bytes: Vec<u8>,
     reference: Fingerprint,
+}
+
+impl Prepared {
+    pub fn plan(&self) -> &Plan {
+        &self.plan
+    }
 }
 
 fn entry_exists(path: &Path) -> Result<bool> {
@@ -175,12 +181,19 @@ pub fn run(job: Prepared) -> Result<Report> {
         ..oxipng::Options::from_preset(level)
     };
     let candidate = oxipng::optimize_from_memory(&source_bytes, &options)?;
-    let (bytes, reason) = if candidate.len() >= source_bytes.len() {
-        (&source_bytes, "no_savings")
-    } else if inspect(&candidate)? != reference {
-        (&source_bytes, "properties_changed")
+    let reconstructed = if candidate != source_bytes {
+        png_image::transplant_idat(&source_bytes, &candidate)?
     } else {
-        (&candidate, "smaller_verified")
+        None
+    };
+    let (bytes, reason) = if candidate == source_bytes {
+        (&source_bytes, "no_savings")
+    } else {
+        match reconstructed.as_ref() {
+            Some(png) if png.len() >= source_bytes.len() => (&source_bytes, "no_savings"),
+            Some(png) if inspect(png)? == reference => (png, "smaller_verified"),
+            _ => (&source_bytes, "properties_changed"),
+        }
     };
     let parent = plan.destination.parent().context("Zielordner fehlt")?;
     fs::create_dir_all(parent)?;

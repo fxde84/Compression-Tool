@@ -30,7 +30,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
             };
             let job = prepare(Path::new(source), Path::new(dest), preset)?;
             if cmd == "plan" {
-                Ok(serde_json::to_value(job.plan)?)
+                Ok(serde_json::to_value(job.plan())?)
             } else {
                 Ok(serde_json::to_value(run(job)?)?)
             }

@@ -81,6 +81,16 @@ def check(binary, root):
     again = invoke(binary, "run", small, copied, "--preset", "thorough")
     assert again["status"] == "original_copied" and copied.read_bytes() == small.read_bytes()
 
+    # A private chunk marked unsafe to copy could point at byte offsets.
+    custom = root / "private-chunk.png"
+    custom_out = root / "private-result.png"
+    Image.frombytes("RGBA", (4000, 1), row).save(custom, compress_level=0)
+    data = custom.read_bytes()
+    custom.write_bytes(data[:33] + chunk(b"prIV", b"private data") + data[33:])
+    preserved = invoke(binary, "run", custom, custom_out)
+    assert preserved["status"] == "original_copied"
+    assert custom.read_bytes() == custom_out.read_bytes()
+
     bad_output = root / "invalid-result.png"
     narrow.write_bytes(narrow.read_bytes()[:-2])
     invoke(binary, "run", narrow, bad_output, success=False)

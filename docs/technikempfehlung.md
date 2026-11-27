@@ -1,10 +1,10 @@
 # Technikempfehlung und Ordnerplan
 
-Stand 27. November 2026 · Schritt 0 · Vorschlag zur Abstimmung
+Stand 27. November 2026 · Technikwahl freigegeben
 
 ## Empfehlung
 
-Rust für Bildverarbeitung, Aufträge, CLI und lokalen MCP-Server, Tauri 2 mit TypeScript für die Desktop-Oberfläche. Ausschlaggebend ist der direkte Einsatz von Oxipng als Rust-Bibliothek für die verlustfreie PNG-Optimierung. Bestehende JPEGs und WebP mit exakter Transparenz brauchen spezialisierte Codec-Pfade in beiden Entwürfen. Die Entscheidung über Framework und Sprache ist offen, bis der Projektinhaber sie bestätigt.
+Der Projektinhaber hat Rust für Bildverarbeitung, Aufträge, CLI und lokalen MCP-Server sowie Tauri 2 mit TypeScript für die Desktop-Oberfläche freigegeben. Ausschlaggebend ist der direkte Einsatz von Oxipng als Rust-Bibliothek für die verlustfreie PNG-Optimierung. Bestehende JPEGs und WebP mit exakter Transparenz brauchen spezialisierte Codec-Pfade in beiden Entwürfen.
 
 | Kriterium | Rust mit Tauri 2 | C#/.NET mit Avalonia |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Der Referenztest ist auch auf den GitHub-Runnern für Windows und Ubuntu erfolgr
 
 ## Geplante Ordnerstruktur
 
-Die Pfade sind relativ zur Projektwurzel. Aktuell enthalten `docs/`, `tests/codec/` und `.github/workflows/` den ersten Projektstand. Die Produktkomponenten folgen nach Freigabe der Technik.
+Die Pfade sind relativ zur Projektwurzel. Der erste ausführbare PNG-Auftrag liegt in `crates/core/` und `apps/cli/`. Die unabhängige Prüfung des Auftrags liegt in `tests/integration/`.
 
 | Pfad | Verantwortung |
 | --- | --- |
@@ -58,6 +58,6 @@ Die Pfade sind relativ zur Projektwurzel. Aktuell enthalten `docs/`, `tests/code
 | `docs/` | Technikempfehlung, bestätigte Entscheidungen, Funktionskatalog und später Bedienungs-, CLI-, MCP- und Build-Anleitung. |
 | `.github/workflows/` | Automatische Tests auf Windows und Linux. |
 
-## Nächster Entwicklungsschritt nach Freigabe
+## Reihenfolge für Schritt 1
 
 Zuerst einen Auftrag von der CLI durch Planung, PNG-Optimierung und Validierung bis zum JSON-Bericht führen. Mit einem 4000 × 4000-PNG die Originalmaße, exakten Pixel, Farbtiefe, Ersparnis und den Schutz der Quelle prüfen. Danach denselben Auftragspfad für JPEG, WebP, mehrere Ausgaben pro Quelle und gemischte Aufträge ergänzen. Die Desktop-App und der MCP-Server greifen später auf diesen geprüften Kern zu.
