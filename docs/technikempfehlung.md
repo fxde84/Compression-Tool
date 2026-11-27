@@ -39,7 +39,7 @@ Unter Windows x64 durchlief dasselbe erzeugte 3 × 2 RGBA-PNG zwei Kodierungen m
 | Alphakanal und Abmessungen | identisch | identisch |
 | ICC-Profil und EXIF-Orientierung 6 | erhalten | erhalten |
 
-Damit steht ein Testfall für den späteren WebP-Adapter bereit. Der Versuch betrifft den Encoder und seine Optionen. Ein Leistungsvergleich der Sprachen, die Integrationsprüfung von Oxipng und jpegtran sowie ein ausgeführter Linux-Test stehen aus. Für die erste Abnahme dieselben Referenzdateien über den späteren Kern verarbeiten und die Prüfergebnisse neben den verwendeten Codec-Versionen erfassen.
+Der Referenztest ist auch auf den GitHub-Runnern für Windows und Ubuntu erfolgreich durchgelaufen. Der Versuch betrifft den Encoder und seine Optionen. Die Integration von Oxipng und jpegtran, Laufzeit und Speicherbedarf großer Stapel sowie die Installation der Desktop-App auf beiden Plattformen stehen zur Prüfung aus. Für die erste Abnahme dieselben Referenzdateien über den späteren Kern verarbeiten und die Prüfergebnisse neben den verwendeten Codec-Versionen erfassen. [Prüflauf auf Windows und Ubuntu](https://github.com/fxde84/Compression-Tool/actions/runs/45997846185)
 
 [Testcode](../tests/codec/test_webp_exact.py) · [Wiederholung](../README.md) · [Pillow-WebP-Optionen](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#webp)
 
