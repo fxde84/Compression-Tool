@@ -47,6 +47,19 @@ Für bereits ausgefüllte Copyright-Felder sind zwei Regeln vorgeschlagen: nur f
 
 **Vorgeschlagene Regel für unvollständige Exporte.** Erst wenn alle gewünschten Varianten einer Quelle geschrieben und geprüft sind, wird die gewählte Aktion am Original ausgeführt. Fällt eine Variante wegen der Größenprüfung aus oder schlägt sie fehl, bleibt die Quelle für einen weiteren Lauf verfügbar.
 
+### Geplante Aktionen nach der Konvertierung
+
+Für die Desktop-App sind folgende wählbare Aktionen nach Abschluss des gesamten Stapels vorgesehen.
+
+- **Abschlusston abspielen.** Ein kurzer, weich klingender Ton meldet den Abschluss genau einmal, auch bei minimiertem Fenster. Der Klang wird später anhand von Hörproben ausgewählt.
+- **Ausgabeordner öffnen.** Die App öffnet den Zielordner im Dateimanager, unter Windows im Explorer. Bei einem Pack mit mehreren Größenordnern unter derselben gewählten Zielbasis öffnet sie diese Basis einmal.
+- **Eingabeliste leeren.** Die App entfernt die Einträge des abgeschlossenen Auftrags aus der Liste. Die Aktion betrifft ausschließlich die Liste in der Oberfläche.
+- **App automatisch beenden.** Die App schließt sich, sobald die Verarbeitung und der Abschlussbericht fertig sind. Ein gewählter Ton soll vorher vollständig zu hören sein.
+
+**Geplante Abnahme.** Einen Stapel mit mehreren Zielgrößen bei minimiertem Fenster ausführen. Für die jeweilige Auswahl prüfen, dass der Ton einmal erklingt, der Dateimanager den richtigen Ordner zeigt, das Leeren der Liste die Dateien auf dem Datenträger erhält und das automatische Beenden erst nach dem letzten Ergebnis erfolgt.
+
+**Vorschlag für Teilfehler und Abbruch.** Die App bleibt in diesem Fall mit Eingabeliste und Ergebnisbericht geöffnet, damit der Anwender die betroffenen Bilder prüfen und den Auftrag fortsetzen kann.
+
 ### Geplante Größenmodi „Kurze Kante“ und „Lange Kante“
 
 Für jede Ausgabe lässt sich die gewünschte Länge der kürzeren oder der längeren Bildseite in Pixeln vorgeben. Das Rezept bestimmt die betreffende Seite für jedes Original anhand seiner sichtbaren Maße und berechnet die andere Seite proportional. Die bestehende Einstellung zum Hochskalieren gilt auch für diese beiden Modi. Bei quadratischen Quellen ergeben beide dieselben Maße.
