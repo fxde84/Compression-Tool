@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "preserve_folders": false,
+  "name": "{index}_{name}_{created_date}_{accessed_date}_{size_bytes}",
+  "outputs": [
+    {"folder": "Original"},
+    {"folder": "Web", "format": "png", "name": "{index}_{folder}_{size_kb}kB_{size_auto}_{{title}}"}
+  ]
+}

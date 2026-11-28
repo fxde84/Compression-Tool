@@ -1,0 +1,73 @@
+{
+  "archive_sha256": "b24cf23d702a7154ef65d5e962b3367f20d58227ca0c00a2d643c0569f645f20",
+  "cases": {
+    "mehrgroessen": {
+      "revision": "298f1428d2a52c8b234f32889facd04bed62a804",
+      "paths": {
+        "Sommerreise/Küste/DSC_4822.jpg": [
+          "256/Küste/DSC_4822.png",
+          "128/Küste/DSC_4822.png",
+          "64/Küste/DSC_4822.png",
+          "32/Küste/DSC_4822.png"
+        ],
+        "Sommerreise/See/DSC_4822.jpg": [
+          "256/See/DSC_4822.png",
+          "128/See/DSC_4822.png",
+          "64/See/DSC_4822.png",
+          "32/See/DSC_4822.png"
+        ]
+      }
+    },
+    "masse-uhr": {
+      "revision": "298f1428d2a52c8b234f32889facd04bed62a804",
+      "paths": {
+        "Sommerreise/Küste/DSC_4822.jpg": [
+          "Vorschau/Küste/Küste_{Web}_80x96_18x22_2026-11-28_22-13-20_png.png",
+          "Original/Küste/Küste_{Web}_80x96_80x96_2026-11-28_22-13-20_jpeg.jpeg",
+          "Literale/Küste/DSC_4822_{title}_{size_bytes}_1.jpg"
+        ],
+        "Sommerreise/See/DSC_4822.jpg": [
+          "Vorschau/See/See_{Web}_96x80_18x15_2026-11-28_22-13-20_png.png",
+          "Original/See/See_{Web}_96x80_96x80_2026-11-28_22-13-20_jpeg.jpeg",
+          "Literale/See/DSC_4822_{title}_{size_bytes}_2.jpg"
+        ]
+      }
+    },
+    "fotonamen": {
+      "revision": "fe462eff8c38b18e2d9141274a6619d1c37ff38a",
+      "paths": {
+        "Sommerreise/Küste/DSC_4822.jpg": [
+          "Küste/Sommerreise_2024-02-29_Steg am See.jpg"
+        ],
+        "Sommerreise/See/DSC_4822.jpg": [
+          "See/Sommerreise_2024-03-01_002.jpg"
+        ]
+      }
+    },
+    "dateiangaben": {
+      "revision": "363ccf68eea123b69830ccf7598df74cdf981af9",
+      "paths": {
+        "Sommerreise/Küste/DSC_4822.jpg": [
+          "Original/1_DSC_4822_2000-01-01_2000-02-29_3612.jpg",
+          "Web/1_Küste_3.612kB_3.612kB_{title}.png"
+        ],
+        "Sommerreise/See/DSC_4822.jpg": [
+          "Original/2_DSC_4822_2000-01-01_2000-02-29_3533.jpg",
+          "Web/2_See_3.533kB_3.533kB_{title}.png"
+        ]
+      }
+    },
+    "foto-mit-groesse": {
+      "revision": "363ccf68eea123b69830ccf7598df74cdf981af9",
+      "paths": {
+        "Sommerreise/Küste/DSC_4822.jpg": [
+          "Küste/Sommerreise_3612_2024-02-29_Steg am See.jpg"
+        ],
+        "Sommerreise/See/DSC_4822.jpg": [
+          "See/Sommerreise_3533_2024-03-01_002.jpg"
+        ]
+      }
+    }
+  },
+  "export_unix_seconds": 1795904000
+}

@@ -147,7 +147,7 @@ Für ein zweites Foto namens `DSC_4822.jpg` ohne Bildtitel wird jede Ersatzwahl 
 
 Ein Referenzbild `motiv.png` mit 512 × 384 Pixeln wird proportional auf zwei Zielbreiten verkleinert. Bei einem Suffix aus beiden Maßpaaren zeigt die Vorschau `motiv_512x384_256x192.png` und `motiv_512x384_128x96.png`. Die exportierten Namen müssen mit der Vorschau übereinstimmen und das zweite Maßpaar muss den tatsächlichen Pixelmaßen jeder Zieldatei entsprechen.
 
-Für die Updateprüfung wird ein Rezept aus der Vorversion geöffnet. Mit denselben Referenzbildern, derselben Reihenfolge und demselben Exportzeitpunkt müssen Vorschau und Export exakt die zuvor festgehaltenen Dateinamen ergeben. Anschließend wird ein neu verfügbarer Baustein in eine Kopie des Rezepts eingefügt. Die Vorschau und die exportierten Namen dieser Kopie müssen den zusätzlichen Wert an der gewählten Stelle enthalten.
+**Updateprüfung umgesetzt.** Vier gespeicherte Rezepte werden mit den Namen verglichen, die drei frühere Programmstände beim Export derselben zwei Fotos erzeugt haben. Der Bildkern wiederholt das Uhrzeit-Rezept mit der aufgezeichneten UTC-Sekunde. Die CLI prüft Vorschau, Export aus dem gespeicherten Plan und direkten Rezeptlauf einschließlich aller Unterordner. Eine Kopie des älteren Fotorezepts erhält zusätzlich die Quellgröße. Nur in dieser Kopie erscheint die Bytezahl an der gewählten Stelle. [Referenzfotos, historische Namen und Herkunft](../tests/fixtures/recipe-compat/README.md) · [CLI-Prüfung](../tests/integration/recipe_compat_cli.py)
 
 ## Qualität und Stapelzuverlässigkeit
 

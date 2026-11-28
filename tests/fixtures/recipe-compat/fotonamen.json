@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "batch_title": "Sommerreise",
+  "name": "{batch_title}_{capture_date}_{title}",
+  "missing_title": {"use": "index", "digits": 3},
+  "outputs": [{}]
+}

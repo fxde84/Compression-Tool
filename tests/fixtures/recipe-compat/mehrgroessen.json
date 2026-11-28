@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "outputs": [
+    {"folder": "256", "format": "png", "resize": {"size": {"mode": "width", "width": 256}}},
+    {"folder": "128", "format": "png", "resize": {"size": {"mode": "width", "width": 128}}},
+    {"folder": "64",  "format": "png", "resize": {"size": {"mode": "width", "width": 64}}},
+    {"folder": "32",  "format": "png", "resize": {"size": {"mode": "width", "width": 32}}}
+  ]
+}

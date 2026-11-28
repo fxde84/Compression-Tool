@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "name": "{folder}_{{Web}}_{original_width}x{original_height}_{width}x{height}_{date}_{time}_{format}",
+  "outputs": [
+    {"folder": "Vorschau", "format": "png", "resize": {"size": {"mode": "width", "width": 18}}},
+    {"folder": "Original", "format": "jpeg"},
+    {"folder": "Literale", "name": "{name}_{{title}}_{{size_bytes}}_{index}"}
+  ]
+}

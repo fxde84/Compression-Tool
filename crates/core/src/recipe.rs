@@ -489,6 +489,16 @@ pub fn plan_recipe(
     output: &Path,
     cancelled: &AtomicBool,
 ) -> Result<Option<JobPlan>> {
+    plan_recipe_with_clock(recipe, input, output, cancelled, OffsetDateTime::now_utc)
+}
+
+fn plan_recipe_with_clock(
+    recipe: Recipe,
+    input: &Path,
+    output: &Path,
+    cancelled: &AtomicBool,
+    export_clock: impl FnOnce() -> OffsetDateTime,
+) -> Result<Option<JobPlan>> {
     ensure!(recipe.schema_version == 1, "Unbekannte Rezeptversion");
     ensure!(!recipe.outputs.is_empty(), "Rezept enthält keine Ausgaben");
     let input = std::path::absolute(input)?;
@@ -557,7 +567,7 @@ pub fn plan_recipe(
         input.display()
     );
     entries.sort_by(|a, b| a.relative.cmp(&b.relative));
-    let time = OffsetDateTime::now_utc();
+    let time = export_clock();
     let root_name = if is_folder {
         input.file_name()
     } else {
@@ -632,4 +642,60 @@ pub fn plan_recipe(
         });
     }
     job::plan_inputs(inputs, Path::new(""), cancelled, Some(root))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn legacy_recipe_replays_the_original_export_second() -> Result<()> {
+        #[derive(Deserialize)]
+        struct Baseline {
+            export_unix_seconds: i64,
+            cases: BTreeMap<String, Expected>,
+        }
+        #[derive(Deserialize)]
+        struct Expected {
+            paths: BTreeMap<String, Vec<String>>,
+        }
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/recipe-compat");
+        let expected: Baseline =
+            serde_json::from_reader(File::open(fixtures.join("referenz.json"))?)?;
+        let when = OffsetDateTime::from_unix_timestamp(expected.export_unix_seconds)?;
+        let recipe = serde_json::from_reader(File::open(fixtures.join("masse-uhr.json"))?)?;
+        let temp = tempfile::tempdir()?;
+        let archive = temp.path().join("Sommerreise.zip");
+        fs::copy(fixtures.join("Sommerreise.zip"), &archive)?;
+        let dest = temp.path().join("Export");
+        let plan =
+            plan_recipe_with_clock(recipe, &archive, &dest, &AtomicBool::new(false), || when)?
+                .context("Referenzplanung abgebrochen")?;
+        let expected = &expected.cases["masse-uhr"].paths;
+        let mut actual = BTreeMap::<String, Vec<String>>::new();
+        for input in &plan.inputs {
+            for row in &input.outputs {
+                let path = row
+                    .destination
+                    .strip_prefix(&dest)?
+                    .to_str()
+                    .context("Dateiname ohne Unicode")?
+                    .replace('\\', "/");
+                actual
+                    .entry(row.archive_member.clone().context("ZIP-Eintrag fehlt")?)
+                    .or_default()
+                    .push(path);
+            }
+        }
+        assert_eq!(&actual, expected);
+        assert!(!dest.exists());
+        let report = job::run_job(plan)?;
+        assert_eq!(report.status, "completed");
+        for path in expected.values().flatten() {
+            assert!(dest.join(path).is_file(), "Erwartete Ausgabe fehlt: {path}");
+        }
+        Ok(())
+    }
 }

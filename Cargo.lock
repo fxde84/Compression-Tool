@@ -157,6 +157,7 @@ dependencies = [
  "png",
  "roxmltree",
  "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "tiff",

@@ -67,6 +67,7 @@ python tests/integration/resize_cli.py target/release/compression-tool.exe
 python tests/integration/recipe_cli.py target/release/compression-tool.exe
 python tests/integration/photo_recipe_cli.py target/release/compression-tool.exe
 python tests/integration/file_recipe_cli.py target/release/compression-tool.exe
+python tests/integration/recipe_compat_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe
 python tests/integration/avif_cli.py target/release/compression-tool.exe
