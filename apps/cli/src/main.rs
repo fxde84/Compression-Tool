@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, Plan, Preset, plan_job, plan_job_cancellable, prepare_with_quality, reopen, run,
-    run_job_with_progress,
+    JobPlan, Plan, Preset, plan_job, plan_job_cancellable, plan_recipe, prepare_with_quality,
+    reopen, run, run_job_with_progress,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json --input ORDNER_ODER_ZIP --output ZIELORDNER\ncompression-tool run --recipe REZEPT.json --input ORDNER_ODER_ZIP --output ZIELORDNER [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -71,9 +71,38 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
             },
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
+            "recipe": {"schema_version": 1, "input": ["folder","zip"], "recursive": true, "preserve_folders_default": true, "name_tokens": ["name","folder","format","width","height","original_width","original_height","index","date","time"], "export_clock": "UTC"},
             "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true},
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),
+        [
+            cmd,
+            flag,
+            path,
+            input_flag,
+            input,
+            output_flag,
+            output,
+            options @ ..,
+        ] if (cmd == "plan" || cmd == "run")
+            && flag == "--recipe"
+            && input_flag == "--input"
+            && output_flag == "--output" =>
+        {
+            let progress = progress_option(options)?;
+            ensure!(cmd == "run" || !progress, "--progress erfordert run");
+            let recipe =
+                serde_json::from_reader(std::fs::File::open(path).context("Rezept öffnen")?)
+                    .context("Rezept lesen")?;
+            handle_interrupt()?;
+            match plan_recipe(recipe, Path::new(input), Path::new(output), &CANCELLED)? {
+                Some(plan) if cmd == "plan" => Ok(serde_json::to_value(plan)?),
+                Some(plan) => run_batch(plan, progress),
+                None => Ok(
+                    json!({"schema_version":1,"status":"cancelled","phase":"planning","outputs":[]}),
+                ),
+            }
+        }
         [cmd, flag, path, options @ ..] if cmd == "run" && flag == "--plan" => {
             let progress = progress_option(options)?;
             let file = std::fs::File::open(path).context("Plandatei öffnen")?;

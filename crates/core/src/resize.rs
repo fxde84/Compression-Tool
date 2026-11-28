@@ -1,7 +1,7 @@
 use crate::icc::IccProfile;
 use crate::{
-    Candidate, Operation, Plan, Preset, Report, Source, check_destination, extension, jpeg_image,
-    png_image, publish, should_skip, skipped, tiff_image, webp_image,
+    Candidate, Operation, Plan, Preset, Report, Source, Target, extension, jpeg_image, png_image,
+    publish, should_skip, skipped, tiff_image, webp_image,
 };
 use crate::{Metadata, XmpConflictDetail, XmpOrientationConflict};
 use anyhow::{Result, bail, ensure};
@@ -345,6 +345,9 @@ pub(crate) struct ResizeSource {
 }
 
 impl ResizeSource {
+    pub(crate) fn visible_size(&self) -> (u32, u32) {
+        (self.image.pixels.width(), self.image.pixels.height())
+    }
     pub(crate) fn read(source: &Source) -> Result<Self> {
         let bytes = &source.bytes;
         ensure!(
@@ -504,12 +507,11 @@ impl ResizeSource {
     pub(crate) fn prepare(
         &self,
         source: &Source,
-        destination: &std::path::Path,
+        target: Target<'_>,
         preset: Preset,
         quality: Option<u8>,
         settings: ResizeSettings,
     ) -> Result<Plan> {
-        let (destination, destination_exists) = check_destination(&source.path, destination)?;
         let pixels = &self.image.pixels;
         let exif_orientation = self.source_orientation;
         ensure!(
@@ -535,6 +537,8 @@ impl ResizeSource {
         );
         let geometry = settings.geometry(width, height, pixels.pixel_type(), self.icc.is_some())?;
         let (output_width, output_height) = geometry.output;
+        let (destination, destination_exists) =
+            target.resolve(source, (width, height), geometry.output)?;
         let (metadata, conflicts) =
             self.output_metadata(settings.metadata, output_width, output_height)?;
         if settings.resampling == Resampling::Smooth && geometry.content != (width, height) {
@@ -660,6 +664,7 @@ impl ResizeSource {
             schema_version: 1,
             operation,
             source: source.path.clone(),
+            archive_member: source.archive_member.clone(),
             destination,
             preset,
             quality,

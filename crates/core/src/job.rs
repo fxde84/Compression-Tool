@@ -1,11 +1,13 @@
 use crate::{
-    Plan, Preset, Report, ResizeSettings, Source, XmpConflictDetail, XmpConflictError,
-    XmpOrientationConflict, prepare_original, read_source, resize::ResizeSource, run_original,
-    verify_plan,
+    Plan, Preset, Report, ResizeSettings, Source, Target, XmpConflictDetail, XmpConflictError,
+    XmpOrientationConflict, prepare_original,
+    recipe::{PackName, SourceReader},
+    resize::ResizeSource,
+    run_original, verify_plan,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
@@ -35,10 +37,18 @@ pub struct Output {
     pub resize: Option<ResizeSettings>,
 }
 
+pub(crate) struct BatchInput {
+    pub source: PathBuf,
+    pub archive_member: Option<String>,
+    pub outputs: Vec<(Output, Option<PackName>)>,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JobPlan {
     pub schema_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_root: Option<PathBuf>,
     pub inputs: Vec<InputPlan>,
 }
 
@@ -51,6 +61,8 @@ pub struct InputPlan {
 #[derive(Debug, Serialize)]
 pub struct BlockedOutput {
     pub source: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_member: Option<String>,
     pub destination: PathBuf,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,7 +72,12 @@ pub struct BlockedOutput {
 }
 
 impl BlockedOutput {
-    fn from_error(source: &Path, destination: PathBuf, error: &mut anyhow::Error) -> Self {
+    fn from_error(
+        source: &Path,
+        member: Option<&str>,
+        destination: PathBuf,
+        error: &mut anyhow::Error,
+    ) -> Self {
         let (xmp_conflicts, xmp_orientation_conflict) =
             match error.downcast_mut::<XmpConflictError>() {
                 Some(conflict) => {
@@ -71,6 +88,7 @@ impl BlockedOutput {
             };
         Self {
             source: source.to_owned(),
+            archive_member: member.map(str::to_owned),
             destination,
             message: format!("{error:#}"),
             xmp_conflicts,
@@ -118,7 +136,7 @@ pub enum OutputReport {
 
 // Resolve existing ancestors to catch target aliases through junctions and
 // symlinks, even if the target directory itself hasn't been created yet.
-fn path_key(path: &Path) -> Result<PathBuf> {
+pub(crate) fn path_key(path: &Path) -> Result<PathBuf> {
     ensure!(path.is_absolute(), "Auftrag benötigt absolute Pfade");
     for ancestor in path.ancestors() {
         match fs::canonicalize(ancestor) {
@@ -159,32 +177,73 @@ fn path_key(path: &Path) -> Result<PathBuf> {
 }
 
 fn check_paths<'a>(
-    sources: impl IntoIterator<Item = &'a Path>,
-    destinations: impl IntoIterator<Item = &'a Path>,
+    entries: impl IntoIterator<Item = (&'a Path, Option<&'a str>, &'a Path)>,
+    output_root: Option<&Path>,
 ) -> Result<()> {
-    let sources = sources
-        .into_iter()
-        .map(path_key)
-        .collect::<Result<HashSet<_>>>()?;
-    let mut targets = HashSet::new();
-    for destination in destinations {
-        let key = path_key(destination)?;
+    if let Some(root) = output_root {
         ensure!(
-            !sources.contains(&key),
-            "Ziel ist eine Quelle des Auftrags: {}",
-            destination.display()
-        );
-        ensure!(
-            targets.insert(key),
-            "Mehrere Ausgaben verwenden dasselbe Ziel: {}",
-            destination.display()
+            path_key(root)? == root,
+            "Ausgabeordner wurde umgeleitet. Auftrag neu planen"
         );
     }
-    for key in &targets {
+    let mut sources = HashSet::new();
+    let mut targets = HashMap::new();
+    for (source, member, destination) in entries {
+        sources.insert(path_key(source)?);
+        let key = path_key(destination)?;
+        if let Some(root) = output_root {
+            ensure!(
+                key.starts_with(root) && key != root,
+                "Ziel liegt außerhalb des Ausgabeordners: {}",
+                destination.display()
+            );
+            for parent in destination.ancestors().skip(1) {
+                match fs::metadata(parent) {
+                    Ok(meta) => {
+                        ensure!(
+                            meta.is_dir(),
+                            "Zielordner ist eine Datei: {}",
+                            parent.display()
+                        );
+                        break;
+                    }
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                    {
+                        ()
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            ensure!(
+                !destination.is_dir(),
+                "Zieldatei ist bereits ein Ordner: {}",
+                destination.display()
+            );
+        }
+        if let Some((other, other_member)) = targets.insert(key, (source, member)) {
+            let label = |path: &Path, entry: Option<&str>| match entry {
+                Some(name) => format!("{} [{}]", path.display(), name),
+                None => path.display().to_string(),
+            };
+            anyhow::bail!(
+                "Mehrere Ausgaben verwenden dasselbe Ziel: {} ({} und {})",
+                destination.display(),
+                label(other, other_member),
+                label(source, member)
+            );
+        }
+    }
+    for key in targets.keys() {
+        ensure!(
+            !sources.contains(key),
+            "Ziel ist eine Quelle des Auftrags: {}",
+            key.display()
+        );
         ensure!(
             !key.ancestors()
                 .skip(1)
-                .any(|parent| targets.contains(parent)),
+                .any(|parent| targets.contains_key(parent)),
             "Ziel liegt unter einem anderen Ausgabeziel: {}",
             key.display()
         );
@@ -215,9 +274,27 @@ pub fn plan_job_cancellable(
     cancelled: &AtomicBool,
 ) -> Result<Option<JobPlan>> {
     ensure!(job.schema_version == 1, "Unbekannte Auftragsversion");
-    ensure!(!job.inputs.is_empty(), "Auftrag enthält keine Quellen");
-    let mut paths = Vec::with_capacity(job.inputs.len());
-    for input in &job.inputs {
+    let inputs = job
+        .inputs
+        .into_iter()
+        .map(|input| BatchInput {
+            source: input.source,
+            archive_member: None,
+            outputs: input.outputs.into_iter().map(|o| (o, None)).collect(),
+        })
+        .collect();
+    plan_inputs(inputs, base, cancelled, None)
+}
+
+pub(crate) fn plan_inputs(
+    batch: Vec<BatchInput>,
+    base: &Path,
+    cancelled: &AtomicBool,
+    output_root: Option<PathBuf>,
+) -> Result<Option<JobPlan>> {
+    ensure!(!batch.is_empty(), "Auftrag enthält keine Quellen");
+    let mut paths = Vec::with_capacity(batch.len());
+    for input in &batch {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
         }
@@ -227,29 +304,41 @@ pub fn plan_job_cancellable(
         let destinations = input
             .outputs
             .iter()
-            .map(|output| {
+            .map(|(output, _)| {
                 ensure!(!output.destination.as_os_str().is_empty(), "Zielpfad fehlt");
                 Ok(std::path::absolute(base.join(&output.destination))?)
             })
             .collect::<Result<Vec<_>>>()?;
         paths.push((source, destinations));
     }
-    check_paths(
-        paths.iter().map(|(source, _)| source.as_path()),
-        paths
-            .iter()
-            .flat_map(|(_, destinations)| destinations.iter().map(PathBuf::as_path)),
-    )?;
-    let mut inputs = Vec::with_capacity(job.inputs.len());
+    if output_root.is_none() {
+        check_paths(
+            paths
+                .iter()
+                .zip(&batch)
+                .flat_map(|((source, dests), input)| {
+                    dests.iter().map(move |dest| {
+                        (
+                            source.as_path(),
+                            input.archive_member.as_deref(),
+                            dest.as_path(),
+                        )
+                    })
+                }),
+            None,
+        )?;
+    }
+    let mut reader = SourceReader::default();
+    let mut inputs = Vec::with_capacity(batch.len());
     let mut blocked_outputs = Vec::new();
     let mut first_error = None;
-    for (mut input, (source_path, destinations)) in job.inputs.into_iter().zip(paths) {
+    for (mut input, (source_path, destinations)) in batch.into_iter().zip(paths) {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        let source = read_source(&source_path);
+        let source = reader.read(&source_path, input.archive_member.as_deref());
         if let Ok(ref source) = source {
-            for output in &mut input.outputs {
+            for (output, _) in &mut input.outputs {
                 if output.resize.is_none() {
                     output.resize = ResizeSettings::for_conversion(
                         &source.bytes,
@@ -259,22 +348,27 @@ pub fn plan_job_cancellable(
                 }
             }
         }
-        let resize_source =
-            read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
+        let resize_source = read_resize_source(
+            &source,
+            input.outputs.iter().any(|(o, _)| o.resize.is_some()),
+        );
         let mut outputs = Vec::with_capacity(input.outputs.len());
-        for (output, destination) in input.outputs.into_iter().zip(destinations) {
+        for ((output, naming), destination) in input.outputs.into_iter().zip(destinations) {
             if cancelled.load(Ordering::Relaxed) {
                 return Ok(None);
             }
             let preset = output.preset.unwrap_or(Preset::Fast);
+            let target = Target {
+                path: &destination,
+                naming: naming.as_ref(),
+            };
             let plan = match (&source, &resize_source, output.resize) {
                 (Err(error), _, _) | (_, Err(error), Some(_)) => Err(anyhow::anyhow!("{error:#}")),
                 (Ok(source), Ok(Some(resize)), Some(settings)) => {
-                    resize.prepare(source, &destination, preset, output.quality, settings)
+                    resize.prepare(source, target, preset, output.quality, settings)
                 }
                 (Ok(source), _, None) => {
-                    prepare_original(source, &destination, preset, output.quality)
-                        .map(|(plan, _)| plan)
+                    prepare_original(source, target, preset, output.quality).map(|(plan, _)| plan)
                 }
                 (Ok(_), Ok(None), Some(_)) => unreachable!("Skalierungsquelle fehlt"),
             }
@@ -290,6 +384,7 @@ pub fn plan_job_cancellable(
                 Err(mut error) => {
                     blocked_outputs.push(BlockedOutput::from_error(
                         &source_path,
+                        input.archive_member.as_deref(),
                         destination,
                         &mut error,
                     ));
@@ -305,10 +400,30 @@ pub fn plan_job_cancellable(
     if let Some(error) = first_error {
         return Err(error.context(PlanningFailures { blocked_outputs }));
     }
-    Ok(Some(JobPlan {
+    let plan = JobPlan {
         schema_version: 1,
         inputs,
-    }))
+        output_root,
+    };
+    if plan.output_root.is_some() {
+        check_plan_paths(&plan)?;
+    }
+    Ok(Some(plan))
+}
+
+fn check_plan_paths(plan: &JobPlan) -> Result<()> {
+    check_paths(
+        plan.inputs.iter().flat_map(|input| {
+            input.outputs.iter().map(|p| {
+                (
+                    p.source.as_path(),
+                    p.archive_member.as_deref(),
+                    p.destination.as_path(),
+                )
+            })
+        }),
+        plan.output_root.as_deref(),
+    )
 }
 
 fn run_output(
@@ -320,7 +435,7 @@ fn run_output(
         let resize_source = resize_source.context("Skalierungsquelle fehlt")?;
         let actual = resize_source.prepare(
             source,
-            &expected.destination,
+            Target::plain(&expected.destination),
             expected.preset,
             expected.quality,
             resize.settings,
@@ -330,7 +445,7 @@ fn run_output(
     } else {
         let (actual, reference) = prepare_original(
             source,
-            &expected.destination,
+            Target::plain(&expected.destination),
             expected.preset,
             expected.quality,
         )?;
@@ -349,6 +464,8 @@ pub struct JobProgress<'a> {
     pub index: usize,
     pub total: usize,
     pub source: &'a Path,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_member: Option<&'a str>,
     pub destination: &'a Path,
     pub status: &'static str,
 }
@@ -368,21 +485,13 @@ pub fn run_job_with_progress(
         ensure!(
             input.outputs.iter().all(|output| output.schema_version == 1
                 && output.source == first.source
+                && output.archive_member == first.archive_member
                 && output.source_sha256 == first.source_sha256),
             "Ausgaben einer Quelle haben widersprüchliche Plandaten"
         );
     }
-    check_paths(
-        plan.inputs
-            .iter()
-            .map(|input| input.outputs[0].source.as_path()),
-        plan.inputs.iter().flat_map(|input| {
-            input
-                .outputs
-                .iter()
-                .map(|output| output.destination.as_path())
-        }),
-    )?;
+    check_plan_paths(&plan)?;
+    let mut reader = SourceReader::default();
     let total: usize = plan.inputs.iter().map(|input| input.outputs.len()).sum();
     let mut notify = |index, plan: &Plan, status| {
         progress(JobProgress {
@@ -390,6 +499,7 @@ pub fn run_job_with_progress(
             index,
             total,
             source: &plan.source,
+            archive_member: plan.archive_member.as_deref(),
             destination: &plan.destination,
             status,
         })
@@ -400,13 +510,15 @@ pub fn run_job_with_progress(
             break;
         }
         let first = &input.outputs[0];
-        let source = read_source(&first.source).and_then(|source| {
-            ensure!(
-                source.sha256 == first.source_sha256,
-                "Quelle geändert. Auftrag neu planen"
-            );
-            Ok(source)
-        });
+        let source = reader
+            .read(&first.source, first.archive_member.as_deref())
+            .and_then(|source| {
+                ensure!(
+                    source.sha256 == first.source_sha256,
+                    "Quelle geändert. Auftrag neu planen"
+                );
+                Ok(source)
+            });
         let resize_source =
             read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
         for expected in &input.outputs {

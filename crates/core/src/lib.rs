@@ -8,6 +8,7 @@ mod job;
 mod jpeg_image;
 mod jxl_image;
 mod png_image;
+mod recipe;
 mod resize;
 mod tiff_image;
 mod webp_image;
@@ -21,6 +22,8 @@ pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
     PlanningFailures, plan_job, plan_job_cancellable, run_job, run_job_with_progress,
 };
+use recipe::Target;
+pub use recipe::{Recipe, plan_recipe};
 pub use resize::{
     Compression, Fit, IccAction, MetadataOutput, MetadataSettings, Resampling, Resize,
     ResizeResult, ResizeSettings, Size, XmpConflict,
@@ -73,6 +76,8 @@ pub struct Plan {
     pub schema_version: u32,
     pub operation: Operation,
     pub source: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_member: Option<String>,
     pub destination: PathBuf,
     pub preset: Preset,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -126,6 +131,7 @@ pub struct Prepared {
 
 struct Source {
     path: PathBuf,
+    archive_member: Option<String>,
     bytes: Vec<u8>,
     sha256: String,
 }
@@ -155,7 +161,7 @@ pub fn prepare_with_quality(
     quality: Option<u8>,
 ) -> Result<Prepared> {
     let source = read_source(source)?;
-    let (plan, reference) = prepare_original(&source, destination, preset, quality)?;
+    let (plan, reference) = prepare_original(&source, Target::plain(destination), preset, quality)?;
     Ok(Prepared {
         plan,
         source,
@@ -169,12 +175,19 @@ fn read_source(source: &Path) -> Result<Source> {
         File::open(&source).with_context(|| format!("Quelle öffnen: {}", source.display()))?;
     let metadata = file.metadata()?;
     ensure!(metadata.is_file(), "Quelle ist keine reguläre Datei");
-    ensure!(
-        metadata.len() <= MAX_BYTES as u64,
-        "Quelldatei überschreitet 128 MiB"
-    );
-    let mut source_bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take(MAX_BYTES as u64 + 1)
+    source_from_reader(source, None, file, metadata.len())
+}
+
+fn source_from_reader(
+    source: PathBuf,
+    archive_member: Option<String>,
+    reader: impl Read,
+    size: u64,
+) -> Result<Source> {
+    ensure!(size <= MAX_BYTES as u64, "Quelldatei überschreitet 128 MiB");
+    let mut source_bytes = Vec::with_capacity(size as usize);
+    reader
+        .take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut source_bytes)?;
     ensure!(
         source_bytes.len() <= MAX_BYTES,
@@ -187,6 +200,7 @@ fn read_source(source: &Path) -> Result<Source> {
     Ok(Source {
         sha256: format!("{:x}", Sha256::digest(&source_bytes)),
         path: source,
+        archive_member,
         bytes: source_bytes,
     })
 }
@@ -213,18 +227,18 @@ fn extension(path: &Path) -> String {
 
 fn prepare_original(
     source: &Source,
-    destination: &Path,
+    target: Target<'_>,
     preset: Preset,
     quality: Option<u8>,
 ) -> Result<(Plan, Reference)> {
+    let destination = target.path;
     if let Some(settings) = ResizeSettings::for_conversion(&source.bytes, destination, quality) {
         let image = resize::ResizeSource::read(source)?;
-        let plan = image.prepare(source, destination, preset, quality, settings)?;
+        let plan = image.prepare(source, target, preset, quality, settings)?;
         return Ok((plan, Reference::Resize(Box::new(image))));
     }
-    let (destination, destination_exists) = check_destination(&source.path, destination)?;
     let source_bytes = &source.bytes;
-    let extension = extension(&destination);
+    let extension = extension(destination);
     if extension == "jxl" || jxl_image::has_signature(source_bytes) {
         ensure!(
             quality.is_none(),
@@ -346,10 +360,28 @@ fn prepare_original(
             _ => (),
         }
     }
+    let visible = if target.needs_dimensions() {
+        match &reference {
+            Reference::RestoredJpeg(bytes) => {
+                let restored = source_from_reader(
+                    source.path.clone(),
+                    None,
+                    bytes.as_slice(),
+                    bytes.len() as u64,
+                )?;
+                resize::ResizeSource::read(&restored)?.visible_size()
+            }
+            _ => resize::ResizeSource::read(source)?.visible_size(),
+        }
+    } else {
+        (width, height)
+    };
+    let (destination, destination_exists) = target.resolve(source, visible, visible)?;
     let plan = Plan {
         schema_version: 1,
         operation,
         source: source.path.clone(),
+        archive_member: source.archive_member.clone(),
         destination,
         preset,
         quality,
@@ -371,9 +403,32 @@ pub fn reopen(plan: Plan) -> Result<Prepared> {
         plan.source.is_absolute() && plan.destination.is_absolute(),
         "Plan benötigt absolute Pfade"
     );
-    let job = prepare_with_quality(&plan.source, &plan.destination, plan.preset, plan.quality)?;
-    verify_plan(&plan, &job.plan)?;
-    Ok(job)
+    let source =
+        recipe::SourceReader::default().read(&plan.source, plan.archive_member.as_deref())?;
+    let (actual, reference) = if let Some(resize) = &plan.resize {
+        let image = resize::ResizeSource::read(&source)?;
+        let actual = image.prepare(
+            &source,
+            Target::plain(&plan.destination),
+            plan.preset,
+            plan.quality,
+            resize.settings,
+        )?;
+        (actual, Reference::Resize(Box::new(image)))
+    } else {
+        prepare_original(
+            &source,
+            Target::plain(&plan.destination),
+            plan.preset,
+            plan.quality,
+        )?
+    };
+    verify_plan(&plan, &actual)?;
+    Ok(Prepared {
+        plan: actual,
+        source,
+        reference,
+    })
 }
 
 fn verify_plan(expected: &Plan, actual: &Plan) -> Result<()> {

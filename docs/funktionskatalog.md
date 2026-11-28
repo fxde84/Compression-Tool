@@ -113,11 +113,11 @@ Für jede Ausgabe lässt sich die gewünschte Länge der kürzeren oder der län
 
 ### Bestätigte Anforderung für Mehrgrößen-Exporte
 
-Ein gespeichertes Rezept ordnet jeder gewünschten Zielgröße einen eigenen, frei wählbaren Zielordner zu. Beim nächsten Pack zieht der Anwender den Quellordner oder ein ZIP mit Unterordnern in die App, wählt das Rezept und startet den gesamten Export einmal. Der Bildkern kann heute mehrere explizit angegebene Ziele aus einem Original erzeugen. Geplant sind der Import kompletter Packs, die automatische Bildung der Zielpfade und die Wiederverwendung des Rezepts mit einer neuen Quelle.
+Ein gespeichertes Rezept ordnet jeder gewünschten Zielgröße einen frei wählbaren Zielordner zu. Bildkern und CLI importieren ganze Ordner und ZIPs, planen die Zielpfade und führen das Rezept mit einer neuen Quelle erneut aus. Die spätere Desktop-Oberfläche soll dieselbe Funktion per Drag-and-drop zugänglich machen. [Rezept und CLI-Aufruf](cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
 
 Beim Website-Export aus dem Icon Maker liefert ein Pack beispielsweise 512 × 512 Pixel große Originale. Das Rezept erzeugt daraus komprimierte PNGs mit 256, 128, 64 und 32 Pixeln Kantenlänge, jede Größe direkt aus dem jeweiligen Original. Die Liste der Größen ist frei konfigurierbar. Im Website-Rezept bleibt der Dateiname erhalten. Größenordner und relative Motivordner unterscheiden gleichnamige Dateien. Wer andere Namen braucht, kann eine Vorlage mit Originalnamen, Größe, Datum oder Uhrzeit verwenden. Ein bereits nach Größen sortiertes Pack lässt sich auch in seinen vorhandenen Größen komprimieren und mit gleicher Ordnerstruktur ausgeben. Vor dem Start zeigt die Vorschau die Zielpfade und etwaige Überschneidungen.
 
-**Geplante Abnahme**
+**Abnahme im Bildkern und in der CLI.** Der Referenztest erzeugt beide Packs, prüft die Ausgaben auf Pixelebene und führt einen gespeicherten Plan nach einer geänderten ZIP-Quelle erneut aus. [Referenztest](../tests/integration/recipe_cli.py)
 
 - Ein Referenzpack enthält die beiden 512er-Originale `Audio/mute.png` und `Video/mute.png`. Ein Start mit vier Zielgrößen ergibt acht Dateien. Im 32er-Ordner liegen beispielsweise `32/Audio/mute.png` und `32/Video/mute.png`. Alle Zielmaße, Dateinamen und relativen Pfade stimmen mit der Vorschau überein.
 - Dasselbe Pack als ZIP ergibt dieselbe Ausgabe wie der Ordnerimport. Das gespeicherte Rezept funktioniert auch für ein weiteres Pack. Ein Rezept mit acht Zielgrößen und acht zugeordneten Ordnern läuft ebenfalls mit einem Start.

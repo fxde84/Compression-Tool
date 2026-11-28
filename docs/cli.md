@@ -109,6 +109,33 @@ Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je A
 
 `resize.resampling` wählt `smooth` oder `nearest`. `smooth` filtert bilinear in linearem Licht. Die Farbwerte werden vor dem Filtern mit Alpha gewichtet, danach durch das gefilterte Alpha geteilt und in den Ausgabefarbraum zurückgerechnet. Für 8-Bit-Quellen ohne ICC verwendet der Kern einen linearen 16-Bit-sRGB-Arbeitspuffer. Bei 16-Bit-Quellen und bei eingebettetem ICC-Profil rechnet er mit 32-Bit-Gleitkommazahlen. Ergibt die Filterung nach Rundung Alpha null, setzt der Kern die Farbkanäle dieses Pixels auf null. `nearest` kopiert die gewählten Originalwerte einschließlich RGB unter Alpha null. Bei unveränderten Motivmaßen übernimmt der Kern die Samples direkt. [fast_image_resize 6.2.0](https://docs.rs/fast_image_resize/6.2.0/fast_image_resize/) · [sRGB-Transferfunktion](https://www.w3.org/TR/css-color-4/#color-conversion-code)
 
+### Mehrgrößen-Rezepte für Ordner und ZIP
+
+Ein Rezept beschreibt die gewünschten Ausgaben. Quellordner oder ZIP-Datei und Ausgabeordner wählt man bei jedem Aufruf. Das [Beispielrezept](../examples/mehrgroessen.json) legt für Breiten von 256, 128, 64 und 32 Pixeln einen eigenen Ordner an. Jede Zeile in `outputs` kann eigene Maße, Format, Preset, Qualität und Metadateneinstellungen haben. Ohne vorgegebene Größe und ohne Formatwechsel wird der Originalgrößenmodus des jeweiligen Codecs verwendet.
+
+```sh
+compression-tool plan --recipe examples/mehrgroessen.json --input "Mein Pack" --output "Website"
+compression-tool run --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website" --progress
+```
+
+Die Vorschau schreibt keine Bilder. Wer genau die angezeigten Namen verwenden oder den Lauf später fortsetzen möchte, speichert das JSON der Vorschau und startet `run --plan PLAN.json`. Ein gespeicherter Plan enthält die konkreten Zielpfade, Maße und Quellprüfsummen. Bei ZIPs nennt jedes Ergebnis Archiv und Eintrag. Eine Änderung an einem Eintrag wird beim Start an dessen Bilddaten erkannt. Bereits belegte Ziele werden übersprungen.
+
+Relative Unterordner bleiben standardmäßig erhalten. Bei `"preserve_folders": false` liegen die Bilder direkt im jeweiligen Variantenordner. Verwenden zwei Quellen denselben Zielpfad, nennt die Vorschau beide Quellen und das gemeinsame Ziel. Ein im Quellordner liegender Ausgabeordner wird bei weiteren Läufen ausgelassen. Ist der Quellordner selbst als Ausgabeort gewählt, gilt das für die benannten Variantenordner.
+
+Dateien mit den Eingabe-Endungen PNG, JPEG, WebP, TIFF, HEIC/HEIF, JPEG XL und GIF werden rekursiv erfasst. Der Ordnerimport folgt keinen Verzeichnisverknüpfungen. Unterstützt werden unverschlüsselte ZIPs mit gespeicherten oder Deflate-komprimierten Bildern. Die Bilddateien werden direkt aus dem Archiv gelesen. Liegen alle Bilder unter einem einzigen obersten Ordner mit dem Namen des ZIPs ohne Endung, beginnt der relative Pfad darunter. Ordnerangaben im Rezept verwenden `/` zwischen den Namen.
+
+Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Ausgabe vorgeben. Die Dateiendung ergänzt die CLI automatisch. Beim Muster `{name}_{original_width}x{original_height}_{width}x{height}` wird aus `motiv.png` beispielsweise `motiv_512x384_256x192.png`.
+
+| Baustein | Wert |
+| --- | --- |
+| `{name}`, `{folder}` | Ursprünglicher Name ohne Endung und unmittelbarer Quellordner. Bei Dateien auf oberster Ebene gilt der Name des Packs. |
+| `{original_width}`, `{original_height}` | Sichtbare Breite und Höhe vor der Verarbeitung. |
+| `{width}`, `{height}`, `{format}` | Sichtbare Zielmaße und Dateiendung der Ausgabe. |
+| `{index}` | Nummer der Quelle ab eins, sortiert nach relativem Pfad. Alle Größen derselben Quelle teilen sich die Nummer. |
+| `{date}`, `{time}` | Datum als `JJJJ-MM-TT` und Zeit als `HH-MM-SS` in UTC, einmal während der Planung bestimmt. |
+
+Freitext und Trennzeichen können an jeder Stelle stehen. `{{` und `}}` ergeben geschriebene Klammern. [Reproduzierbarer Pack-Test](../tests/integration/recipe_cli.py)
+
 ### Formate bei Größenänderungen
 
 | Format | Quelle | Ziel |

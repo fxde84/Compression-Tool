@@ -8,6 +8,8 @@ Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP
 
 ## CLI bauen und verwenden
 
+Für einen kompletten Ordner oder ein ZIP genügt ein gespeichertes Rezept. Das Beispiel erzeugt in einem Lauf vier PNG-Größen. Aus `Audio/mute.png` und `Video/mute.png` entstehen je Größe zwei Dateien mit ihren ursprünglichen Namen. Die Vorschau zeigt die Zielpfade und Maße. [Mehrgrößen-Rezept](examples/mehrgroessen.json) · [Rezepte verwenden](docs/cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
+
 Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools mit den Komponenten C++ Clang-Compiler und ClangCL-Toolset sowie das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif, libaom und libjxl werden beim Bauen in das Programm eingebunden.
 
 ```sh
@@ -22,6 +24,8 @@ cargo run --release --locked -- run "input/Foto.png" "output/Foto.heic"
 cargo run --release --locked -- run "input/Original.jpg" "output/Archiv.jxl"
 cargo run --release --locked -- run "output/Archiv.jxl" "output/Original-wiederhergestellt.jpg"
 cargo run --release --locked -- run --job auftrag.json
+cargo run --release --locked -- plan --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website"
+cargo run --release --locked -- run --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website"
 ```
 
 Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)
@@ -58,6 +62,7 @@ python tests/integration/png_cli.py target/release/compression-tool.exe
 python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe
+python tests/integration/recipe_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe
 python tests/integration/avif_cli.py target/release/compression-tool.exe
