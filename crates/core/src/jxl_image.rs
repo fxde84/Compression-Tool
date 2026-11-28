@@ -9,6 +9,7 @@ use gamut_jxl::{ColorSpec, Container, Effort, JxlEncoder};
 use jxl_oxide::{AllocTracker, AuxBoxData, FrameBufferSample, InitializeResult, JxlImage};
 use png::ColorType;
 mod decoder;
+mod icc;
 pub use decoder::restore;
 
 pub fn has_signature(bytes: &[u8]) -> bool {
@@ -51,6 +52,7 @@ fn read(bytes: &[u8]) -> Result<JxlImage> {
 pub fn archive(jpeg: &[u8], preset: Preset) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     encoder(preset).recompress_jpeg(jpeg, &mut bytes)?;
+    icc::ensure_readable(&mut bytes)?;
     ensure!(
         bytes.len() <= MAX_BYTES,
         "JPEG-XL-Archiv überschreitet das Eingabelimit zur Wiederherstellung"
@@ -73,9 +75,9 @@ where
     JxlEncoder: EncodeImage<P>,
     P::Sample: FrameBufferSample + PartialEq + Default,
 {
-    let bytes = encoder.encode_to_vec(ImageRef::<P>::new(samples, dims)?)?;
+    let mut bytes = encoder.encode_to_vec(ImageRef::<P>::new(samples, dims)?)?;
     if icc.is_some() {
-        decoder::check_color_header(&bytes)?;
+        icc::ensure_readable(&mut bytes)?;
     }
     let image = read(&bytes)?;
     let exif = image.aux_boxes().first_exif().map_err(Error::from_boxed)?;

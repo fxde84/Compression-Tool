@@ -105,7 +105,7 @@ jobs:
                   if (native / sub / name).is_file():
                       shutil.copyfile(native / sub / name, dest / name)
           for pkg in roots:
-              if pkg.startswith("jxl-") or pkg in ("brotli-decompressor", "alloc-no-stdlib", "alloc-stdlib"):
+              if pkg.startswith("jxl-") or pkg in ("bitstream-io", "no_std_io2", "brotli-decompressor", "alloc-no-stdlib", "alloc-stdlib"):
                   dest = Path("target/release/licenses") / pkg
                   dest.mkdir(parents=True, exist_ok=True)
                   for source in roots[pkg].glob("LICENSE*"):

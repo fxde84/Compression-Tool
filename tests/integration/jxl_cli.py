@@ -16,12 +16,11 @@ from tiff_cli import reference
 
 
 def profile_for_jxl(gray=False):
-    profile, _ = make_profile(gray)
     if gray:
-        return profile
+        return make_profile(True)[0]
     # A reproducible private ICC tag spanning two JPEG APP2 segments.
     rng = np.random.default_rng(42)
-    return profile.replace(b"data" + bytes(70000), b"data" + bytes(4) + rng.bytes(69996))
+    return make_profile(private_tag=bytes(4) + rng.bytes(69996))[0]
 
 
 def boxes(data):
@@ -49,7 +48,8 @@ def check_pixels(binary, root):
     with Image.open(example) as photo:
         photo = photo.convert("RGB")
     source = root / "camera.png"
-    save_source(source, photo, camera(6), packet(6, *photo.size, padding=69000), profile_for_jxl())
+    profile = make_profile()[0]
+    save_source(source, photo, camera(6), packet(6, *photo.size, padding=69000), profile)
     output = target("scaled.jxl", "width", width=photo.height // 2, resampling="nearest")
     output["resize"]["metadata"] = {"exif": True, "xmp": True}
     recipe, saved = root / "recipe.json", root / "plan.json"
@@ -62,6 +62,7 @@ def check_pixels(binary, root):
     actual = imagecodecs.jpegxl_decode(data)
     expected = oriented.resize((oriented.width // 2, oriented.height // 2), Image.Resampling.NEAREST)
     assert np.array_equal(actual, np.array(expected))
+    assert imagecodecs.jpegxl_decode(data, _info=True)["iccprofile"] == profile
     metadata = dict(boxes(data))
     exif = Image.Exif()
     exif.load(metadata[b"Exif"][4:])
@@ -74,11 +75,49 @@ def check_pixels(binary, root):
     blocked = root / "blocked" / "photo.jpg"
     assert "JPEG" in invoke(binary, "run", root / "full.jxl", blocked, code=1)["message"]
     assert not blocked.exists()
-    # The reference decoder rejects ICC streams expanding by more than 256:1.
-    src, _, _ = reference(root, 8, False, False)
-    bad = root / "blocked" / "icc.jxl"
-    assert "ICC" in invoke(binary, "run", src, bad, code=1)["message"]
-    assert not bad.exists()
+
+
+def check_sparse_profiles(binary, root):
+    # The first case is the formerly rejected TIFF with its original 70,544-byte ICC.
+    # The nonzero tail catches implementations that check just the overall ratio.
+    random_tail = np.random.default_rng(19).bytes(65536)
+    cases = [
+        (8, False, False, make_profile()[0]),
+        (16, False, True, make_profile(private_tag=bytes(5 * 1024 * 1024 - len(random_tail)) + random_tail)[0]),
+        (16, True, True, make_profile(True, private_tag=bytes(4) + random_tail[:350] + bytes(256 * 1024))[0]),
+    ]
+    for depth, gray, alpha, profile in cases:
+        src, expected, _ = reference(root, depth, gray, alpha, profile)
+        before = src.read_bytes()
+        dest = root / f"sparse-{depth}-{gray}.jxl"
+        preset = "thorough" if gray else "fast"
+        if depth == 16 and not gray:
+            recipe = root / "sparse-resize.json"
+            output = target(dest.name, "percent", percent=200, allow_upscale=True, resampling="nearest")
+            write_json(recipe, job((src.name, [output])))
+            result = invoke(binary, "run", "--job", recipe)["outputs"][0]
+            expected = expected.repeat(2, axis=0).repeat(2, axis=1)
+        else:
+            result = invoke(binary, "run", src, dest, "--preset", preset)
+        assert result["verified"] and result["compression"]["mode"] == "lossless"
+        data = dest.read_bytes()
+        info = imagecodecs.jpegxl_decode(data, _info=True)
+        assert info["iccprofile"] == profile and info["bitspersample"] == depth
+        pixels = imagecodecs.jpegxl_decode(data)
+        assert pixels.dtype == expected.dtype and np.array_equal(pixels, expected)
+        assert src.read_bytes() == before
+
+    # Reconstruction data and metadata can sit between partial codestream boxes.
+    src, archive, restored = (root / name for name in ("sparse.jpg", "archived.jxl", "restored.jpg"))
+    image = Image.fromarray(np.arange(17 * 23 * 3, dtype="uint8").reshape(17, 23, 3))
+    profile = make_profile()[0]
+    image.save(src, icc_profile=profile, exif=camera(6), xmp=packet(6, *image.size), progressive=True)
+    original = src.read_bytes()
+    assert invoke(binary, "run", src, archive)["reason"] == "jpeg_reconstruction_verified"
+    data = archive.read_bytes()
+    assert imagecodecs.jpegxl_decode(data, _info=True)["iccprofile"] == profile
+    assert imagecodecs.jpegxl_decode_jpeg(data) == original
+    assert invoke(binary, "run", archive, restored)["verified"] and restored.read_bytes() == original
 
 
 def check_archive(binary, root):
@@ -131,5 +170,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         check_pixels(binary, root)
+        check_sparse_profiles(binary, root)
         check_archive(binary, root)
-    print("JPEG XL: eight sample layouts, oriented photo, metadata and byte-exact JPEG archives verified")
+    print("JPEG XL: eight sample layouts, sparse ICC profiles, oriented photo, metadata and byte-exact JPEG archives verified")

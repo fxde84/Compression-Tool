@@ -20,7 +20,7 @@ def fixed(values):
     return b"".join(struct.pack(">i", round(n * 65536)) for n in values)
 
 
-def make_profile(gray=False, lut=False, input_only=False):
+def make_profile(gray=False, lut=False, input_only=False, *, private_tag=None):
     # Self-contained D50 matrix/shaper reference with channel-specific transfer
     # functions and primaries wider than sRGB. Fixed creation date and tag order.
     white = (0.9642, 1.0, 0.8249)
@@ -40,8 +40,9 @@ def make_profile(gray=False, lut=False, input_only=False):
         for name, xyz in zip((b"rXYZ", b"gXYZ", b"bXYZ"),
                              ((0.6, 0.28, 0.0), (0.22, 0.65, 0.04), (0.1442, 0.07, 0.7849))):
             tags[name] = b"XYZ " + bytes(4) + fixed(xyz)
-        # Valid private tag forces two JPEG APP2 segments in both encoder directions.
-        tags[b"tst0"] = b"data" + bytes(70000)
+    if not gray or private_tag is not None:
+        # The default RGB reference spans two JPEG APP2 segments.
+        tags[b"tst0"] = b"data" + (bytes(70000) if private_tag is None else private_tag)
     if lut:
         # v2 fallback tables have priority over the deliberately different TRCs.
         label = b"Linear XYZ reference\0"
