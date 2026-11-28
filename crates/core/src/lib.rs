@@ -4,6 +4,7 @@ mod heic_image;
 mod icc;
 mod job;
 mod jpeg_image;
+mod jxl_image;
 mod png_image;
 mod resize;
 mod tiff_image;
@@ -54,6 +55,9 @@ pub enum Operation {
     ResizeToAvifLossy,
     ResizeToHeicLossless,
     ResizeToHeicLossy,
+    ResizeToJxlLossless,
+    ArchiveJpegToJxl,
+    RestoreJpegFromJxl,
     ResizeToJpegLossy,
     ResizeToWebpLossless,
     ResizeToWebpLossy,
@@ -87,6 +91,8 @@ pub(crate) enum Candidate {
 }
 
 enum Reference {
+    ArchiveJpeg,
+    RestoredJpeg(Vec<u8>),
     Resize(Box<resize::ResizeSource>),
     Png(png_image::Fingerprint),
     Jpeg(jpeg_image::Fingerprint),
@@ -212,21 +218,53 @@ fn prepare_original(
         let plan = image.prepare(source, destination, preset, quality, settings)?;
         return Ok((plan, Reference::Resize(Box::new(image))));
     }
+    let (destination, destination_exists) = check_destination(&source.path, destination)?;
+    let source_bytes = &source.bytes;
+    let extension = extension(&destination);
+    if extension == "jxl" || jxl_image::has_signature(source_bytes) {
+        ensure!(
+            quality.is_none(),
+            "JPEG-XL-Archivierung und Wiederherstellung erfolgen ohne Qualitätswahl"
+        );
+    }
     ensure!(
         quality.is_none_or(|q| q <= 100),
         "WebP-Qualität muss zwischen 0 und 100 liegen"
     );
-    let (destination, destination_exists) = check_destination(&source.path, destination)?;
-    let source_bytes = &source.bytes;
-    let extension = extension(&destination);
     let webp_input = source_bytes.starts_with(b"RIFF") && source_bytes.get(8..12) == Some(b"WEBP");
     let webp_target = extension == "webp";
     ensure!(
         quality.is_none() || webp_target || webp_input,
         "Qualitätswahl erfordert WebP-Ausgabe"
     );
-    let (reference, operation, width, height, bit_depth, color_type) = if webp_input || webp_target
-    {
+    let (reference, operation, width, height, bit_depth, color_type) = if jxl_image::has_signature(
+        source_bytes,
+    ) {
+        ensure!(
+            matches!(extension.as_str(), "jpg" | "jpeg" | "jpe") && quality.is_none(),
+            "JPEG-XL-Archive lassen sich als ursprüngliches JPEG ohne Qualitätswahl wiederherstellen"
+        );
+        let bytes = jxl_image::restore(source_bytes)?;
+        let header = jpeg_image::archive_header(&bytes)?;
+        (
+            Reference::RestoredJpeg(bytes),
+            Operation::RestoreJpegFromJxl,
+            header.width.try_into()?,
+            header.height.try_into()?,
+            8,
+            format!("{:?}", header.colorspace),
+        )
+    } else if extension == "jxl" {
+        let header = jpeg_image::archive_header(source_bytes)?;
+        (
+            Reference::ArchiveJpeg,
+            Operation::ArchiveJpegToJxl,
+            header.width.try_into()?,
+            header.height.try_into()?,
+            8,
+            format!("{:?}", header.colorspace),
+        )
+    } else if webp_input || webp_target {
         let (image, operation) = if webp_input {
             (
                 webp_image::read(source_bytes)?,
@@ -291,7 +329,10 @@ fn prepare_original(
     if let Some(ext) = destination.extension().and_then(|s| s.to_str()) {
         match ext.to_ascii_lowercase().as_str() {
             "jpg" | "jpeg" | "jpe" => ensure!(
-                operation == Operation::OptimizeJpegLossless,
+                matches!(
+                    operation,
+                    Operation::OptimizeJpegLossless | Operation::RestoreJpegFromJxl
+                ),
                 "JPEG-Ziel erfordert eine JPEG-Quelle"
             ),
             "png" => ensure!(
@@ -407,12 +448,16 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
         return Ok(skipped(plan));
     }
     let source_bytes = &source.bytes;
-    let candidate = match &reference {
+    let candidate = match reference {
+        Reference::ArchiveJpeg => {
+            Candidate::Encoded(jxl_image::archive(source_bytes, plan.preset)?)
+        }
+        Reference::RestoredJpeg(bytes) => Candidate::Encoded(bytes),
         Reference::Resize(image) => return image.run(plan),
-        Reference::Png(image) => png_image::optimize(source_bytes, image, plan.preset)?,
-        Reference::Jpeg(image) => jpeg_image::optimize(source_bytes, image, plan.preset)?,
+        Reference::Png(image) => png_image::optimize(source_bytes, &image, plan.preset)?,
+        Reference::Jpeg(image) => jpeg_image::optimize(source_bytes, &image, plan.preset)?,
         Reference::Webp(image) => webp_image::encode(
-            image,
+            &image,
             plan.preset,
             plan.quality,
             matches!(
@@ -432,10 +477,11 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
             } else {
                 "converted"
             },
-            if plan.quality.is_some() {
-                "lossy_verified"
-            } else {
-                "lossless_verified"
+            match plan.operation {
+                Operation::ArchiveJpegToJxl => "jpeg_reconstruction_verified",
+                Operation::RestoreJpegFromJxl => "jpeg_reconstructed",
+                _ if plan.quality.is_some() => "lossy_verified",
+                _ => "lossless_verified",
             },
         ),
     };

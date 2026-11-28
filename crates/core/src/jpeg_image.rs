@@ -162,6 +162,11 @@ fn transcode(data: &[u8], progressive: bool, copy_metadata: bool) -> Result<turb
     Ok(turbojpeg::transform(&transform, data)?)
 }
 
+pub fn archive_header(data: &[u8]) -> Result<turbojpeg::DecompressHeader> {
+    scan_markers(data, false)?;
+    Ok(turbojpeg::read_header(data)?)
+}
+
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     let metadata = scan_markers(data, false)?.hash;
     let header = turbojpeg::read_header(data)?;

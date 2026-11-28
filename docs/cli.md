@@ -118,6 +118,7 @@ Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je A
 | WebP | Statische VP8- und VP8L-Bilder, auch mit RGB-ICC-Profil. | Ohne `quality` verlustfrei, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
 | AVIF | Derzeit nur Ausgabe. | Statische 8-Bit-Bilder in RGB oder Grau, auf Wunsch mit Alpha. Ohne Qualitätsangabe ist die Ausgabe pixelgenau. Ein explizites `quality` von 0 bis 100 aktiviert den Qualitätsmodus. Alle Alphawerte bleiben in beiden Modi exakt. |
 | HEIC/HEIF | HEVC-kodierte 8-Bit-SDR-Einzelbilder, auch aus Kacheln zusammengesetzte Fotos und Bilder mit unassoziiertem Alpha. | Statische 8-Bit-Bilder mit optionalem Alpha als `.heic` oder `.heif`. Standardmäßig pixelgenau. `quality` von 0 bis 100 wählt verlustbehaftete Farbkodierung. |
+| JPEG XL | Aus einer JXL-Datei mit JPEG-Rekonstruktionsdaten lässt sich das vollständige JPEG wiederherstellen. | Verlustfreier Export als `.jxl` mit 8 oder 16 Bit je Kanal, ICC, optionalem Alpha, EXIF und XMP. |
 | TIFF | Klassische TIFF-Dateien mit einer Seite. Graustufen und RGB mit 8 oder 16 Bit pro Kanal und optionalem unassoziiertem Alpha. Zusammenhängende Kanäle, unter anderem unkomprimiert, Deflate oder LZW. | `.tif` und `.tiff` verwenden verlustfreies Deflate. `fast` und `thorough` wählen den Kompressionsaufwand. Farbtiefe, Transparenz und eingebettete ICC-Profile bleiben erhalten. |
 
 Für einen Scan in Originalgröße genügt `compression-tool run "Scan.tif" "Scan.png"`. Sobald Quelle oder Ziel TIFF ist, verwendet auch ein Auftrag ohne `resize` die Bildkonvertierung mit 100 Prozent. Die sichtbare Ausrichtung wird in die Pixel übernommen. Wer Aufnahmedaten benötigt, kann XMP über `resize.metadata.xmp` wählen. Der Export speichert das Paket in TIFF-Tag 700. Eine vollständige EXIF-Übernahme bei TIFF ist offen. Fordert ein Auftrag sie beim Lesen von TIFF oder für vorhandene EXIF-Daten beim Schreiben von TIFF an, meldet die Vorschau die Einschränkung. Druckauflösung und anwendungsspezifische Tags werden bei der Konvertierung verworfen.
@@ -138,6 +139,12 @@ Für ein Foto in Originalgröße genügt `compression-tool run "Aufnahme.heic" "
 
 Die sichtbare Ausrichtung kommt aus dem HEIF-Container. Ein zusätzlich gespeicherter EXIF- oder XMP-Drehhinweis wird beim Export auf 1 gesetzt, wenn der zugehörige Metadatenblock übernommen wird. Ein eingebettetes RGB-ICC-Profil begleitet die dekodierten Farbwerte. Ohne ICC rechnet der Leser unterstützte Farbkennzeichnungen wie Display P3 nach sRGB um. Die Planung meldet höhere Farbtiefen, HDR-Kennzeichnungen, zusätzliche Tiefen- oder HDR-Bilder, Sammlungen und Sequenzen. [HEIC-Referenztest](../tests/integration/heic_cli.py)
 
+### JPEG XL und JPEG-Archive
+
+`run Original.jpg Archiv.jxl` archiviert ein unterstütztes 8-Bit-DCT-JPEG in Originalgröße. Vor dem Speichern rekonstruiert der Kern die JPEG-Datei im Speicher und vergleicht jedes Byte mit der Quelle. `run Archiv.jxl Original-zurueck.jpg` stellt das JPEG samt Metadaten, Kommentaren und ursprünglicher Kodierung wieder her. Der Bericht meldet `jpeg_reconstruction_verified` beziehungsweise `jpeg_reconstructed`. Auch Archive anderer Encoder lassen sich wiederherstellen, wenn sie die JPEG-Rekonstruktionsdaten enthalten.
+
+Ein expliziter `resize`-Abschnitt im Auftrag erzeugt auch bei 100 Prozent ein neues JPEG-XL-Bild aus Pixeln. Für andere unterstützte Quellformate genügt in Originalgröße die Zielendung `.jxl`. Der Pixelmodus prüft die dekodierten Farb- und Alphawerte einschließlich der RGB-Werte unter vollständig transparenten Pixeln. ICC wird automatisch übernommen, EXIF und XMP gemäß den Metadatenschaltern. Bei außergewöhnlich stark komprimierbaren ICC-Profilen kann der libjxl-Referenzdecoder die Ausgabe ablehnen. Dann meldet der Export den Profilfehler vor dem Schreiben. [Referenztest mit externem Decoder](../tests/integration/jxl_cli.py)
+
 ### HEIC-Ausgabe
 
 ```sh
@@ -147,7 +154,7 @@ compression-tool run "Foto.png" "Foto-klein.heic" --heic-lossy 85
 
 Ohne Qualitätsangabe vergleicht die CLI vor dem Speichern jeden dekodierten Kanalwert mit dem Ergebnis der gewählten Größenänderung. Das schließt Farben unter vollständig transparenten Pixeln ein. Die Qualitätswahl im zweiten Beispiel entspricht `quality: 85` am HEIC-Ziel eines JSON-Auftrags. Ein vorhandener Alphakanal wird bei jeder Qualitätsstufe verlustfrei kodiert, auch wenn alle Pixel deckend sind.
 
-Für RGB verwendet der Export HEVC mit voller Farbauflösung (4:4:4, Identitätsmatrix) und der Dateikennung `heix`. Ein Bildbetrachter braucht dafür einen Decoder mit HEVC Range Extensions. Profilierte Graustufen bleiben einkanalig. Der Export erhält eingebettete ICC-Profile und übernimmt EXIF und XMP gemäß den Schaltern im Rezept. Bei 16-Bit-Quellen nennt der Plan PNG und TIFF als Ziele für die volle Farbtiefe. [HEIF-Dateikennungen](https://nokiatech.github.io/heif/technical.html) · [Unabhängiger Exporttest](../tests/integration/heic_export_cli.py)
+Für RGB verwendet der Export HEVC mit voller Farbauflösung (4:4:4, Identitätsmatrix) und der Dateikennung `heix`. Ein Bildbetrachter braucht dafür einen Decoder mit HEVC Range Extensions. Profilierte Graustufen bleiben einkanalig. Der Export erhält eingebettete ICC-Profile und übernimmt EXIF und XMP gemäß den Schaltern im Rezept. Bei 16-Bit-Quellen nennt der Plan PNG, TIFF und JPEG XL als Ziele für die volle Farbtiefe. [HEIF-Dateikennungen](https://nokiatech.github.io/heif/technical.html) · [Unabhängiger Exporttest](../tests/integration/heic_export_cli.py)
 
 ### ICC beim Skalieren
 
@@ -162,7 +169,7 @@ Der Plan und der Bericht nennen für jede profilierte Ausgabe unter `resize.icc_
 | `preserve` | PNG und JPEG erhalten die ursprünglichen ICC-Bytes. Das gilt auch für RGB-Ausgaben nach WebP. PNG schreibt das Profil in iCCP, JPEG verteilt es bei Bedarf auf mehrere APP2-Segmente und WebP schreibt ICCP. Die Ausgabeprüfung vergleicht das eingebettete Profil mit der Quelle. |
 | `gray_to_srgb` | Für ein WebP-Ziel wandelt Little CMS die fertig skalierten profilierten Grauwerte nach sRGB um. WebP verwendet sRGB als Standardfarbraum. Alpha wird in den RGB-Export übernommen. |
 
-Die Regeln für Zielqualität und Farbtiefe gelten zusätzlich. Für profilierte 16-Bit-PNGs ist PNG das unterstützte Skalierungsziel. [WebP-Farbraum](https://developers.google.com/speed/webp/docs/riff_container#color_profile)
+Die Regeln für Zielqualität und Farbtiefe gelten zusätzlich. Für profilierte 16-Bit-PNGs stehen PNG, TIFF und JPEG XL als Skalierungsziele zur Verfügung. [WebP-Farbraum](https://developers.google.com/speed/webp/docs/riff_container#color_profile)
 
 ### EXIF beim Skalieren
 

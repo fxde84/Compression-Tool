@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
+      - run: python -m pip install Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11 imagecodecs==2026.11.11
       - run: python tests/codec/test_webp_exact.py
       - name: AV1-Buildwerkzeuge unter Ubuntu bereitstellen
         if: runner.os == 'Linux'
@@ -70,6 +70,8 @@ jobs:
         run: python tests/integration/heic_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} --camera-samples target/heic-camera-samples/heic/IMG_5195.HEIC target/heic-camera-samples/heic/mobile/iphone_13_pro_max.HEIC
       - name: HEIC-Export pixelgenau und mit Qualitätswahl unabhängig prüfen
         run: python tests/integration/heic_export_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: JPEG-XL-Pixelwerte und reversible JPEG-Archive unabhängig prüfen
+        run: python tests/integration/jxl_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Alle acht EXIF-Ausrichtungen beim Skalieren und Formatwechsel prüfen
         run: python tests/integration/exif_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: PNG-Presets messen und beschädigte Stapelquellen prüfen
@@ -94,6 +96,21 @@ jobs:
           packages = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version=1", "--locked"]))["packages"]
           roots = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
           shutil.copytree("licenses/heifer", "target/release/licenses/heifer", dirs_exist_ok=True)
+          shutil.copytree("licenses/gamut", "target/release/licenses/gamut", dirs_exist_ok=True)
+          native = roots["jpegxl-src"] / "libjxl"
+          for sub in ("", "third_party/brotli", "third_party/highway", "third_party/skcms"):
+              dest = Path("target/release/licenses/libjxl") / sub
+              dest.mkdir(parents=True, exist_ok=True)
+              for name in ("LICENSE", "LICENSE-BSD3", "PATENTS", "AUTHORS"):
+                  if (native / sub / name).is_file():
+                      shutil.copyfile(native / sub / name, dest / name)
+          for pkg in roots:
+              if pkg.startswith("jxl-") or pkg in ("brotli-decompressor", "alloc-no-stdlib", "alloc-stdlib"):
+                  dest = Path("target/release/licenses") / pkg
+                  dest.mkdir(parents=True, exist_ok=True)
+                  for source in roots[pkg].glob("LICENSE*"):
+                      if source.is_file():
+                          shutil.copyfile(source, dest / source.name)
           for package, native in (("libavif-sys", "libavif"), ("libaom-sys", "vendor")):
               dest = Path("target/release/licenses") / package
               dest.mkdir(parents=True, exist_ok=True)

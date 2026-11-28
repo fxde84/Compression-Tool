@@ -4,11 +4,11 @@ Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalie
 
 ## Projektstand
 
-Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF und HEIC in frei gewählten Größen kombinieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF- und HEIC-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF, HEIC und JPEG XL in frei gewählten Größen kombinieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF- und HEIC-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
 ## CLI bauen und verwenden
 
-Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools und das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif und libaom werden beim Bauen in das Programm eingebunden.
+Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools mit den Komponenten C++ Clang-Compiler und ClangCL-Toolset sowie das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif, libaom und libjxl werden beim Bauen in das Programm eingebunden.
 
 ```sh
 cargo build --release --locked --workspace
@@ -19,12 +19,14 @@ cargo run --release --locked -- run "input/Scan.png" "output/Scan.tif"
 cargo run --release --locked -- run "input/Foto.png" "output/Foto.avif"
 cargo run --release --locked -- run "input/Aufnahme.heic" "output/Aufnahme.jpg" --jpeg-quality 92
 cargo run --release --locked -- run "input/Foto.png" "output/Foto.heic"
+cargo run --release --locked -- run "input/Original.jpg" "output/Archiv.jxl"
+cargo run --release --locked -- run "output/Archiv.jxl" "output/Original-wiederhergestellt.jpg"
 cargo run --release --locked -- run --job auftrag.json
 ```
 
 Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)
 
-Bei einem 16-Bit-Scan können PNG- und TIFF-Ziele die volle Farbtiefe, den Alphakanal und das eingebettete ICC-Profil übernehmen. Mehrseitige TIFFs meldet die CLI bereits bei der Planung. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
+Bei einem 16-Bit-Scan können PNG-, TIFF- und JPEG-XL-Ziele die volle Farbtiefe, den Alphakanal und das eingebettete ICC-Profil übernehmen. Mehrseitige TIFFs meldet die CLI bereits bei der Planung. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
 
 Die CLI liest und schreibt statische 8-Bit-SDR-Bilder als HEIC/HEIF. Beim Export prüft sie die dekodierten Farb- und Alphawerte. Mit `--heic-lossy 85` lässt sich die Farbqualität für eine kleinere Datei wählen. Der Alphakanal bleibt exakt. [HEIC-Eingabe](docs/cli.md#heic-eingabe) · [HEIC-Ausgabe](docs/cli.md#heic-ausgabe)
 
@@ -45,7 +47,7 @@ Der Test erzeugt ein kleines PNG im Speicher, kodiert es mit zwei WebP-Einstellu
 Mit Python 3.12 in einer virtuellen Umgebung im Projektordner ausführen:
 
 ```sh
-python -m pip install Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
+python -m pip install imagecodecs==2026.11.11 Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
 python tests/codec/test_webp_exact.py
 ```
 
@@ -61,6 +63,7 @@ python tests/integration/tiff_cli.py target/release/compression-tool.exe
 python tests/integration/avif_cli.py target/release/compression-tool.exe
 python tests/integration/heic_cli.py target/release/compression-tool.exe
 python tests/integration/heic_export_cli.py target/release/compression-tool.exe
+python tests/integration/jxl_cli.py target/release/compression-tool.exe
 python tests/integration/icc_resize_cli.py target/release/compression-tool.exe
 python tests/integration/exif_resize_cli.py target/release/compression-tool.exe
 python tests/integration/metadata_resize_cli.py target/release/compression-tool.exe

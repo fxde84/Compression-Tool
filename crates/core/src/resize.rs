@@ -167,9 +167,17 @@ impl ResizeSettings {
         quality: Option<u8>,
     ) -> Option<Self> {
         let ext = extension(destination);
+        if crate::jxl_image::has_signature(source)
+            || (ext == "jxl" && source.starts_with(&[0xff, 0xd8]))
+        {
+            return None;
+        }
         (tiff_image::has_signature(source)
             || crate::heic_image::has_signature(source)
-            || matches!(ext.as_str(), "tif" | "tiff" | "avif" | "heic" | "heif")
+            || matches!(
+                ext.as_str(),
+                "tif" | "tiff" | "avif" | "heic" | "heif" | "jxl"
+            )
             || quality.is_some() && matches!(ext.as_str(), "jpg" | "jpeg" | "jpe"))
         .then_some(Self {
             size: Size::Percent { percent: 100.0 },
@@ -335,6 +343,10 @@ pub(crate) struct ResizeSource {
 impl ResizeSource {
     pub(crate) fn read(source: &Source) -> Result<Self> {
         let bytes = &source.bytes;
+        ensure!(
+            !crate::jxl_image::has_signature(bytes),
+            "JPEG-XL-Eingabe unterstützt die Wiederherstellung des archivierten JPEG in Originalgröße"
+        );
         let intent = png::SrgbRenderingIntent::Perceptual;
         let mut tiff_orientation = None;
         let (mut image, intent, format, metadata) =
@@ -471,11 +483,13 @@ impl ResizeSource {
         let ext = extension(&destination);
         ensure!(
             self.image.depth() != png::BitDepth::Sixteen
-                || matches!(ext.as_str(), "png" | "tif" | "tiff"),
-            "16-Bit-Bild erfordert ein PNG- oder TIFF-Ziel für 16 Bit pro Kanal"
+                || matches!(ext.as_str(), "png" | "tif" | "tiff" | "jxl"),
+            "16-Bit-Bild erfordert ein PNG-, TIFF- oder JPEG-XL-Ziel für 16 Bit pro Kanal"
         );
         let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
+            ("jxl", None) => Operation::ResizeToJxlLossless,
+            ("jxl", Some(_)) => bail!("JPEG-XL-Ausgabe unterstützt nur verlustfreie Kompression"),
             ("heic" | "heif", None) => Operation::ResizeToHeicLossless,
             ("heic" | "heif", Some(0..=100)) => Operation::ResizeToHeicLossy,
             ("heic" | "heif", _) => bail!("HEIC-Qualität muss zwischen 0 und 100 liegen"),
@@ -529,7 +543,7 @@ impl ResizeSource {
             ("png", Some(_)) => bail!("PNG-Ausgabe unterstützt keine verlustbehaftete Qualität"),
             _ => {
                 bail!(
-                    "Größenänderung erfordert eine PNG-, JPEG-, WebP-, TIFF-, AVIF- oder HEIC-Zieldatei"
+                    "Größenänderung erfordert eine PNG-, JPEG-, WebP-, TIFF-, AVIF-, HEIC- oder JPEG-XL-Zieldatei"
                 )
             }
         };
@@ -616,6 +630,15 @@ impl ResizeSource {
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
+            Operation::ResizeToJxlLossless => {
+                let bytes = crate::jxl_image::encode(
+                    &image,
+                    self.icc.as_ref().map(|p| p.bytes.as_slice()),
+                    &metadata,
+                    plan.preset,
+                )?;
+                (bytes, "jxl", "libjxl", "lossless_verified")
+            }
             Operation::ResizeToHeicLossless | Operation::ResizeToHeicLossy => {
                 let bytes = crate::heic_image::encode(
                     &image,

@@ -13,7 +13,7 @@ from icc_resize_cli import make_profile
 from resize_cli import invoke, job, target, write_json
 
 
-def reference(root, depth, gray, alpha):
+def reference(root, depth, gray, alpha, profile=None):
     channels = (1 if gray else 3) + int(alpha)
     maximum = (1 << depth) - 1
     values = np.arange(12 * channels, dtype=np.uint32).reshape(3, 4, channels)
@@ -22,7 +22,8 @@ def reference(root, depth, gray, alpha):
         pixels[:, :, -1] = [0, 1, maximum - 1, maximum]
     if channels == 1:
         pixels = pixels[:, :, 0]
-    profile, _ = make_profile(gray)
+    if profile is None:
+        profile, _ = make_profile(gray)
     # Orientation 6 on a non-square raster. Preserve even hidden RGB at alpha zero.
     source = root / f"source-{depth}-{gray}-{alpha}.tif"
     tifffile.imwrite(source, pixels, photometric="minisblack" if gray else "rgb",
