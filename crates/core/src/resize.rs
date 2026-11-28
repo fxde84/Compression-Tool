@@ -107,6 +107,8 @@ pub struct Resize {
     pub output_width: u32,
     pub output_height: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gif_timing: Option<crate::GifTiming>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icc_action: Option<IccAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exif_orientation: Option<u8>,
@@ -173,10 +175,11 @@ impl ResizeSettings {
             return None;
         }
         (tiff_image::has_signature(source)
+            || crate::gif_image::has_signature(source)
             || crate::heic_image::has_signature(source)
             || matches!(
                 ext.as_str(),
-                "tif" | "tiff" | "avif" | "heic" | "heif" | "jxl"
+                "tif" | "tiff" | "avif" | "heic" | "heif" | "jxl" | "gif"
             )
             || quality.is_some() && matches!(ext.as_str(), "jpg" | "jpeg" | "jpe"))
         .then_some(Self {
@@ -330,6 +333,7 @@ impl Raster {
 }
 
 pub(crate) struct ResizeSource {
+    gif: Option<crate::gif_image::Info>,
     image: Raster,
     source_orientation: Option<u8>,
     raster_orientation: u8,
@@ -349,6 +353,7 @@ impl ResizeSource {
         );
         let intent = png::SrgbRenderingIntent::Perceptual;
         let mut tiff_orientation = None;
+        let mut gif = None;
         let (mut image, intent, format, metadata) =
             if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
                 let mut image = webp_image::read(bytes)?;
@@ -364,6 +369,10 @@ impl ResizeSource {
             } else if bytes.starts_with(&[0xff, 0xd8]) {
                 let (image, metadata) = jpeg_image::for_resize(bytes)?;
                 (image, intent, "jpeg", metadata)
+            } else if crate::gif_image::has_signature(bytes) {
+                let (image, info, metadata) = crate::gif_image::decode(bytes)?;
+                gif = Some(info);
+                (image, intent, "gif", metadata)
             } else if crate::heic_image::has_signature(bytes) {
                 let (image, metadata) = crate::heic_image::decode(bytes)?;
                 (image, intent, "heic", metadata)
@@ -397,6 +406,7 @@ impl ResizeSource {
             .map(|bytes| IccProfile::new(bytes, gray, image.depth() == png::BitDepth::Sixteen))
             .transpose()?;
         Ok(Self {
+            gif,
             image,
             source_orientation: exif_orientation,
             raster_orientation,
@@ -414,6 +424,59 @@ impl ResizeSource {
         } else {
             1
         }
+    }
+
+    fn reserve_gif_transparency(&self, geometry: &Geometry) -> bool {
+        self.gif.as_ref().is_some_and(|info| {
+            info.timing.delays_cs.len() > 1
+                && (info.transparent || geometry.content != geometry.output)
+        })
+    }
+
+    fn original_gif(
+        &self,
+        geometry: &Geometry,
+        applied: Option<u8>,
+        quality: Option<u8>,
+    ) -> Option<&crate::gif_image::Info> {
+        self.gif.as_ref().filter(|_| {
+            quality.is_none()
+                && self.raster_orientation == 1
+                && applied.unwrap_or(1) == 1
+                && geometry.output == geometry.content
+                && geometry.output == (self.image.pixels.width(), self.image.pixels.height())
+        })
+    }
+
+    fn visit_gif_frames(
+        &self,
+        source: &Source,
+        geometry: &Geometry,
+        settings: ResizeSettings,
+        applied: Option<u8>,
+        mut show: impl FnMut(&Raster) -> Result<()>,
+    ) -> Result<()> {
+        if let Some(info) = &self.gif
+            && info.timing.delays_cs.len() > 1
+        {
+            return crate::gif_image::visit(&source.bytes, info, false, |raw| {
+                let rendered = resize_pixels(
+                    raw,
+                    applied.unwrap_or(self.raster_orientation),
+                    geometry,
+                    settings.resampling,
+                    self.icc.as_ref(),
+                )?;
+                show(&rendered)
+            });
+        }
+        show(&resize_pixels(
+            &self.image,
+            self.pending_rotation(applied),
+            geometry,
+            settings.resampling,
+            self.icc.as_ref(),
+        )?)
     }
 
     fn output_metadata(
@@ -482,12 +545,52 @@ impl ResizeSource {
         }
         let ext = extension(&destination);
         ensure!(
+            ext == "gif"
+                || self
+                    .gif
+                    .as_ref()
+                    .is_none_or(|g| g.timing.delays_cs.len() == 1),
+            "Animierte GIFs benötigen ein GIF-Ziel, damit alle Einzelbilder erhalten bleiben"
+        );
+        let mut gif_timing = None;
+        ensure!(
             self.image.depth() != png::BitDepth::Sixteen
                 || matches!(ext.as_str(), "png" | "tif" | "tiff" | "jxl"),
             "16-Bit-Bild erfordert ein PNG-, TIFF- oder JPEG-XL-Ziel für 16 Bit pro Kanal"
         );
         let operation = match (ext.as_str(), quality) {
             ("png", None) => Operation::ResizeToPngLossless,
+            ("gif", quality) => {
+                let mode = match quality {
+                    None => Operation::ResizeToGifLossless,
+                    Some(0..=100) => Operation::ResizeToGifLossy,
+                    _ => bail!("GIF-Qualität muss zwischen 0 und 100 liegen"),
+                };
+                ensure!(
+                    metadata.exif.is_none(),
+                    "EXIF-Übernahme in GIF wird nicht unterstützt"
+                );
+                ensure!(
+                    self.icc.as_ref().is_none_or(|p| !p.is_gray()),
+                    "Die GIF-Palette erfordert ein RGB-Farbprofil"
+                );
+                let timing = self
+                    .gif
+                    .as_ref()
+                    .map(|g| g.timing.clone())
+                    .unwrap_or_default();
+                timing.check_budget(output_width, output_height)?;
+                let reserve = self.reserve_gif_transparency(&geometry);
+                if let Some(info) = self.original_gif(&geometry, applied_orientation, quality) {
+                    crate::gif_image::visit(&source.bytes, info, false, |_| Ok(()))?;
+                } else {
+                    self.visit_gif_frames(source, &geometry, settings, applied_orientation, |r| {
+                        crate::gif_image::check_pixels(r, reserve, quality)
+                    })?;
+                }
+                gif_timing = Some(timing);
+                mode
+            }
             ("jxl", None) => Operation::ResizeToJxlLossless,
             ("jxl", Some(_)) => bail!("JPEG-XL-Ausgabe unterstützt nur verlustfreie Kompression"),
             ("heic" | "heif", None) => Operation::ResizeToHeicLossless,
@@ -543,7 +646,7 @@ impl ResizeSource {
             ("png", Some(_)) => bail!("PNG-Ausgabe unterstützt keine verlustbehaftete Qualität"),
             _ => {
                 bail!(
-                    "Größenänderung erfordert eine PNG-, JPEG-, WebP-, TIFF-, AVIF-, HEIC- oder JPEG-XL-Zieldatei"
+                    "Größenänderung erfordert PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF als Ziel"
                 )
             }
         };
@@ -569,6 +672,7 @@ impl ResizeSource {
             destination_exists,
             resize: Some(Resize {
                 settings,
+                gif_timing,
                 output_width,
                 output_height,
                 exif_orientation: exif_orientation.or_else(|| self.exif.as_ref().map(|_| 1)),
@@ -607,7 +711,7 @@ impl ResizeSource {
         })
     }
 
-    pub(crate) fn run(&self, plan: Plan) -> Result<Report> {
+    pub(crate) fn run(&self, source: &Source, plan: Plan) -> Result<Report> {
         if should_skip(&plan)? {
             return Ok(skipped(plan));
         }
@@ -618,19 +722,58 @@ impl ResizeSource {
             self.image.pixels.pixel_type(),
             self.icc.is_some(),
         )?;
-        let image = resize_pixels(
-            &self.image,
-            self.pending_rotation(resize.applied_orientation),
-            &geometry,
-            resize.settings.resampling,
-            self.icc.as_ref(),
-        )?;
-        let (output_width, output_height) = (image.pixels.width(), image.pixels.height());
-        let output_bit_depth = image.depth() as u8;
+        let render = || {
+            resize_pixels(
+                &self.image,
+                self.pending_rotation(resize.applied_orientation),
+                &geometry,
+                resize.settings.resampling,
+                self.icc.as_ref(),
+            )
+        };
+        let (output_width, output_height) = geometry.output;
+        let output_bit_depth = self.image.depth() as u8;
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
+            Operation::ResizeToGifLossless | Operation::ResizeToGifLossy => {
+                let icc = self.icc.as_ref().map(|p| p.bytes.as_slice());
+                let bytes = if self
+                    .original_gif(&geometry, resize.applied_orientation, plan.quality)
+                    .is_some()
+                {
+                    crate::gif_image::repack(&source.bytes, icc, &metadata)?
+                } else {
+                    crate::gif_image::encode(
+                        resize.gif_timing.as_ref().expect("GIF-Plan"),
+                        self.reserve_gif_transparency(&geometry),
+                        icc,
+                        &metadata,
+                        plan.quality,
+                        |show| {
+                            self.visit_gif_frames(
+                                source,
+                                &geometry,
+                                resize.settings,
+                                resize.applied_orientation,
+                                show,
+                            )
+                        },
+                    )?
+                };
+                (
+                    bytes,
+                    "gif",
+                    "gif/weezl",
+                    if plan.quality.is_some() {
+                        "lossy_verified"
+                    } else {
+                        "lossless_verified"
+                    },
+                )
+            }
             Operation::ResizeToJxlLossless => {
+                let image = render()?;
                 let bytes = crate::jxl_image::encode(
                     &image,
                     self.icc.as_ref().map(|p| p.bytes.as_slice()),
@@ -640,6 +783,7 @@ impl ResizeSource {
                 (bytes, "jxl", "libjxl", "lossless_verified")
             }
             Operation::ResizeToHeicLossless | Operation::ResizeToHeicLossy => {
+                let image = render()?;
                 let bytes = crate::heic_image::encode(
                     &image,
                     self.icc.as_ref().map(|p| p.bytes.as_slice()),
@@ -659,6 +803,7 @@ impl ResizeSource {
                 )
             }
             Operation::ResizeToAvifLossless | Operation::ResizeToAvifLossy => {
+                let image = render()?;
                 let bytes = crate::avif_image::encode(
                     &image,
                     self.icc.as_ref().map(|p| p.bytes.as_slice()),
@@ -678,6 +823,7 @@ impl ResizeSource {
                 )
             }
             Operation::ResizeToTiffLossless => {
+                let image = render()?;
                 let bytes = tiff_image::encode(
                     &image,
                     self.icc.as_ref().map(|p| p.bytes.as_slice()),
@@ -687,6 +833,7 @@ impl ResizeSource {
                 (bytes, "tiff", "tiff/deflate", "lossless_verified")
             }
             Operation::ResizeToPngLossless => {
+                let image = render()?;
                 let (bytes, reason) = png_image::encode_resized(
                     &image,
                     self.intent,
@@ -697,6 +844,7 @@ impl ResizeSource {
                 (bytes, "png", "oxipng", reason)
             }
             Operation::ResizeToJpegLossy => {
+                let image = render()?;
                 let quality = plan.quality.expect("JPEG-Qualität");
                 let bytes = jpeg_image::encode_resized(
                     &image.into_rgba8()?,
@@ -708,6 +856,7 @@ impl ResizeSource {
                 (bytes, "jpeg", "libjpeg-turbo", "lossy_verified")
             }
             Operation::ResizeToWebpLossless | Operation::ResizeToWebpLossy => {
+                let image = render()?;
                 let mut image = image.into_rgba8()?;
                 image.metadata = metadata;
                 if let Some(profile) = &self.icc {

@@ -326,7 +326,7 @@ fn run_output(
             resize.settings,
         )?;
         verify_plan(expected, &actual)?;
-        resize_source.run(actual)
+        resize_source.run(source, actual)
     } else {
         let (actual, reference) = prepare_original(
             source,

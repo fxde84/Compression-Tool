@@ -119,6 +119,7 @@ Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je A
 | AVIF | Derzeit nur Ausgabe. | Statische 8-Bit-Bilder in RGB oder Grau, auf Wunsch mit Alpha. Ohne Qualitätsangabe ist die Ausgabe pixelgenau. Ein explizites `quality` von 0 bis 100 aktiviert den Qualitätsmodus. Alle Alphawerte bleiben in beiden Modi exakt. |
 | HEIC/HEIF | HEVC-kodierte 8-Bit-SDR-Einzelbilder, auch aus Kacheln zusammengesetzte Fotos und Bilder mit unassoziiertem Alpha. | Statische 8-Bit-Bilder mit optionalem Alpha als `.heic` oder `.heif`. Standardmäßig pixelgenau. `quality` von 0 bis 100 wählt verlustbehaftete Farbkodierung. |
 | JPEG XL | Aus einer JXL-Datei mit JPEG-Rekonstruktionsdaten lässt sich das vollständige JPEG wiederherstellen. | Verlustfreier Export als `.jxl` mit 8 oder 16 Bit je Kanal, ICC, optionalem Alpha, EXIF und XMP. |
+| GIF | Einzelbilder und Animationen mit globalen oder lokalen Paletten, transparenten Teilbildern und Interlacing. | Statische und animierte GIFs mit vollständig transparenten oder deckenden Pixeln. Die Anzeigedauer jedes Einzelbilds und die Wiederholung werden übernommen. |
 | TIFF | Klassische TIFF-Dateien mit einer Seite. Graustufen und RGB mit 8 oder 16 Bit pro Kanal und optionalem unassoziiertem Alpha. Zusammenhängende Kanäle, unter anderem unkomprimiert, Deflate oder LZW. | `.tif` und `.tiff` verwenden verlustfreies Deflate. `fast` und `thorough` wählen den Kompressionsaufwand. Farbtiefe, Transparenz und eingebettete ICC-Profile bleiben erhalten. |
 
 Für einen Scan in Originalgröße genügt `compression-tool run "Scan.tif" "Scan.png"`. Sobald Quelle oder Ziel TIFF ist, verwendet auch ein Auftrag ohne `resize` die Bildkonvertierung mit 100 Prozent. Die sichtbare Ausrichtung wird in die Pixel übernommen. Wer Aufnahmedaten benötigt, kann XMP über `resize.metadata.xmp` wählen. Der Export speichert das Paket in TIFF-Tag 700. Eine vollständige EXIF-Übernahme bei TIFF ist offen. Fordert ein Auftrag sie beim Lesen von TIFF oder für vorhandene EXIF-Daten beim Schreiben von TIFF an, meldet die Vorschau die Einschränkung. Druckauflösung und anwendungsspezifische Tags werden bei der Konvertierung verworfen.
@@ -138,6 +139,20 @@ Der Kern verarbeitet Quellen und Ziele nacheinander. Je Quelle entstehen alle Gr
 Für ein Foto in Originalgröße genügt `compression-tool run "Aufnahme.heic" "Aufnahme.avif"`. Für JPEG wählt man die Qualität ausdrücklich, etwa mit `compression-tool run "Aufnahme.heic" "Aufnahme.jpg" --jpeg-quality 92`. In einem Stapel entspricht das `quality: 92` am JPEG-Ziel. Skalieren und die Auswahl von EXIF und XMP funktionieren wie bei den übrigen Quellen.
 
 Die sichtbare Ausrichtung kommt aus dem HEIF-Container. Ein zusätzlich gespeicherter EXIF- oder XMP-Drehhinweis wird beim Export auf 1 gesetzt, wenn der zugehörige Metadatenblock übernommen wird. Ein eingebettetes RGB-ICC-Profil begleitet die dekodierten Farbwerte. Ohne ICC rechnet der Leser unterstützte Farbkennzeichnungen wie Display P3 nach sRGB um. Die Planung meldet höhere Farbtiefen, HDR-Kennzeichnungen, zusätzliche Tiefen- oder HDR-Bilder, Sammlungen und Sequenzen. [HEIC-Referenztest](../tests/integration/heic_cli.py)
+
+### Statische und animierte GIFs
+
+```sh
+compression-tool run "Grafik.png" "Grafik.gif"
+compression-tool run "Foto.png" "Foto.gif" --gif-lossy 90
+compression-tool plan "Animation.gif" "Kopie.gif"
+```
+
+Ein statisches GIF kann auch als PNG oder in einem anderen unterstützten Einzelformat ausgegeben werden. Für Animationen wählt man ein GIF-Ziel. Ein Größenauftrag erzeugt jede Variante direkt aus der Quelle. Für scharfe transparente Kanten eignet sich `nearest`. Erzeugt `smooth` halbtransparente Pixel, meldet der Plan die Einschränkung. GIF kann je Pixel nur deckend oder vollständig transparent speichern.
+
+Der Export verwendet standardmäßig eine exakte Palette. Für neu berechnete Bilder stehen je Einzelbild 256 Einträge zur Verfügung, bei reservierter Transparenz bleiben 255 für deckende Farben. Ein statisches GIF kann unter vollständig transparenten Pixeln genau eine RGB-Farbe speichern. Wenn eine exakte Palette zu klein ist, kann man mit `--gif-lossy 90` oder `quality: 90` im Rezept eine Farbreduktion erlauben. Die Transparenzmaske bleibt exakt. Für GIFs in Originalgröße bleiben im verlustfreien Modus die ursprünglichen Teilbilder und Paletten erhalten. Dadurch können mehrere Teilbilder zusammen auch mehr als 256 sichtbare Farben darstellen.
+
+Der Plan enthält unter `resize.gif_timing.delays_cs` die Anzeigedauer jedes Bildes in Hundertstelsekunden. `repeat` ist bei einmaligem Abspielen `null`, bei Endloswiederholung `0` und sonst die Anzahl zusätzlicher Durchläufe. Beim Skalieren wird jedes sichtbare Bild einschließlich der vorherigen Teilbilder und ihrer Löschregeln berechnet. Zwei gleich aussehende Einzelbilder behalten ihre getrennten Standzeiten. Der Kern prüft die fertige Bildfolge vor dem Schreiben. RGB-ICC-Profile werden übernommen, XMP auf Wunsch. Die Planung meldet vorhandene EXIF-Daten bei angeforderter Übernahme, nichtquadratische Pixel, interaktive GIFs und sichtbare Textblöcke als Einschränkungen. Für die gesamte Folge gelten höchstens 65.535 Einzelbilder und 1 GiB an aufsummierten RGBA-Bilddaten je Eingabe und Ausgabe. [GIF89a-Spezifikation](https://www.w3.org/Graphics/GIF/spec-gif89a.txt) · [Referenztest mit Pillow](../tests/integration/gif_cli.py)
 
 ### JPEG XL und JPEG-Archive
 

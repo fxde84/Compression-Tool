@@ -4,7 +4,7 @@ Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalie
 
 ## Projektstand
 
-Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF, HEIC und JPEG XL in frei gewählten Größen kombinieren. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF- und HEIC-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF, HEIC, JPEG XL und GIF in frei gewählten Größen kombinieren. Animierte GIFs behalten Bildfolge, Anzeigedauern und Wiederholung. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF-, HEIC- und GIF-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
 ## CLI bauen und verwenden
 

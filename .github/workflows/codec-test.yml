@@ -72,6 +72,8 @@ jobs:
         run: python tests/integration/heic_export_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: JPEG-XL-Pixelwerte und reversible JPEG-Archive unabhängig prüfen
         run: python tests/integration/jxl_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: GIF-Transparenz, Bildfolge, Anzeigedauer und Wiederholung unabhängig prüfen
+        run: python tests/integration/gif_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Alle acht EXIF-Ausrichtungen beim Skalieren und Formatwechsel prüfen
         run: python tests/integration/exif_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: PNG-Presets messen und beschädigte Stapelquellen prüfen
@@ -118,7 +120,7 @@ jobs:
                   source = roots[package] / native / name
                   if source.is_file():
                       shutil.copyfile(source, dest / name)
-          for package in ("tiff", "weezl", "half", "zerocopy", "zerocopy-derive", "crunchy", "quick-error"):
+          for package in ("gif", "color_quant", "tiff", "weezl", "half", "zerocopy", "zerocopy-derive", "crunchy", "quick-error"):
               dest = Path("target/release/licenses") / package
               for license_file in roots[package].glob("LICENSE*"):
                   if license_file.is_file():

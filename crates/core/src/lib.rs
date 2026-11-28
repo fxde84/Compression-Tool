@@ -1,5 +1,7 @@
 mod avif_image;
 mod exif;
+mod gif_image;
+pub use gif_image::Timing as GifTiming;
 mod heic_image;
 mod icc;
 mod job;
@@ -56,6 +58,8 @@ pub enum Operation {
     ResizeToHeicLossless,
     ResizeToHeicLossy,
     ResizeToJxlLossless,
+    ResizeToGifLossless,
+    ResizeToGifLossy,
     ArchiveJpegToJxl,
     RestoreJpegFromJxl,
     ResizeToJpegLossy,
@@ -453,7 +457,7 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
             Candidate::Encoded(jxl_image::archive(source_bytes, plan.preset)?)
         }
         Reference::RestoredJpeg(bytes) => Candidate::Encoded(bytes),
-        Reference::Resize(image) => return image.run(plan),
+        Reference::Resize(image) => return image.run(source, plan),
         Reference::Png(image) => png_image::optimize(source_bytes, &image, plan.preset)?,
         Reference::Jpeg(image) => jpeg_image::optimize(source_bytes, &image, plan.preset)?,
         Reference::Webp(image) => webp_image::encode(

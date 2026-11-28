@@ -32,3 +32,5 @@ bitstream-io = "4.10"
 jxl-bitstream = "1.1"
 jxl-coding = "1"
 jxl-oxide-common = "1"
+gif = { version = "=0.14.2", default-features = false, features = ["std", "raii_no_panic"] }
+color_quant = "1.1"
