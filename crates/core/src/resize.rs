@@ -42,6 +42,12 @@ pub enum Size {
     Height {
         height: u32,
     },
+    ShortEdge {
+        length: u32,
+    },
+    LongEdge {
+        length: u32,
+    },
     Box {
         width: u32,
         height: u32,
@@ -213,6 +219,10 @@ impl ResizeSettings {
             content,
             crop: false,
         };
+        let by_edge = |target: u32, original: u32| -> Result<Geometry> {
+            check_axis(target)?;
+            Ok(make(scale(f64::from(target) / f64::from(original))))
+        };
         let geometry = match self.size {
             Size::Percent { percent } => {
                 ensure!(
@@ -221,14 +231,10 @@ impl ResizeSettings {
                 );
                 make(scale(percent / 100.0))
             }
-            Size::Width { width } => {
-                check_axis(width)?;
-                make(scale(ratio_x(width)))
-            }
-            Size::Height { height } => {
-                check_axis(height)?;
-                make(scale(ratio_y(height)))
-            }
+            Size::Width { width: target } => by_edge(target, width)?,
+            Size::Height { height: target } => by_edge(target, height)?,
+            Size::ShortEdge { length } => by_edge(length, width.min(height))?,
+            Size::LongEdge { length } => by_edge(length, width.max(height))?,
             Size::Box { width, height, fit } => {
                 check_axis(width)?;
                 check_axis(height)?;

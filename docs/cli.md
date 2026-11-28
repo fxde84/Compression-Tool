@@ -100,12 +100,15 @@ compression-tool run --job auftrag.json
 | --- | --- |
 | `percent` | `percent` ist eine positive Zahl, etwa 73 oder 73.5. Beide Achsen werden im selben Verhältnis skaliert. |
 | `width`, `height` | `width` bzw. `height` in Pixeln. Die andere Seite wird proportional berechnet. |
+| `short_edge`, `long_edge` | `length` in Pixeln für die kürzere bzw. längere Seite des sichtbar ausgerichteten Fotos. Die andere Seite wird proportional berechnet. |
 | `box` mit `contain` | `width` und `height` begrenzen die Ausgabe. Das Bild wird proportional eingepasst. Das ist die Voreinstellung für eine Box. |
 | `box` mit `pad` | Proportional einpassen und zur exakten Boxgröße mittig mit transparenten Pixeln auffüllen. |
 | `box` mit `crop` | Die Box proportional füllen und mittig auf die exakte Größe zuschneiden. |
 | `box` mit `stretch` | Das Bild auf die exakten Maße strecken. Dabei kann sich das Seitenverhältnis ändern. |
 
-Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je Achse. Standardmäßig begrenzen `percent`, `width`, `height`, `contain` und `pad` die Motivgröße auf das Original. Falls `crop` oder `stretch` eine Vergrößerung benötigt, muss `resize.allow_upscale` ausdrücklich auf `true` stehen.
+Proportionale Maße werden auf ganze Pixel gerundet, mindestens auf 1 Pixel je Achse. Standardmäßig begrenzen `percent`, `width`, `height`, `short_edge`, `long_edge`, `contain` und `pad` die Motivgröße auf das Original. Falls `crop` oder `stretch` eine Vergrößerung benötigt, muss `resize.allow_upscale` ausdrücklich auf `true` stehen.
+
+Das Fotorezept kombiniert zwei Ausgaben mit je 1200 Pixeln Kantenlänge. Aus 4000 × 3000 Pixeln werden bei kurzer Kante 1600 × 1200 und bei langer Kante 1200 × 900. Beim Hochformat wechseln Breite und Höhe entsprechend. Beide Varianten landen in eigenen Ordnern. [Rezept für gemischte Fotoformate](../examples/fotokanten.json)
 
 `resize.resampling` wählt `smooth` oder `nearest`. `smooth` filtert bilinear in linearem Licht. Die Farbwerte werden vor dem Filtern mit Alpha gewichtet, danach durch das gefilterte Alpha geteilt und in den Ausgabefarbraum zurückgerechnet. Für 8-Bit-Quellen ohne ICC verwendet der Kern einen linearen 16-Bit-sRGB-Arbeitspuffer. Bei 16-Bit-Quellen und bei eingebettetem ICC-Profil rechnet er mit 32-Bit-Gleitkommazahlen. Ergibt die Filterung nach Rundung Alpha null, setzt der Kern die Farbkanäle dieses Pixels auf null. `nearest` kopiert die gewählten Originalwerte einschließlich RGB unter Alpha null. Bei unveränderten Motivmaßen übernimmt der Kern die Samples direkt. [fast_image_resize 6.2.0](https://docs.rs/fast_image_resize/6.2.0/fast_image_resize/) · [sRGB-Transferfunktion](https://www.w3.org/TR/css-color-4/#color-conversion-code)
 

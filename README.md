@@ -12,6 +12,8 @@ Für einen kompletten Ordner oder ein ZIP genügt ein gespeichertes Rezept. Das 
 
 Fotostapel lassen sich nach Bildtitel und Aufnahmedatum aus den Metadaten benennen. Das Beispiel erzeugt Namen wie `Sommerreise_2024-02-29_Steg.jpg`. Bei leerem Titel kannst du den ursprünglichen Namen, einen festen Text oder eine laufende Nummer wählen. [Fotorezept](examples/fotonamen.json)
 
+Für gemischte Hoch- und Querformate kannst du pro Ausgabe die kurze oder die lange Kante festlegen. Das Beispiel erzeugt beide Varianten mit 1200 Pixeln in einem Durchlauf. [Kantenrezept](examples/fotokanten.json)
+
 Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools mit den Komponenten C++ Clang-Compiler und ClangCL-Toolset sowie das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif, libaom und libjxl werden beim Bauen in das Programm eingebunden.
 
 ```sh
@@ -64,6 +66,7 @@ python tests/integration/png_cli.py target/release/compression-tool.exe
 python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe
+python tests/integration/edge_resize_cli.py target/release/compression-tool.exe
 python tests/integration/recipe_cli.py target/release/compression-tool.exe
 python tests/integration/photo_recipe_cli.py target/release/compression-tool.exe
 python tests/integration/file_recipe_cli.py target/release/compression-tool.exe

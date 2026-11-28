@@ -57,7 +57,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "jxl": {"bit_depths": [8,16], "lossless": true, "alpha_lossless": true, "icc": true, "exif": true, "xmp": true, "reversible_jpeg": true},
                 "gif": {"animated": true, "animation_output_formats": ["gif"], "max_palette_entries": 256, "alpha": "binary", "delay_unit": "centiseconds", "repeat": "absent_infinite_or_finite", "icc": "rgb", "xmp": true, "lossy_quality": {"min": 0, "max": 100}},
                 "heic": {"input_only": false, "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "bit_depths": [8], "single_primary_image": true, "sdr": true, "container_orientation": true, "icc": true, "exif": true, "xmp": true},
-                "output_formats": ["png", "jpeg", "webp", "tiff", "avif", "heic", "jxl", "gif"], "size_modes": ["percent", "width", "height", "box"],
+                "output_formats": ["png", "jpeg", "webp", "tiff", "avif", "heic", "jxl", "gif"], "size_modes": ["percent", "width", "height", "box", "short_edge", "long_edge"],
                 "png_16bit": {"source_color_types": ["Grayscale", "GrayscaleAlpha", "Rgb", "Rgba"], "output_formats": ["png", "tiff", "jxl"], "output_bit_depth": 16},
                 "avif": {"output_only": true, "animated": false, "bit_depths": [8], "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "max_axis": 32768},
                 "tiff": {"pages": 1, "bit_depths": [8, 16], "color": ["gray", "gray_alpha", "rgb", "rgba"], "alpha": "unassociated", "write_compression": "deflate", "orientation": true, "icc": true, "xmp": true, "exif_copy": false},

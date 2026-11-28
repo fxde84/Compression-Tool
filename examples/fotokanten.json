@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "name": "{name}_{width}x{height}",
+  "outputs": [
+    {"folder": "Kurze Kante", "format": "png", "resize": {"size": {"mode": "short_edge", "length": 1200}}},
+    {"folder": "Lange Kante", "format": "png", "resize": {"size": {"mode": "long_edge", "length": 1200}}}
+  ]
+}

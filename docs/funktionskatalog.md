@@ -61,7 +61,7 @@ Beim 192 × 192 Pixel großen Referenzfoto ergab der lokale Lauf mit dem schnell
 
 ## Gemeinsame Bedien- und Abnahmeregeln
 
-- Größenmodi umfassen Original, Prozent, Breite, Höhe, genaue Maße und Begrenzungsbox. Boxen unterstützen Einpassen, Auffüllen, Zuschneiden und bewusstes Strecken. Standardmäßig bleiben die Proportionen erhalten. Hochskalieren ist wählbar.
+- Größenmodi umfassen Original, Prozent, Breite, Höhe, kurze und lange Kante, genaue Maße und Begrenzungsbox. Boxen unterstützen Einpassen, Auffüllen, Zuschneiden und bewusstes Strecken. Standardmäßig bleiben die Proportionen erhalten. Hochskalieren ist wählbar.
 - Der Auftragsplan zeigt Zielpfade, Kollisionen und ungeeignete Formatkombinationen vor dem Schreiben. Bestehende Ziele standardmäßig überspringen. Nur validierte temporäre Dateien als Ergebnis übernehmen.
 - Größenänderung, Formatwechsel und Kompression im Bericht getrennt ausweisen. Einzelfehler, Abbruch und Wiederholung anhand eines Stapels prüfen. Erfolgreiche Ausgaben bei Teilfehlern behalten.
 - Desktop, CLI und MCP mit demselben Rezept vergleichen. Den Icon Katalog später als optionales Profil mit eigenen Größen und Benennungsregeln ergänzen.
@@ -100,11 +100,11 @@ Für den Nachtlauf erfasst ein Test die Anforderung an das Betriebssystem. Bei g
 
 **Vorschlag für Teilfehler und Abbruch.** Die App bleibt in diesem Fall mit Eingabeliste und Ergebnisbericht geöffnet, damit der Anwender die betroffenen Bilder prüfen und den Auftrag fortsetzen kann.
 
-### Geplante Größenmodi „Kurze Kante“ und „Lange Kante“
+### Größenmodi „Kurze Kante“ und „Lange Kante“
 
 Für jede Ausgabe lässt sich die gewünschte Länge der kürzeren oder der längeren Bildseite in Pixeln vorgeben. Das Rezept bestimmt die betreffende Seite für jedes Original anhand seiner sichtbaren Maße und berechnet die andere Seite proportional. Die bestehende Einstellung zum Hochskalieren gilt auch für diese beiden Modi. Bei quadratischen Quellen ergeben beide dieselben Maße.
 
-**Geplante Abnahme.** Ein Stapel enthält je ein Foto im Quer- und Hochformat. Für beide Fotos werden mit einem Start zwei Ausgaben erzeugt. Vorschau und gespeicherte Bildmaße müssen folgende Werte in Pixeln ergeben.
+**Abnahme im Bildkern und in der CLI.** Ein Rezept erzeugt mit einem Start je zwei Ausgaben für ein Foto im Querformat und eines im Hochformat. Der Test vergleicht die Zielmaße und Namen aus der Vorschau mit den dekodierten PNGs und prüft die Bildausschnitte anhand bekannter Farbstellen. Weitere Referenzen prüfen EXIF-Drehung, quadratische Quellen, Rundung und die Freigabe zum Hochskalieren. [Fotorezept](../examples/fotokanten.json) · [Referenztest](../tests/integration/edge_resize_cli.py)
 
 | Vorgabe | Original 4000 × 3000 | Original 3000 × 4000 |
 | --- | --- | --- |
