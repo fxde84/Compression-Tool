@@ -53,6 +53,8 @@ jobs:
         run: python tests/integration/resize16_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Fotorezepte mit EXIF, XMP und fehlenden Bildtiteln prüfen
         run: python tests/integration/photo_recipe_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Dateidatum und Dateigröße für Namensrezepte prüfen
+        run: python tests/integration/file_recipe_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: ICC-Farbdarstellung, Farbtiefe und Alpha prüfen
         run: python tests/integration/icc_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Einseitige TIFFs mit 8 und 16 Bit unabhängig prüfen

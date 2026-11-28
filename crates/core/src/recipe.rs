@@ -1,11 +1,15 @@
+mod file_info;
+
 use crate::{
     JobPlan, Output, Preset, Resampling, ResizeSettings, Size, Source, check_destination,
     extension, job, read_source, source_from_reader,
 };
 use anyhow::{Context, Result, bail, ensure};
+use file_info::FileDates;
 use serde::Deserialize;
 use std::{
     fs::{self, File},
+    io::{Read, Seek},
     num::NonZeroU8,
     path::{Path, PathBuf},
     sync::Arc,
@@ -168,6 +172,7 @@ fn relative_path(name: &str) -> Result<PathBuf> {
 }
 
 pub(crate) struct PackName {
+    file_dates: FileDates,
     template: Arc<Template>,
     photo: Arc<PhotoNaming>,
     relative: PathBuf,
@@ -224,7 +229,7 @@ impl<'a> Target<'a> {
                 .extension()
                 .and_then(|s| s.to_str())
                 .context("Dateiendung fehlt")?;
-            let stem = n.render(ext, original, output, photo)?;
+            let stem = n.render(ext, original, output, photo, source.bytes.len())?;
             return check_destination(
                 &source.path,
                 &self.path.with_file_name(format!("{stem}.{ext}")),
@@ -248,6 +253,7 @@ impl PackName {
         original: (u32, u32),
         output: (u32, u32),
         photo: &crate::photo::Values,
+        source_bytes: usize,
     ) -> Result<String> {
         let mut name = String::new();
         for part in &self.template.0 {
@@ -294,6 +300,19 @@ impl PackName {
                         "original_width" => original.0.to_string(),
                         "original_height" => original.1.to_string(),
                         "index" => self.index.to_string(),
+                        "created_date" => self
+                            .file_dates
+                            .created
+                            .context("Erstellungsdatum der Quelldatei fehlt")?
+                            .to_string(),
+                        "accessed_date" => self
+                            .file_dates
+                            .accessed
+                            .context("Zugriffsdatum der Quelldatei fehlt")?
+                            .to_string(),
+                        "size_bytes" => source_bytes.to_string(),
+                        "size_kb" => file_info::decimal_size(source_bytes, 1000),
+                        "size_auto" => file_info::auto_size(source_bytes),
                         "date" => self.time.date().to_string(),
                         "time" => format!(
                             "{:02}-{:02}-{:02}",
@@ -318,14 +337,19 @@ pub(crate) struct SourceReader {
     archive: Option<(PathBuf, ZipArchive<File>)>,
 }
 
+fn open_archive<R: Read + Seek>(reader: R) -> Result<ZipArchive<R>> {
+    let archive = ZipArchive::new(reader).context("ZIP-Verzeichnis lesen")?;
+    ensure!(
+        !archive.has_duplicate_names(),
+        "ZIP enthält mehrfach denselben Eintragsnamen"
+    );
+    Ok(archive)
+}
+
 impl SourceReader {
     fn archive(&mut self, path: &Path) -> Result<&mut ZipArchive<File>> {
         if self.archive.as_ref().is_none_or(|(p, _)| p != path) {
-            let archive = ZipArchive::new(File::open(path)?).context("ZIP-Verzeichnis lesen")?;
-            ensure!(
-                !archive.has_duplicate_names(),
-                "ZIP enthält mehrfach denselben Eintragsnamen"
-            );
+            let archive = open_archive(File::open(path)?)?;
             self.archive = Some((path.to_owned(), archive));
         }
         Ok(&mut self.archive.as_mut().unwrap().1)
@@ -354,12 +378,18 @@ impl SourceReader {
 }
 
 struct Entry {
+    dates: FileDates,
     path: PathBuf,
     relative: PathBuf,
     member: Option<String>,
 }
 
-fn folder_entries(root: &Path, excluded: &[PathBuf], cancelled: &AtomicBool) -> Result<Vec<Entry>> {
+fn folder_entries(
+    root: &Path,
+    excluded: &[PathBuf],
+    need_dates: bool,
+    cancelled: &AtomicBool,
+) -> Result<Vec<Entry>> {
     let mut pending = vec![root.to_owned()];
     let mut entries = Vec::new();
     while let Some(dir) = pending.pop() {
@@ -386,6 +416,15 @@ fn folder_entries(root: &Path, excluded: &[PathBuf], cancelled: &AtomicBool) -> 
                 }
             } else if ty.is_file() && image_extension(&extension(&path)) {
                 entries.push(Entry {
+                    dates: if need_dates {
+                        FileDates::from_metadata(
+                            &item.metadata().with_context(|| {
+                                format!("Dateiangaben lesen: {}", path.display())
+                            })?,
+                        )
+                    } else {
+                        FileDates::default()
+                    },
                     relative: path.strip_prefix(root)?.into(),
                     path,
                     member: None,
@@ -396,9 +435,9 @@ fn folder_entries(root: &Path, excluded: &[PathBuf], cancelled: &AtomicBool) -> 
     Ok(entries)
 }
 
-fn zip_entries(path: &Path, cancelled: &AtomicBool) -> Result<Vec<Entry>> {
-    let mut reader = SourceReader::default();
-    let zip = reader.archive(path)?;
+fn zip_entries(path: &Path, need_dates: bool, cancelled: &AtomicBool) -> Result<Vec<Entry>> {
+    let file = File::open(path)?;
+    let mut zip = open_archive(&file)?;
     let mut entries = Vec::new();
     let mut names = std::collections::HashSet::new();
     for i in 0..zip.len() {
@@ -421,6 +460,12 @@ fn zip_entries(path: &Path, cancelled: &AtomicBool) -> Result<Vec<Entry>> {
             relative.display()
         );
         entries.push(Entry {
+            dates: if need_dates {
+                FileDates::from_zip(&mut zip, i, &file)
+                    .with_context(|| format!("Dateiangaben im ZIP lesen: {member}"))?
+            } else {
+                FileDates::default()
+            },
             path: path.to_owned(),
             relative,
             member: Some(member),
@@ -482,6 +527,9 @@ pub fn plan_recipe(
         folders.push((folder, Arc::new(template)));
     }
     let is_folder = input.is_dir();
+    let need_dates = folders
+        .iter()
+        .any(|(_, t)| t.uses(&["created_date", "accessed_date"]));
     let mut entries = if is_folder {
         let input_key = job::path_key(&input)?;
         let excludes = if input_key == root {
@@ -492,13 +540,13 @@ pub fn plan_recipe(
         } else {
             vec![root.clone()]
         };
-        folder_entries(&input, &excludes, cancelled)?
+        folder_entries(&input, &excludes, need_dates, cancelled)?
     } else {
         ensure!(
             extension(&input) == "zip",
             "Rezeptquelle muss ein Ordner oder ZIP sein"
         );
-        zip_entries(&input, cancelled)?
+        zip_entries(&input, need_dates, cancelled)?
     };
     if cancelled.load(Ordering::Relaxed) {
         return Ok(None);
@@ -544,6 +592,7 @@ pub fn plan_recipe(
                 destination.set_extension(ext);
             }
             let naming = PackName {
+                file_dates: e.dates,
                 template: Arc::clone(template),
                 photo: Arc::clone(&photo),
                 relative: e.relative.clone(),

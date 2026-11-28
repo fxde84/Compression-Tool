@@ -71,7 +71,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
             },
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
-            "recipe": {"schema_version": 1, "input": ["folder","zip"], "recursive": true, "preserve_folders_default": true, "name_tokens": ["name","folder","format","width","height","original_width","original_height","index","date","time","batch_title","title","capture_date","capture_time"], "export_clock": "UTC", "missing_title": ["original_name","text","index"], "missing_title_default": "original_name"},
+            "recipe": {"schema_version": 1, "input": ["folder","zip"], "recursive": true, "preserve_folders_default": true, "name_tokens": ["name","folder","format","width","height","original_width","original_height","index","date","time","batch_title","title","capture_date","capture_time","created_date","accessed_date","size_bytes","size_kb","size_auto"], "export_clock": "UTC", "file_date_clock": "UTC", "size_unit_base": 1000, "missing_title": ["original_name","text","index"], "missing_title_default": "original_name"},
             "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true},
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),

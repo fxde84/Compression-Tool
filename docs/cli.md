@@ -135,6 +135,9 @@ Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Au
 | `{date}`, `{time}` | Datum als `JJJJ-MM-TT` und Zeit als `HH-MM-SS` in UTC, einmal während der Planung bestimmt. |
 | `{batch_title}`, `{title}` | Im Rezept eingetragener Stapeltitel (`batch_title`) und Bildtitel des einzelnen Fotos. |
 | `{capture_date}`, `{capture_time}` | Aufnahmedatum als `JJJJ-MM-TT` und Ortszeit der Kamera als `HH-MM-SS`. Ein im Foto gespeicherter Zeitzonenversatz verschiebt den Tag im Dateinamen nicht. |
+| `{created_date}`, `{accessed_date}` | Erstellungsdatum und letzter Zugriff der Quelldatei als `JJJJ-MM-TT` in UTC. |
+| `{size_bytes}`, `{size_kb}` | Größe der ursprünglichen Bilddatei als Zahl in Byte oder dezimalen Kilobyte (1 kB = 1.000 Byte). |
+| `{size_auto}` | Größe mit Einheit, z. B. `999B`, `12.34kB` oder `1.5MB`. Die Einheit wechselt bei 1.000 und 1.000.000 Byte. Nachkommastellen mit Punkt erhalten den exakten Wert. |
 
 Freitext und Trennzeichen können an jeder Stelle stehen. `{{` und `}}` ergeben geschriebene Klammern. [Reproduzierbarer Pack-Test](../tests/integration/recipe_cli.py)
 
@@ -149,6 +152,10 @@ Das Fotorezept erzeugt beispielsweise `Sommerreise_2024-02-29_Steg.jpg`. Bei feh
 Die CLI liest den XMP-Bildtitel (`dc:title`, bevorzugt `x-default`), danach den EXIF-Windows-Titel (`XPTitle`) und die EXIF-Bildbeschreibung (`ImageDescription`). Für die Aufnahme gilt zuerst EXIF `DateTimeOriginal`, danach XMP `exif:DateTimeOriginal` und `photoshop:DateCreated`. Die Namensbildung verwendet die Metadaten der Eingabe auch bei einem Export, der diese Angaben entfernt. Bei widersprüchlichen XMP-Namensfeldern gilt die XMP-Konfliktregel der Ausgabe.
 
 Fehlt ein angefordertes Aufnahmedatum oder enthält das Foto nur ein Datum, obwohl das Rezept auch eine Uhrzeit verlangt, meldet die Vorschau die betroffene Datei. Ebenso zeigt sie unzulässige Zeichen und doppelte Zielnamen vor dem Schreiben an. [Referenztest für Fotorezepte](../tests/integration/photo_recipe_cli.py)
+
+Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 erstellte Datei mit 12.340 Byte beispielsweise `Steg_2024-06-08_12.34kB.jpg`. Beim Einlesen eines Ordners erfasst das Programm die Dateidaten vor dem ersten Bildzugriff. Ein gespeicherter Plan hält den angezeigten Namen auch dann fest, wenn das Betriebssystem den letzten Zugriff später aktualisiert. Ein neuer Rezeptlauf liest die dann geltenden Angaben.
+
+Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
 
 ### Formate bei Größenänderungen
 

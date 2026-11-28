@@ -137,6 +137,8 @@ Für den Baustein „Bildtitel“ speichert jedes Rezept die Auswahl „Bei fehl
 
 Updates können die Auswahl der Namensbausteine erweitern. Ein gespeichertes Rezept erzeugt nach einem Update bei gleichen Eingabewerten dieselben Dateinamen. Ein neuer Baustein wirkt sich erst aus, wenn der Anwender ihn in die Vorlage einfügt.
 
+Erstellungsdatum, letzter Zugriff und Größe der Quelldatei sind in den Namensrezepten verfügbar. Die Größe lässt sich als Bytezahl, als dezimale Kilobytezahl oder automatisch mit Einheit einsetzen. Die Abnahme umfasst sieben Referenzgrößen an den Einheitenwechseln, feste Zeitangaben im ZIP und den Export aus einem gespeicherten Plan nach geändertem Zugriffsdatum. [Bausteine und Beispiel](cli.md#mehrgrößen-rezepte-für-ordner-und-zip) · [Referenztest](../tests/integration/file_recipe_cli.py)
+
 **Geplante Abnahme**
 
 Zwei Kamerafotos erhalten den gemeinsamen Stapeltitel „Sommerreise“. Ihre Metadatentitel lauten „Steg“ und „Hafen“, das frei eingetragene Stichwort lautet „Web“. Die Vorlage aus Stapeltitel, Bildtitel und Stichwort mit Unterstrichen ergibt bei JPEG-Ausgabe `Sommerreise_Steg_Web.jpg` und `Sommerreise_Hafen_Web.jpg`. Nach dem Speichern und erneuten Öffnen wird die Reihenfolge geändert und ein Datumsbaustein ergänzt. An Fotos mit unterschiedlichem Aufnahmedatum und gleichem Exportdatum müssen Vorschau und Ausgabe jeweils das gewählte Datum zeigen.
