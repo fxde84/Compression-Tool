@@ -89,6 +89,18 @@ impl EmbeddedPacket {
 }
 
 impl Source {
+    pub fn photo_text(
+        &self,
+        key: (&'static str, &'static str),
+        policy: XmpConflict,
+    ) -> Result<Option<String>> {
+        reconcile::name_text(
+            &self.packet.text,
+            self.second.as_ref().map(|s| s.packet.text.as_str()),
+            key,
+            policy,
+        )
+    }
     fn orientations(&self) -> (Option<u8>, Option<u8>) {
         (
             self.packet.orientation,

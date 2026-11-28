@@ -10,6 +10,8 @@ Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP
 
 Für einen kompletten Ordner oder ein ZIP genügt ein gespeichertes Rezept. Das Beispiel erzeugt in einem Lauf vier PNG-Größen. Aus `Audio/mute.png` und `Video/mute.png` entstehen je Größe zwei Dateien mit ihren ursprünglichen Namen. Die Vorschau zeigt die Zielpfade und Maße. [Mehrgrößen-Rezept](examples/mehrgroessen.json) · [Rezepte verwenden](docs/cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
 
+Fotostapel lassen sich nach Bildtitel und Aufnahmedatum aus den Metadaten benennen. Das Beispiel erzeugt Namen wie `Sommerreise_2024-02-29_Steg.jpg`. Bei leerem Titel kannst du den ursprünglichen Namen, einen festen Text oder eine laufende Nummer wählen. [Fotorezept](examples/fotonamen.json)
+
 Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools mit den Komponenten C++ Clang-Compiler und ClangCL-Toolset sowie das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif, libaom und libjxl werden beim Bauen in das Programm eingebunden.
 
 ```sh
@@ -63,6 +65,7 @@ python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe
 python tests/integration/recipe_cli.py target/release/compression-tool.exe
+python tests/integration/photo_recipe_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe
 python tests/integration/avif_cli.py target/release/compression-tool.exe

@@ -177,6 +177,18 @@ fn inspect_metadata(data: &[u8], expected: Option<&Metadata>) -> Result<Fingerpr
     })
 }
 
+pub fn naming_metadata(data: &[u8]) -> Result<Metadata> {
+    let mut decoder = png::Decoder::new(Cursor::new(data));
+    decoder.set_limits(png::Limits { bytes: MAX_BYTES });
+    let mut reader = decoder.read_info()?;
+    reader.finish()?;
+    Ok(Metadata {
+        exif: reader.info().exif_metadata.as_deref().map(<[u8]>::to_vec),
+        xmp: xmp_bytes(reader.info())?,
+        ..Default::default()
+    })
+}
+
 pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Metadata)> {
     metadata_hash(data)?;
     let mut chunks = &data[SIGNATURE.len()..];

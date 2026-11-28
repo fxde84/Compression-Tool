@@ -340,14 +340,10 @@ pub(crate) struct ResizeSource {
     intent: png::SrgbRenderingIntent,
     format: &'static str,
     icc: Option<IccProfile>,
-    exif: Option<crate::exif::Exif>,
-    xmp: Option<crate::xmp::Source>,
+    tags: crate::photo::Tags,
 }
 
 impl ResizeSource {
-    pub(crate) fn visible_size(&self) -> (u32, u32) {
-        (self.image.pixels.width(), self.image.pixels.height())
-    }
     pub(crate) fn read(source: &Source) -> Result<Self> {
         let bytes = &source.bytes;
         ensure!(
@@ -387,15 +383,13 @@ impl ResizeSource {
                 let (image, intent, metadata) = png_image::for_resize(bytes)?;
                 (image, intent, "png", metadata)
             };
-        let exif = metadata.exif.map(crate::exif::Exif::parse).transpose()?;
-        let embedded = exif.as_ref().and_then(crate::exif::Exif::embedded_xmp);
+        let tags = crate::photo::Tags::parse(metadata.exif, metadata.xmp)?;
         let exif_orientation =
-            tiff_orientation.or_else(|| exif.as_ref().and_then(|e| e.orientation));
-        let xmp = crate::xmp::read_sources(metadata.xmp, embedded)?;
+            tiff_orientation.or_else(|| tags.exif.as_ref().and_then(|e| e.orientation));
         // Rotate once when all outputs share the same display orientation. Otherwise
         // keep the encoded layout so each target can select its own reference.
         let raster_orientation = exif_orientation
-            .or_else(|| xmp.as_ref().and_then(|p| p.common_orientation()))
+            .or_else(|| tags.xmp.as_ref().and_then(|p| p.common_orientation()))
             .unwrap_or(1);
         if format != "heic" && raster_orientation != 1 {
             image.pixels = crate::exif::orient(&image.pixels, raster_orientation);
@@ -416,8 +410,7 @@ impl ResizeSource {
             intent,
             format,
             icc,
-            exif,
-            xmp,
+            tags,
         })
     }
 
@@ -490,12 +483,12 @@ impl ResizeSource {
     ) -> Result<(Metadata, &[XmpConflictDetail])> {
         let mut result = Metadata::default();
         if settings.exif
-            && let Some(exif) = &self.exif
+            && let Some(exif) = &self.tags.exif
         {
             result.exif = exif.normalized(width, height)?;
         }
         if settings.xmp
-            && let Some(source) = &self.xmp
+            && let Some(source) = &self.tags.xmp
         {
             let (bytes, conflicts) = source.normalized(settings.xmp_conflict, width, height)?;
             result.xmp = Some(bytes);
@@ -524,6 +517,7 @@ impl ResizeSource {
             exif_orientation
         };
         let xmp_orientation = self
+            .tags
             .xmp
             .as_ref()
             .map(|xmp| xmp.orientation(settings.metadata, rotation_hint))
@@ -537,8 +531,9 @@ impl ResizeSource {
         );
         let geometry = settings.geometry(width, height, pixels.pixel_type(), self.icc.is_some())?;
         let (output_width, output_height) = geometry.output;
+        let photo = target.photo_values(source, &self.tags, settings.metadata.xmp_conflict)?;
         let (destination, destination_exists) =
-            target.resolve(source, (width, height), geometry.output)?;
+            target.resolve(source, (width, height), geometry.output, &photo)?;
         let (metadata, conflicts) =
             self.output_metadata(settings.metadata, output_width, output_height)?;
         if settings.resampling == Resampling::Smooth && geometry.content != (width, height) {
@@ -680,7 +675,7 @@ impl ResizeSource {
                 gif_timing,
                 output_width,
                 output_height,
-                exif_orientation: exif_orientation.or_else(|| self.exif.as_ref().map(|_| 1)),
+                exif_orientation: exif_orientation.or_else(|| self.tags.exif.as_ref().map(|_| 1)),
                 xmp_orientation,
                 applied_orientation,
                 heic_container_orientation: (self.format == "heic").then_some(true),
@@ -702,6 +697,7 @@ impl ResizeSource {
                     )
                 },
                 xmp_orientation_conflict: self
+                    .tags
                     .xmp
                     .as_ref()
                     .and_then(|xmp| xmp.orientation_conflict()),

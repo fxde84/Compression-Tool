@@ -7,6 +7,7 @@ mod icc;
 mod job;
 mod jpeg_image;
 mod jxl_image;
+mod photo;
 mod png_image;
 mod recipe;
 mod resize;
@@ -130,6 +131,7 @@ pub struct Prepared {
 }
 
 struct Source {
+    naming_tags: std::cell::OnceCell<photo::Tags>,
     path: PathBuf,
     archive_member: Option<String>,
     bytes: Vec<u8>,
@@ -198,6 +200,7 @@ fn source_from_reader(
         "AVIF ist derzeit als Ausgabeformat verfügbar. AVIF-Eingabe wird noch nicht unterstützt"
     );
     Ok(Source {
+        naming_tags: Default::default(),
         sha256: format!("{:x}", Sha256::digest(&source_bytes)),
         path: source,
         archive_member,
@@ -360,23 +363,42 @@ fn prepare_original(
             _ => (),
         }
     }
-    let visible = if target.needs_dimensions() {
-        match &reference {
-            Reference::RestoredJpeg(bytes) => {
-                let restored = source_from_reader(
-                    source.path.clone(),
-                    None,
-                    bytes.as_slice(),
-                    bytes.len() as u64,
-                )?;
-                resize::ResizeSource::read(&restored)?.visible_size()
-            }
-            _ => resize::ResizeSource::read(source)?.visible_size(),
-        }
-    } else {
-        (width, height)
-    };
-    let (destination, destination_exists) = target.resolve(source, visible, visible)?;
+    let mut visible = (width, height);
+    let mut photo = photo::Values::default();
+    if target.needs_dimensions() || target.needs_photo() {
+        let tags = if let Some(tags) = source.naming_tags.get() {
+            tags
+        } else {
+            let metadata = match &reference {
+                Reference::RestoredJpeg(bytes) => jpeg_image::naming_metadata(bytes)?,
+                Reference::Jpeg(_) | Reference::ArchiveJpeg => {
+                    jpeg_image::naming_metadata(source_bytes)?
+                }
+                Reference::Png(_) => png_image::naming_metadata(source_bytes)?,
+                Reference::Webp(image) => Metadata {
+                    exif: image
+                        .metadata
+                        .exif
+                        .as_deref()
+                        .map(|b| b.strip_prefix(b"Exif\0\0").unwrap_or(b).to_vec()),
+                    xmp: image.metadata.xmp.clone(),
+                    ..Default::default()
+                },
+                Reference::Resize(_) => unreachable!(),
+            };
+            let tags = photo::Tags::parse(metadata.exif, metadata.xmp)?;
+            source.naming_tags.get_or_init(|| tags)
+        };
+        let orientation = tags
+            .exif
+            .as_ref()
+            .and_then(|e| e.orientation)
+            .or_else(|| tags.xmp.as_ref().and_then(xmp::Source::common_orientation))
+            .unwrap_or(1);
+        visible = exif::oriented_size(width, height, orientation);
+        photo = target.photo_values(source, tags, XmpConflict::Error)?;
+    }
+    let (destination, destination_exists) = target.resolve(source, visible, visible, &photo)?;
     let plan = Plan {
         schema_version: 1,
         operation,

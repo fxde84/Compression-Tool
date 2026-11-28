@@ -133,8 +133,22 @@ Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Au
 | `{width}`, `{height}`, `{format}` | Sichtbare Zielmaße und Dateiendung der Ausgabe. |
 | `{index}` | Nummer der Quelle ab eins, sortiert nach relativem Pfad. Alle Größen derselben Quelle teilen sich die Nummer. |
 | `{date}`, `{time}` | Datum als `JJJJ-MM-TT` und Zeit als `HH-MM-SS` in UTC, einmal während der Planung bestimmt. |
+| `{batch_title}`, `{title}` | Im Rezept eingetragener Stapeltitel (`batch_title`) und Bildtitel des einzelnen Fotos. |
+| `{capture_date}`, `{capture_time}` | Aufnahmedatum als `JJJJ-MM-TT` und Ortszeit der Kamera als `HH-MM-SS`. Ein im Foto gespeicherter Zeitzonenversatz verschiebt den Tag im Dateinamen nicht. |
 
 Freitext und Trennzeichen können an jeder Stelle stehen. `{{` und `}}` ergeben geschriebene Klammern. [Reproduzierbarer Pack-Test](../tests/integration/recipe_cli.py)
+
+Das Fotorezept erzeugt beispielsweise `Sommerreise_2024-02-29_Steg.jpg`. Bei fehlendem oder leerem Bildtitel setzt es für das zweite Foto `002` ein. Über `missing_title` lässt sich der Ersatz für den ganzen Stapel speichern. [Fotorezept zum Anpassen](../examples/fotonamen.json)
+
+| Einstellung im Rezept | Ersatz für den Titel von `DSC_4822.jpg` |
+| --- | --- |
+| `{"use":"original_name"}` (Voreinstellung) | `DSC_4822` |
+| `{"use":"text","text":"Foto"}` | `Foto` |
+| `{"use":"index","digits":3}` | `002`, wenn es das zweite Foto im Stapel ist. Die Mindestanzahl an Stellen ist einstellbar. |
+
+Die CLI liest den XMP-Bildtitel (`dc:title`, bevorzugt `x-default`), danach den EXIF-Windows-Titel (`XPTitle`) und die EXIF-Bildbeschreibung (`ImageDescription`). Für die Aufnahme gilt zuerst EXIF `DateTimeOriginal`, danach XMP `exif:DateTimeOriginal` und `photoshop:DateCreated`. Die Namensbildung verwendet die Metadaten der Eingabe auch bei einem Export, der diese Angaben entfernt. Bei widersprüchlichen XMP-Namensfeldern gilt die XMP-Konfliktregel der Ausgabe.
+
+Fehlt ein angefordertes Aufnahmedatum oder enthält das Foto nur ein Datum, obwohl das Rezept auch eine Uhrzeit verlangt, meldet die Vorschau die betroffene Datei. Ebenso zeigt sie unzulässige Zeichen und doppelte Zielnamen vor dem Schreiben an. [Referenztest für Fotorezepte](../tests/integration/photo_recipe_cli.py)
 
 ### Formate bei Größenänderungen
 

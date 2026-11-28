@@ -14,6 +14,127 @@ type Name<'a> = (&'a str, &'a str);
 type Fields<'a> = BTreeMap<Name<'a>, Value<'a>>;
 type Subjects<'a> = BTreeMap<String, Fields<'a>>;
 
+// Inspect only the requested naming field. A conflict in an unrelated property
+// matters when copying the packet, but need not prevent using its title.
+fn naming_fields<'a>(
+    doc: &'a roxmltree::Document<'_>,
+    key: Name<'a>,
+    budget: &mut usize,
+) -> Result<Subjects<'a>> {
+    let mut found = Subjects::new();
+    let rdf = rdf_root(doc)?;
+    if rdf.has_tag_name((RDF, "RDF")) && !rdf.children().any(|n| n.is_element()) {
+        return Ok(found);
+    }
+    for desc in descriptions(rdf)? {
+        let subject = iri(desc, desc.attribute((RDF, "about")).unwrap_or(""), budget)?;
+        let fields = found.entry(subject).or_default();
+        if let Some(v) = desc.attribute(key) {
+            insert(
+                fields,
+                key,
+                literal(desc, v.into(), budget)?,
+                &mut Resolution::default(),
+            )?;
+        }
+        for child in desc.children().filter(|n| n.has_tag_name(key)) {
+            ensure!(
+                child
+                    .descendants()
+                    .filter(Node::is_element)
+                    .all(|n| n.ancestors().nth(64).is_none()),
+                "XMP-Namensfeld zu tief verschachtelt"
+            );
+            insert(
+                fields,
+                key,
+                value(child, budget)?,
+                &mut Resolution::default(),
+            )?;
+        }
+    }
+    Ok(found)
+}
+
+impl Value<'_> {
+    fn name_text(&self) -> Result<Option<&str>> {
+        match self {
+            Self::Literal { text, .. } => Ok(Some(text.trim()).filter(|v| !v.is_empty())),
+            Self::Record(f) => f
+                .get(&(RDF, "value"))
+                .context("XMP-Namensfeld ohne Textwert")?
+                .name_text(),
+            Self::Languages(items) => {
+                for item in items.get("x-default").into_iter().chain(items.values()) {
+                    if let Some(s) = item.name_text()? {
+                        return Ok(Some(s));
+                    }
+                }
+                Ok(None)
+            }
+            Self::Alternatives(items) => {
+                for item in items {
+                    if let Some(s) = item.name_text()? {
+                        return Ok(Some(s));
+                    }
+                }
+                Ok(None)
+            }
+            _ => bail!("XMP-Namensfeld enthält keinen Text"),
+        }
+    }
+}
+
+pub(super) fn name_text(
+    native: &str,
+    embedded: Option<&str>,
+    key: Name<'static>,
+    policy: XmpConflict,
+) -> Result<Option<String>> {
+    let first = document(native)?;
+    let second = embedded.map(document).transpose()?;
+    let mut budget = 4 * MAX_BYTES;
+    let mut left = naming_fields(&first, key, &mut budget)?;
+    let mut right = second
+        .as_ref()
+        .map(|doc| naming_fields(doc, key, &mut budget))
+        .transpose()?
+        .unwrap_or_default();
+    // An empty about denotes the image itself. A sole named subject is also
+    // unambiguous. Never combine a linked resource's title with the image.
+    if left.values().chain(right.values()).all(|f| f.is_empty()) {
+        return Ok(None);
+    }
+    let subject = if left.contains_key("") || right.contains_key("") {
+        String::new()
+    } else {
+        let mut keys = left.keys().chain(right.keys());
+        let Some(subject) = keys.next() else {
+            return Ok(None);
+        };
+        ensure!(
+            keys.all(|k| k == subject),
+            "XMP hat mehrere Subjekte ohne eindeutige Bildbeschreibung"
+        );
+        subject.clone()
+    };
+    let mut fields = left.remove(&subject).unwrap_or_default();
+    let supplement = right.remove(&subject).unwrap_or_default();
+    let mut resolution = Resolution {
+        policy,
+        subject: Some(subject.into()),
+        ..Default::default()
+    };
+    merge_fields(&mut fields, supplement, &mut resolution)?;
+    resolution.check()?;
+    Ok(fields
+        .get(&key)
+        .map(Value::name_text)
+        .transpose()?
+        .flatten()
+        .map(str::to_owned))
+}
+
 #[derive(Default)]
 struct Resolution {
     policy: XmpConflict,
@@ -223,6 +344,18 @@ impl<'a> Value<'a> {
 }
 
 impl Resolution {
+    fn check(&mut self) -> Result<()> {
+        if let Some(message) = self.first_error.take() {
+            return Err(XmpConflictError {
+                message,
+                conflicts: std::mem::take(&mut self.conflicts),
+                orientation: None,
+                destination: Default::default(),
+            }
+            .into());
+        }
+        Ok(())
+    }
     fn record<'a>(&mut self, left: &mut Value<'a>, right: Value<'a>) -> Result<()> {
         let Some(subject) = &self.subject else {
             bail!("{}", left.disagreement(&right));
@@ -576,15 +709,7 @@ pub(super) fn merge(
         )
         .with_context(|| format!("RDF-Bildbeschreibung {subject:?}"))?;
     }
-    if let Some(message) = resolution.first_error {
-        return Err(XmpConflictError {
-            message,
-            conflicts: resolution.conflicts,
-            orientation: None,
-            destination: Default::default(),
-        }
-        .into());
-    }
+    resolution.check()?;
     Ok((serialize(combined)?, resolution.conflicts))
 }
 

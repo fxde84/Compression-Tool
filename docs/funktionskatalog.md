@@ -133,6 +133,8 @@ Für Bildmaße stehen vier getrennte Namensbausteine zur Auswahl. Originalbreite
 
 Für den Baustein „Bildtitel“ speichert jedes Rezept die Auswahl „Bei fehlendem Bildtitel verwenden“. Zur Wahl stehen der ursprüngliche Dateiname ohne Endung, ein selbst eingegebener Ersatztext und die laufende Nummer des Fotos im Stapel. Vorhandene Titel haben Vorrang. Fehlt der Titel oder enthält er nur Leerraum, zeigt die Vorschau den Namen mit dem gewählten Ersatz.
 
+**Im Bildkern und in der CLI umgesetzt.** Das Fotorezept liest Bildtitel und Aufnahmezeitpunkt aus EXIF und XMP. Der Referenztest prüft zwei Aufnahmetage, ein gemeinsames Exportdatum, alle drei Ersatzregeln, den Export aus einem ZIP sowie den Formatwechsel mit entfernten Metadaten. Er vergleicht die Vorschau mit den tatsächlich geschriebenen Dateien. [Fotorezept](../examples/fotonamen.json) · [Referenztest](../tests/integration/photo_recipe_cli.py)
+
 Updates können die Auswahl der Namensbausteine erweitern. Ein gespeichertes Rezept erzeugt nach einem Update bei gleichen Eingabewerten dieselben Dateinamen. Ein neuer Baustein wirkt sich erst aus, wenn der Anwender ihn in die Vorlage einfügt.
 
 **Geplante Abnahme**

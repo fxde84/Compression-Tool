@@ -21,7 +21,14 @@ struct Markers {
 
 // Read marker boundaries even between progressive scans. A byte-stuffed FF or
 // restart marker inside entropy data does not introduce a metadata segment.
-fn scan_markers(data: &[u8], resizing: bool) -> Result<Markers> {
+#[derive(Clone, Copy, PartialEq)]
+enum MarkerUse {
+    Fingerprint,
+    Naming,
+    Resize,
+}
+
+fn scan_markers(data: &[u8], purpose: MarkerUse) -> Result<Markers> {
     let mut rest = data
         .strip_prefix(&[0xff, 0xd8])
         .context("JPEG-Signatur fehlt")?;
@@ -100,7 +107,10 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<Markers> {
                 frame = true;
             }
             0xe0..=0xef | 0xfe => {
-                if resizing && code == 0xe2 && body.starts_with(b"ICC_PROFILE\0") {
+                if purpose == MarkerUse::Resize
+                    && code == 0xe2
+                    && body.starts_with(b"ICC_PROFILE\0")
+                {
                     ensure!(body.len() > 14, "Leeres JPEG-ICC-Segment");
                     let (index, count) = (usize::from(body[12]), usize::from(body[13]));
                     ensure!(
@@ -115,14 +125,23 @@ fn scan_markers(data: &[u8], resizing: bool) -> Result<Markers> {
                             && icc_parts[index - 1].replace(&body[14..]).is_none(),
                         "Doppelte oder widersprüchliche JPEG-ICC-Segmente"
                     );
-                } else if resizing && code == 0xe1 && body.starts_with(b"Exif\0\0") {
+                } else if purpose != MarkerUse::Fingerprint
+                    && code == 0xe1
+                    && body.starts_with(b"Exif\0\0")
+                {
                     metadata.read_exif(&body[6..])?;
-                } else if resizing && code == 0xe1 && body.starts_with(STANDARD_ID) {
+                } else if purpose != MarkerUse::Fingerprint
+                    && code == 0xe1
+                    && body.starts_with(STANDARD_ID)
+                {
                     ensure!(metadata.xmp.is_none(), "Mehrere JPEG-XMP-Segmente");
                     metadata.xmp = Some(body[STANDARD_ID.len()..].to_vec());
-                } else if resizing && code == 0xe1 && body.starts_with(EXTENDED_ID) {
+                } else if purpose != MarkerUse::Fingerprint
+                    && code == 0xe1
+                    && body.starts_with(EXTENDED_ID)
+                {
                     Chunks::add(&mut chunks, &body[EXTENDED_ID.len()..])?;
-                } else if resizing {
+                } else if purpose == MarkerUse::Resize {
                     ensure!(
                         (code == 0xe0
                             && body.starts_with(b"JFIF\0")
@@ -163,12 +182,12 @@ fn transcode(data: &[u8], progressive: bool, copy_metadata: bool) -> Result<turb
 }
 
 pub fn archive_header(data: &[u8]) -> Result<turbojpeg::DecompressHeader> {
-    scan_markers(data, false)?;
+    scan_markers(data, MarkerUse::Fingerprint)?;
     Ok(turbojpeg::read_header(data)?)
 }
 
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
-    let metadata = scan_markers(data, false)?.hash;
+    let metadata = scan_markers(data, MarkerUse::Fingerprint)?.hash;
     let header = turbojpeg::read_header(data)?;
     // A fixed sequential, optimized serialization gives the same byte stream
     // for the same quantized blocks, quantization tables and component layout.
@@ -183,8 +202,8 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Metadata)> {
-    let markers = scan_markers(data, true)?;
+fn metadata(data: &[u8], purpose: MarkerUse) -> Result<Metadata> {
+    let markers = scan_markers(data, purpose)?;
     let mut metadata = markers.metadata;
     if let Some(ext) = markers.extended {
         let standard = metadata
@@ -193,6 +212,15 @@ pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Metadata)> {
             .context("Extended XMP ohne Standard-XMP")?;
         metadata.xmp = Some(xmp_jpeg::merge(standard, ext)?);
     }
+    Ok(metadata)
+}
+
+pub fn naming_metadata(data: &[u8]) -> Result<Metadata> {
+    metadata(data, MarkerUse::Naming)
+}
+
+pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Metadata)> {
+    let metadata = metadata(data, MarkerUse::Resize)?;
     let header = turbojpeg::read_header(data)?;
     let (width, height) = (header.width.try_into()?, header.height.try_into()?);
     crate::resize::check_dimensions(width, height, fast_image_resize::PixelType::U8x4)?;
@@ -307,7 +335,7 @@ pub fn encode_resized(
             }
         }
         bytes.extend_from_slice(&encoded[offset..]);
-        let actual = scan_markers(&bytes, true)?;
+        let actual = scan_markers(&bytes, MarkerUse::Resize)?;
         ensure!(
             actual.metadata.icc.as_ref() == icc.map(|p| &p.bytes)
                 && actual.metadata.exif == metadata.exif

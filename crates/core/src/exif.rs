@@ -13,17 +13,20 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 }
 
 /// Keep the original TIFF layout so that offsets in private camera fields stay valid.
-pub(crate) struct Exif {
-    bytes: Vec<u8>,
+pub(crate) struct Exif<B = Vec<u8>> {
+    bytes: B,
     little: bool,
     primary: Range<usize>,
     xmp: Option<EmbeddedXmp>,
     pub orientation: Option<u8>,
 }
 
-impl Exif {
-    pub fn parse(bytes: Vec<u8>) -> Result<Self> {
-        let header = bytes.get(..8).context("EXIF-TIFF-Kopf abgeschnitten")?;
+impl<B: AsRef<[u8]>> Exif<B> {
+    pub fn parse(bytes: B) -> Result<Self> {
+        let header = bytes
+            .as_ref()
+            .get(..8)
+            .context("EXIF-TIFF-Kopf abgeschnitten")?;
         let little = match &header[..4] {
             b"II\x2a\0" => true,
             b"MM\0\x2a" => false,
@@ -81,13 +84,13 @@ impl Exif {
     fn directory(&self, offset: u32) -> Result<Range<usize>> {
         let offset = offset as usize;
         ensure!(
-            offset >= 8 && offset <= self.bytes.len() - 2,
+            offset >= 8 && offset <= self.bytes.as_ref().len() - 2,
             "Ungültiger EXIF-Verzeichnisoffset"
         );
         let start = offset + 2;
         let end = start + usize::from(self.short(offset)) * 12;
         ensure!(
-            end + 4 <= self.bytes.len(),
+            end + 4 <= self.bytes.as_ref().len(),
             "EXIF-Verzeichnis abgeschnitten"
         );
         Ok(start..end)
@@ -95,7 +98,7 @@ impl Exif {
 
     // All offsets below refer to the checked TIFF header or complete directory entries.
     fn short(&self, pos: usize) -> u16 {
-        let bytes = self.bytes[pos..pos + 2].try_into().unwrap();
+        let bytes = self.bytes.as_ref()[pos..pos + 2].try_into().unwrap();
         if self.little {
             u16::from_le_bytes(bytes)
         } else {
@@ -104,7 +107,7 @@ impl Exif {
     }
 
     fn long(&self, pos: usize) -> u32 {
-        let bytes = self.bytes[pos..pos + 4].try_into().unwrap();
+        let bytes = self.bytes.as_ref()[pos..pos + 4].try_into().unwrap();
         if self.little {
             u32::from_le_bytes(bytes)
         } else {
@@ -143,14 +146,72 @@ impl Exif {
         }
         let offset = self.long(entry + 8) as usize;
         ensure!(
-            offset >= 8 && size <= self.bytes.len().saturating_sub(offset),
+            offset >= 8 && size <= self.bytes.as_ref().len().saturating_sub(offset),
             "Ungültiger EXIF-Datenoffset"
         );
         Ok(offset..offset + size)
     }
 
     pub fn embedded_xmp(&self) -> Option<&[u8]> {
-        self.xmp.as_ref().map(|xmp| &self.bytes[xmp.data.clone()])
+        self.xmp
+            .as_ref()
+            .map(|xmp| &self.bytes.as_ref()[xmp.data.clone()])
+    }
+
+    fn entry(&self, dir: Range<usize>, tag: u16) -> Result<Option<usize>> {
+        let mut entries = dir.step_by(12).filter(|&e| self.short(e) == tag);
+        let first = entries.next();
+        ensure!(entries.next().is_none(), "Doppeltes EXIF-Feld {tag:#06x}");
+        Ok(first)
+    }
+
+    fn name_text(&self, dir: Range<usize>, tag: u16) -> Result<Option<String>> {
+        let Some(e) = self.entry(dir, tag)? else {
+            return Ok(None);
+        };
+        let xp_title = tag == 0x9c9b;
+        ensure!(
+            self.short(e + 2) == if xp_title { 1 } else { 2 },
+            "Ungültiger EXIF-Texttyp für {tag:#06x}"
+        );
+        let data = &self.bytes.as_ref()[self.value_range(e, self.long(e + 4) as usize)?];
+        let text = if xp_title {
+            ensure!(data.len() % 2 == 0, "Unvollständiger UTF-16-Bildtitel");
+            let units = data
+                .chunks_exact(2)
+                .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                .take_while(|&v| v != 0);
+            char::decode_utf16(units)
+                .collect::<std::result::Result<String, _>>()
+                .context("Ungültiger UTF-16-Bildtitel")?
+        } else {
+            std::str::from_utf8(data.split(|&b| b == 0).next().unwrap_or_default())
+                .context("Ungültiger EXIF-Text")?
+                .to_owned()
+        };
+        let text = text.trim();
+        Ok((!text.is_empty()).then(|| text.to_owned()))
+    }
+
+    pub fn title(&self) -> Result<Option<String>> {
+        match self.name_text(self.primary.clone(), 0x9c9b)? {
+            Some(title) => Ok(Some(title)),
+            None => self.name_text(self.primary.clone(), 0x010e),
+        }
+    }
+
+    pub fn capture(&self) -> Result<Option<String>> {
+        if let Some(e) = self.entry(self.primary.clone(), 0x8769)? {
+            ensure!(
+                self.short(e + 2) == 4 && self.long(e + 4) == 1,
+                "Ungültiger EXIF-Unterverzeichniszeiger"
+            );
+            if let Some(stamp) = self.name_text(self.directory(self.long(e + 8))?, 0x9003)? {
+                return Ok(Some(stamp));
+            }
+        }
+        // Some writers put DateTimeOriginal directly in IFD0.
+        self.name_text(self.primary.clone(), 0x9003)
     }
 
     // Before clearing packet bytes, verify that reachable directory tables and field values
@@ -166,7 +227,7 @@ impl Exif {
         };
         let mut pending = vec![self.long(4)];
         let mut seen = HashSet::new();
-        let mut budget = self.bytes.len();
+        let mut budget = self.bytes.as_ref().len();
         while let Some(offset) = pending.pop() {
             if !seen.insert(offset) {
                 continue;
@@ -228,7 +289,7 @@ impl Exif {
             }
             self.check_xmp_layout(xmp)?;
         }
-        let mut out = self.bytes.clone();
+        let mut out = self.bytes.as_ref().to_vec();
         let mut sub_ifd = None;
         for entry in self.primary.clone().step_by(12) {
             match self.short(entry) {

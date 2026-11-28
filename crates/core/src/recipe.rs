@@ -6,7 +6,9 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::{
     fs::{self, File},
+    num::NonZeroU8,
     path::{Path, PathBuf},
+    sync::Arc,
     sync::atomic::{AtomicBool, Ordering},
 };
 use time::OffsetDateTime;
@@ -19,7 +21,79 @@ pub struct Recipe {
     #[serde(default = "yes")]
     pub preserve_folders: bool,
     pub name: Option<String>,
+    pub batch_title: Option<String>,
+    #[serde(default)]
+    pub missing_title: MissingTitle,
     pub outputs: Vec<Variant>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(tag = "use", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MissingTitle {
+    #[default]
+    OriginalName,
+    Text {
+        text: String,
+    },
+    Index {
+        #[serde(default = "three_digits")]
+        digits: NonZeroU8,
+    },
+}
+
+fn three_digits() -> NonZeroU8 {
+    NonZeroU8::new(3).unwrap()
+}
+
+struct PhotoNaming {
+    batch_title: Option<String>,
+    missing_title: MissingTitle,
+}
+
+enum Part {
+    Literal(String),
+    Field(String),
+}
+
+struct Template(Vec<Part>);
+
+impl Template {
+    fn parse(pattern: &str) -> Result<Self> {
+        let mut parts = Vec::new();
+        let mut literal = String::new();
+        let mut chars = pattern.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '{' if chars.next_if_eq(&'{').is_some() => literal.push('{'),
+                '}' if chars.next_if_eq(&'}').is_some() => literal.push('}'),
+                '}' => bail!("Ungepaarte schließende Klammer im Namensmuster"),
+                '{' => {
+                    if !literal.is_empty() {
+                        parts.push(Part::Literal(std::mem::take(&mut literal)))
+                    }
+                    let mut key = String::new();
+                    loop {
+                        match chars.next().context("Unvollständiger Namensbaustein")? {
+                            '}' => break,
+                            c => key.push(c),
+                        }
+                    }
+                    parts.push(Part::Field(key));
+                }
+                c => literal.push(c),
+            }
+        }
+        if !literal.is_empty() {
+            parts.push(Part::Literal(literal));
+        }
+        Ok(Self(parts))
+    }
+
+    fn uses(&self, keys: &[&str]) -> bool {
+        self.0
+            .iter()
+            .any(|p| matches!(p,Part::Field(name) if keys.contains(&name.as_str())))
+    }
 }
 
 fn yes() -> bool {
@@ -94,7 +168,8 @@ fn relative_path(name: &str) -> Result<PathBuf> {
 }
 
 pub(crate) struct PackName {
-    pattern: String,
+    template: Arc<Template>,
+    photo: Arc<PhotoNaming>,
     relative: PathBuf,
     index: usize,
     time: OffsetDateTime,
@@ -112,21 +187,36 @@ impl<'a> Target<'a> {
     }
     pub fn needs_dimensions(&self) -> bool {
         self.naming.is_some_and(|n| {
-            [
-                "{width}",
-                "{height}",
-                "{original_width}",
-                "{original_height}",
-            ]
-            .iter()
-            .any(|k| n.pattern.contains(k))
+            n.template
+                .uses(&["width", "height", "original_width", "original_height"])
         })
+    }
+    pub fn needs_photo(&self) -> bool {
+        self.naming
+            .is_some_and(|n| n.template.uses(&["title", "capture_date", "capture_time"]))
+    }
+    pub fn photo_values(
+        &self,
+        source: &Source,
+        tags: &crate::photo::Tags,
+        policy: crate::XmpConflict,
+    ) -> Result<crate::photo::Values> {
+        let Some(n) = self.naming else {
+            return Ok(Default::default());
+        };
+        tags.values(
+            &source.bytes,
+            policy,
+            n.template.uses(&["title"]),
+            n.template.uses(&["capture_date", "capture_time"]),
+        )
     }
     pub fn resolve(
         self,
         source: &Source,
         original: (u32, u32),
         output: (u32, u32),
+        photo: &crate::photo::Values,
     ) -> Result<(PathBuf, bool)> {
         if let Some(n) = self.naming {
             let ext = self
@@ -134,7 +224,7 @@ impl<'a> Target<'a> {
                 .extension()
                 .and_then(|s| s.to_str())
                 .context("Dateiendung fehlt")?;
-            let stem = n.render(ext, original, output)?;
+            let stem = n.render(ext, original, output, photo)?;
             return check_destination(
                 &source.path,
                 &self.path.with_file_name(format!("{stem}.{ext}")),
@@ -145,29 +235,52 @@ impl<'a> Target<'a> {
 }
 
 impl PackName {
-    fn render(&self, ext: &str, original: (u32, u32), output: (u32, u32)) -> Result<String> {
+    fn original_name(&self) -> Result<&str> {
+        self.relative
+            .file_stem()
+            .and_then(|p| p.to_str())
+            .context("Originalname fehlt")
+    }
+
+    fn render(
+        &self,
+        ext: &str,
+        original: (u32, u32),
+        output: (u32, u32),
+        photo: &crate::photo::Values,
+    ) -> Result<String> {
         let mut name = String::new();
-        let mut chars = self.pattern.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                '{' if chars.next_if_eq(&'{').is_some() => name.push('{'),
-                '}' if chars.next_if_eq(&'}').is_some() => name.push('}'),
-                '}' => bail!("Ungepaarte schließende Klammer im Namensmuster"),
-                '{' => {
-                    let mut key = String::new();
-                    loop {
-                        match chars.next().context("Unvollständiger Namensbaustein")? {
-                            '}' => break,
-                            c => key.push(c),
-                        }
-                    }
+        for part in &self.template.0 {
+            match part {
+                Part::Field(key) => {
                     let value = match key.as_str() {
-                        "name" => self
-                            .relative
-                            .file_stem()
-                            .and_then(|p| p.to_str())
-                            .context("Originalname fehlt")?
+                        "name" => self.original_name()?.to_owned(),
+                        "batch_title" => self
+                            .photo
+                            .batch_title
+                            .as_deref()
+                            .filter(|v| !v.trim().is_empty())
+                            .context("Stapelbezeichnung batch_title fehlt im Rezept")?
                             .to_owned(),
+                        "title" => match &photo.title {
+                            Some(v) => v.clone(),
+                            None => match &self.photo.missing_title {
+                                MissingTitle::OriginalName => self.original_name()?.to_owned(),
+                                MissingTitle::Text { text } => text.clone(),
+                                MissingTitle::Index { digits } => format!(
+                                    "{:0width$}",
+                                    self.index,
+                                    width = usize::from(digits.get())
+                                ),
+                            },
+                        },
+                        "capture_date" => photo.date.context("Aufnahmedatum fehlt")?.to_string(),
+                        "capture_time" => {
+                            let t = photo
+                                .time
+                                .context("Aufnahmezeit fehlt in den Bildmetadaten")?;
+                            format!("{:02}-{:02}-{:02}", t.hour(), t.minute(), t.second())
+                        }
                         "folder" => self
                             .relative
                             .parent()
@@ -192,7 +305,7 @@ impl PackName {
                     };
                     name.push_str(&value);
                 }
-                literal => name.push(literal),
+                Part::Literal(text) => name.push_str(text),
             }
         }
         valid_component(&name)?;
@@ -337,6 +450,16 @@ pub fn plan_recipe(
     let output = std::path::absolute(output)?;
     let root = job::path_key(&output)?;
     let mut folders = Vec::new();
+    let photo = Arc::new(PhotoNaming {
+        batch_title: recipe.batch_title,
+        missing_title: recipe.missing_title,
+    });
+    if let MissingTitle::Text { text } = &photo.missing_title {
+        ensure!(
+            !text.trim().is_empty(),
+            "Ersatztext für fehlende Bildtitel ist leer"
+        );
+    }
     for variant in &recipe.outputs {
         let folder = if variant.folder.is_empty() {
             output.clone()
@@ -349,7 +472,14 @@ pub fn plan_recipe(
                 "Unbekanntes Zielformat: {ext}"
             );
         }
-        folders.push(folder);
+        let template = Template::parse(
+            variant
+                .name
+                .as_deref()
+                .or(recipe.name.as_deref())
+                .unwrap_or("{name}"),
+        )?;
+        folders.push((folder, Arc::new(template)));
     }
     let is_folder = input.is_dir();
     let mut entries = if is_folder {
@@ -357,7 +487,7 @@ pub fn plan_recipe(
         let excludes = if input_key == root {
             folders
                 .iter()
-                .map(|f| job::path_key(f))
+                .map(|(f, _)| job::path_key(f))
                 .collect::<Result<Vec<_>>>()?
         } else {
             vec![root.clone()]
@@ -394,7 +524,7 @@ pub fn plan_recipe(
             return Ok(None);
         }
         let mut outputs = Vec::new();
-        for (variant, folder) in recipe.outputs.iter().zip(&folders) {
+        for (variant, (folder, template)) in recipe.outputs.iter().zip(&folders) {
             let mut dir = folder.clone();
             if recipe.preserve_folders
                 && let Some(parent) = e.relative.parent()
@@ -414,12 +544,8 @@ pub fn plan_recipe(
                 destination.set_extension(ext);
             }
             let naming = PackName {
-                pattern: variant
-                    .name
-                    .as_ref()
-                    .or(recipe.name.as_ref())
-                    .map_or("{name}", String::as_str)
-                    .to_owned(),
+                template: Arc::clone(template),
+                photo: Arc::clone(&photo),
                 relative: e.relative.clone(),
                 index: i + 1,
                 time,
