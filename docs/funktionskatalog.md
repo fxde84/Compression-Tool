@@ -77,14 +77,14 @@ Für bereits ausgefüllte Copyright-Felder sind zwei Regeln vorgeschlagen: nur f
 ### Ausgabeoptionen für Ordner und Originaldateien
 
 - **Eingabeordner als Ausgabeordner verwenden.** Der hineingezogene Grundordner kann als Zielbasis dienen. „Ordnerstruktur beibehalten“ übernimmt auf Wunsch die relativen Unterordner unter der Zielbasis. Gleichnamige Dateien aus verschiedenen Unterordnern lassen sich so getrennt ausgeben. Der Plan zeigt den vollständigen Zielpfad je Datei und berücksichtigt die neuen Ausgaben beim selben Import nur als Ziele.
-- **Geplanter Umgang mit Originaldateien.** Die Voreinstellung ist „Behalten“. Auf ausdrückliche Wahl soll eine geprüfte Ausgabe das Original an seinem Pfad ersetzen können. Für Exporte an andere Zielpfade sind „Original in den Papierkorb verschieben“ und „Original dauerhaft löschen“ als getrennte Optionen vorgesehen. Der Plan soll die gewählte Aktion pro Quelle zeigen. Bei mehreren Varianten muss jede aus derselben ursprünglichen Datei entstehen.
+- **Umgang mit Originaldateien.** Die Voreinstellung ist „Behalten“. Eine ausgewählte Variante kann das Original an seinem Pfad ersetzen. Für Exporte an andere Zielpfade stehen „In den Papierkorb verschieben“ und „Dauerhaft löschen“ zur Wahl. Der Plan zeigt die Aktion pro Quelle. Jede Variante entsteht aus derselben ursprünglichen Datei. [Rezeptbeispiel](cli.md#umgang-mit-originaldateien)
 - **Überspringen, wenn die Ausgabe größer ist als das Original.** Bei aktivierter Option wird die Größe des fertig kodierten Ergebnisses vor dem Speichern in Bytes mit der Quelldatei verglichen. Ist das Ergebnis größer, entfällt diese Ausgabe. Der Bericht nennt beide Größen und den Grund. Bei exakt gleicher Größe greift die Regel „größer als“ nicht.
 
 **Im Bildkern und in der CLI umgesetzt.** Der Referenztest prüft die Zielpfade und Pixel zweier gleichnamiger Bilder in verschiedenen Unterordnern. Er verwendet den Eingabeordner und einen separat gewählten Ausgabeordner. Für Ordner und ZIP werden kleinere, bytegleiche und größere Varianten desselben Fotos mit dem Bericht verglichen. Ein weiterer Fall prüft die Größenregel bei der Wiederherstellung eines JPEGs aus JPEG XL. [CLI-Beispiel](cli.md#mehrgrößen-rezepte-für-ordner-und-zip) · [Referenztest](../tests/integration/output_options_cli.py)
 
-**Ausstehende Abnahme.** Ersetzen, Papierkorb und dauerhaftes Löschen werden an entbehrlichen Testkopien getrennt geprüft.
+**Abnahme der Originalaktionen.** Entbehrliche Fotokopien prüfen die drei Aktionen, die Pixelwerte aller Varianten und den Rückweg aus dem Systempapierkorb bis zum bytegleichen Foto. Weitere Tests entfernen eine fertige Ausgabe, verändern sie bei gleicher Dateigröße oder ändern die Quelle vor der Abschlussprüfung. [CLI-Referenztest](../tests/integration/original_actions_cli.py) · [Prüfungen am Dateisystem](../crates/core/src/originals.rs)
 
-**Vorgeschlagene Regel für unvollständige Exporte.** Erst wenn alle gewünschten Varianten einer Quelle geschrieben und geprüft sind, wird die gewählte Aktion am Original ausgeführt. Fällt eine Variante wegen der Größenprüfung aus oder schlägt sie fehl, bleibt die Quelle für einen weiteren Lauf verfügbar.
+**Regel für unvollständige Exporte.** Erst wenn alle gewünschten Varianten einer Quelle geschrieben und geprüft sind, wird die gewählte Aktion am Original ausgeführt. Bei Abbruch, übersprungenen Zielen oder Fehlern bleibt die betroffene Quelle erhalten.
 
 ### Geplante Aktionen nach der Konvertierung
 

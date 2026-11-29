@@ -23,6 +23,8 @@ use zip::ZipArchive;
 pub struct Recipe {
     pub schema_version: u32,
     #[serde(default)]
+    pub original_action: crate::OriginalAction,
+    #[serde(default)]
     pub use_input_folder: bool,
     #[serde(default)]
     pub skip_if_larger: bool,
@@ -209,6 +211,7 @@ pub(crate) struct PackName {
 
 pub(crate) struct Target<'a> {
     pub path: &'a Path,
+    pub allow_replacement: bool,
     pub naming: Option<&'a PackName>,
     pub skip_if_larger: bool,
 }
@@ -217,6 +220,7 @@ impl<'a> Target<'a> {
     pub fn plain(path: &'a Path) -> Self {
         Self {
             path,
+            allow_replacement: false,
             naming: None,
             skip_if_larger: false,
         }
@@ -270,9 +274,10 @@ impl<'a> Target<'a> {
             return check_destination(
                 &source.path,
                 &self.path.with_file_name(format!("{stem}.{ext}")),
+                self.allow_replacement,
             );
         }
-        check_destination(&source.path, self.path)
+        check_destination(&source.path, self.path, self.allow_replacement)
     }
 }
 
@@ -674,6 +679,7 @@ fn plan_recipe_with_clock(
             ));
         }
         inputs.push(job::BatchInput {
+            original_action: recipe.original_action,
             source: e.path,
             archive_member: e.member,
             outputs,

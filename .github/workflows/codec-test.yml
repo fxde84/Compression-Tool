@@ -51,6 +51,8 @@ jobs:
         run: python tests/integration/recipe_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Ausgabeordner und Größenvergleich je Variante prüfen
         run: python tests/integration/output_options_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Originalaktionen und unvollständige Exporte mit Testkopien prüfen
+        run: python tests/integration/original_actions_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Kurze und lange Kante mit Hoch- und Querformat prüfen
         run: python tests/integration/edge_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: 16-Bit-PNG in Originalpräzision skalieren und dekodieren
@@ -133,9 +135,12 @@ jobs:
                   if source.is_file():
                       shutil.copyfile(source, dest / name)
           for package in ("gif", "color_quant", "tiff", "weezl", "half", "zerocopy", "zerocopy-derive", "crunchy", "quick-error",
-                          "zip", "time", "time-core", "deranged", "num-conv", "powerfmt", "constant_time_eq", "typed-path", "zeroize", "zeroize_derive"):
+                            "zip", "time", "time-core", "deranged", "num-conv", "powerfmt", "constant_time_eq", "typed-path", "zeroize", "zeroize_derive",
+                            "trash", "same-file", "winapi-util", "scopeguard", "percent-encoding", "urlencoding", "jiff", "jiff-core", "jiff-static",
+                            "portable-atomic", "portable-atomic-util", "windows", "windows-collections", "windows-core", "windows-future", "windows-implement",
+                            "windows-interface", "windows-numerics", "windows-result", "windows-strings", "windows-threading"):
               dest = Path("target/release/licenses") / package
-              for license_file in roots[package].glob("LICENSE*"):
+              for license_file in roots[package].glob("[Ll][Ii][Cc][Ee][Nn][Ss][Ee]*"):
                   if license_file.is_file():
                       dest.mkdir(parents=True, exist_ok=True)
                       shutil.copyfile(license_file, dest / license_file.name)

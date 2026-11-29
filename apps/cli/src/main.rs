@@ -72,7 +72,8 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
             },
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
             "recipe": {"schema_version": 1, "input": ["folder","zip"], "recursive": true, "preserve_folders_default": true, "use_input_folder_default": false, "skip_if_larger_default": false, "name_tokens": ["name","folder","format","width","height","original_width","original_height","index","date","time","batch_title","title","capture_date","capture_time","created_date","accessed_date","size_bytes","size_kb","size_auto"], "export_clock": "UTC", "file_date_clock": "UTC", "size_unit_base": 1000, "missing_title": ["original_name","text","index"], "missing_title_default": "original_name"},
-            "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true},
+            "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true,
+                "original_actions": ["keep", "replace", "trash", "delete"], "default_original_action": "keep"},
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),
         [cmd, flag, path, input_flag, input, args @ ..]

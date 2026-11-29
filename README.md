@@ -34,6 +34,8 @@ cargo run --release --locked -- run --recipe examples/mehrgroessen.json --input 
 
 Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)
 
+Originaldateien werden standardmäßig behalten. Im Rezept oder pro Quelle im Stapelauftrag lassen sich Ersetzen, Papierkorb oder dauerhaftes Löschen wählen. Die Aktion setzt voraus, dass alle Varianten dieser Quelle erfolgreich exportiert und geprüft wurden. [Umgang mit Originaldateien](docs/cli.md#umgang-mit-originaldateien)
+
 Bei einem 16-Bit-Scan können PNG-, TIFF- und JPEG-XL-Ziele die volle Farbtiefe, den Alphakanal und das eingebettete ICC-Profil übernehmen. Mehrseitige TIFFs meldet die CLI bereits bei der Planung. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
 
 Die CLI liest und schreibt statische 8-Bit-SDR-Bilder als HEIC/HEIF. Beim Export prüft sie die dekodierten Farb- und Alphawerte. Mit `--heic-lossy 85` lässt sich die Farbqualität für eine kleinere Datei wählen. Der Alphakanal bleibt exakt. [HEIC-Eingabe](docs/cli.md#heic-eingabe) · [HEIC-Ausgabe](docs/cli.md#heic-ausgabe)
@@ -69,6 +71,7 @@ python tests/integration/resize_cli.py target/release/compression-tool.exe
 python tests/integration/edge_resize_cli.py target/release/compression-tool.exe
 python tests/integration/recipe_cli.py target/release/compression-tool.exe
 python tests/integration/output_options_cli.py target/release/compression-tool.exe
+python tests/integration/original_actions_cli.py target/release/compression-tool.exe
 python tests/integration/photo_recipe_cli.py target/release/compression-tool.exe
 python tests/integration/file_recipe_cli.py target/release/compression-tool.exe
 python tests/integration/recipe_compat_cli.py target/release/compression-tool.exe

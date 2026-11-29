@@ -1,6 +1,6 @@
 use crate::{
-    Plan, Preset, Report, ResizeSettings, Source, Target, XmpConflictDetail, XmpConflictError,
-    XmpOrientationConflict, prepare_original,
+    OriginalAction, OriginalReport, Plan, Preset, Report, ResizeSettings, Source, Target,
+    XmpConflictDetail, XmpConflictError, XmpOrientationConflict, originals, prepare_original,
     recipe::{PackName, SourceReader},
     resize::ResizeSource,
     run_original, verify_plan,
@@ -24,6 +24,8 @@ pub struct Job {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
+    #[serde(default)]
+    pub original_action: OriginalAction,
     pub source: PathBuf,
     pub outputs: Vec<Output>,
 }
@@ -40,6 +42,7 @@ pub struct Output {
 }
 
 pub(crate) struct BatchInput {
+    pub original_action: OriginalAction,
     pub source: PathBuf,
     pub archive_member: Option<String>,
     pub outputs: Vec<(Output, Option<PackName>)>,
@@ -57,6 +60,10 @@ pub struct JobPlan {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputPlan {
+    #[serde(default)]
+    pub original_action: OriginalAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_output_count: Option<usize>,
     pub outputs: Vec<Plan>,
 }
 
@@ -116,6 +123,8 @@ impl fmt::Display for PlanningFailures {
 
 #[derive(Serialize)]
 pub struct JobReport {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub original_actions: Vec<OriginalReport>,
     pub schema_version: u32,
     pub status: &'static str,
     pub outputs: Vec<OutputReport>,
@@ -179,7 +188,7 @@ pub(crate) fn path_key(path: &Path) -> Result<PathBuf> {
 }
 
 fn check_paths<'a>(
-    entries: impl IntoIterator<Item = (&'a Path, Option<&'a str>, &'a Path)>,
+    entries: impl IntoIterator<Item = (&'a Path, Option<&'a str>, &'a Path, OriginalAction)>,
     output_root: Option<&Path>,
 ) -> Result<()> {
     if let Some(root) = output_root {
@@ -190,7 +199,7 @@ fn check_paths<'a>(
     }
     let mut sources = HashSet::new();
     let mut targets = HashMap::new();
-    for (source, member, destination) in entries {
+    for (source, member, destination, action) in entries {
         sources.insert(path_key(source)?);
         let key = path_key(destination)?;
         if let Some(root) = output_root {
@@ -223,7 +232,10 @@ fn check_paths<'a>(
                 destination.display()
             );
         }
-        if let Some((other, other_member)) = targets.insert(key, (source, member)) {
+        let replaces_self =
+            action == OriginalAction::Replace && crate::is_original_path(source, destination);
+        if let Some((other, other_member, _)) = targets.insert(key, (source, member, replaces_self))
+        {
             let label = |path: &Path, entry: Option<&str>| match entry {
                 Some(name) => format!("{} [{}]", path.display(), name),
                 None => path.display().to_string(),
@@ -236,9 +248,9 @@ fn check_paths<'a>(
             );
         }
     }
-    for key in targets.keys() {
+    for (key, (_, _, replaces_self)) in &targets {
         ensure!(
-            !sources.contains(key),
+            *replaces_self || !sources.contains(key),
             "Ziel ist eine Quelle des Auftrags: {}",
             key.display()
         );
@@ -280,6 +292,7 @@ pub fn plan_job_cancellable(
         .inputs
         .into_iter()
         .map(|input| BatchInput {
+            original_action: input.original_action,
             source: input.source,
             archive_member: None,
             outputs: input.outputs.into_iter().map(|o| (o, None)).collect(),
@@ -324,6 +337,7 @@ pub(crate) fn plan_inputs(
                             source.as_path(),
                             input.archive_member.as_deref(),
                             dest.as_path(),
+                            input.original_action,
                         )
                     })
                 }),
@@ -361,6 +375,7 @@ pub(crate) fn plan_inputs(
             }
             let preset = output.preset.unwrap_or(Preset::Fast);
             let target = Target {
+                allow_replacement: input.original_action == OriginalAction::Replace,
                 skip_if_larger: output.skip_if_larger,
                 path: &destination,
                 naming: naming.as_ref(),
@@ -395,7 +410,12 @@ pub(crate) fn plan_inputs(
                 }
             }
         }
-        inputs.push(InputPlan { outputs });
+        inputs.push(InputPlan {
+            original_action: input.original_action,
+            original_output_count: (input.original_action != OriginalAction::Keep)
+                .then_some(outputs.len()),
+            outputs,
+        });
     }
     if cancelled.load(Ordering::Relaxed) {
         return Ok(None);
@@ -410,18 +430,23 @@ pub(crate) fn plan_inputs(
     };
     if plan.output_root.is_some() {
         check_plan_paths(&plan)?;
+    } else {
+        // Explicit job paths were checked before reading the images.
+        originals::validate_inputs(&plan.inputs)?;
     }
     Ok(Some(plan))
 }
 
 fn check_plan_paths(plan: &JobPlan) -> Result<()> {
+    originals::validate_inputs(&plan.inputs)?;
     check_paths(
         plan.inputs.iter().flat_map(|input| {
-            input.outputs.iter().map(|p| {
+            input.outputs.iter().map(move |p| {
                 (
                     p.source.as_path(),
                     p.archive_member.as_deref(),
                     p.destination.as_path(),
+                    input.original_action,
                 )
             })
         }),
@@ -433,27 +458,37 @@ fn run_output(
     source: &Source,
     resize_source: Option<&ResizeSource>,
     expected: &Plan,
+    action: OriginalAction,
+    staged: &mut Option<tempfile::NamedTempFile>,
 ) -> Result<Report> {
+    let publication = match action {
+        OriginalAction::Keep => crate::Publication::Normal,
+        OriginalAction::Replace if expected.source == expected.destination => {
+            let parent = expected.source.parent().context("Quellordner fehlt")?;
+            crate::Publication::Replacement(staged.insert(tempfile::NamedTempFile::new_in(parent)?))
+        }
+        _ => crate::Publication::CheckBeforeOriginalAction,
+    };
+    let target = Target {
+        allow_replacement: matches!(publication, crate::Publication::Replacement(_)),
+        ..Target::from_plan(expected)
+    };
     if let Some(resize) = &expected.resize {
         let resize_source = resize_source.context("Skalierungsquelle fehlt")?;
         let actual = resize_source.prepare(
             source,
-            Target::from_plan(expected),
+            target,
             expected.preset,
             expected.quality,
             resize.settings,
         )?;
         verify_plan(expected, &actual)?;
-        resize_source.run(source, actual)
+        resize_source.run(source, actual, publication)
     } else {
-        let (actual, reference) = prepare_original(
-            source,
-            Target::from_plan(expected),
-            expected.preset,
-            expected.quality,
-        )?;
+        let (actual, reference) =
+            prepare_original(source, target, expected.preset, expected.quality)?;
         verify_plan(expected, &actual)?;
-        run_original(source, actual, reference)
+        run_original(source, actual, reference, publication)
     }
 }
 
@@ -508,9 +543,29 @@ pub fn run_job_with_progress(
         })
     };
     let mut outputs = Vec::with_capacity(total);
-    'batch: for input in &plan.inputs {
+    let mut original_actions = Vec::new();
+    for input in &plan.inputs {
         if cancelled.load(Ordering::Relaxed) {
-            break;
+            let start = outputs.len();
+            outputs.extend(
+                input
+                    .outputs
+                    .iter()
+                    .cloned()
+                    .map(|plan| OutputReport::Cancelled {
+                        plan,
+                        status: "cancelled",
+                    }),
+            );
+            if input.original_action != OriginalAction::Keep {
+                original_actions.push(originals::finish(
+                    input,
+                    &mut outputs[start..],
+                    None,
+                    cancelled,
+                ));
+            }
+            continue;
         }
         let first = &input.outputs[0];
         let source = reader
@@ -524,9 +579,15 @@ pub fn run_job_with_progress(
             });
         let resize_source =
             read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
+        let start = outputs.len();
+        let mut staged = None;
         for expected in &input.outputs {
             if cancelled.load(Ordering::Relaxed) {
-                break 'batch;
+                outputs.push(OutputReport::Cancelled {
+                    plan: expected.clone(),
+                    status: "cancelled",
+                });
+                continue;
             }
             let index = outputs.len() + 1;
             notify(index, expected, "started");
@@ -537,12 +598,20 @@ pub fn run_job_with_progress(
                     source,
                     resize_source.as_ref().ok().and_then(Option::as_ref),
                     expected,
+                    input.original_action,
+                    &mut staged,
                 ),
             };
             notify(
                 index,
                 expected,
-                result.as_ref().map_or("error", |report| report.status),
+                result.as_ref().map_or("error", |report| {
+                    if report.verified && expected.source == expected.destination {
+                        "staged"
+                    } else {
+                        report.status
+                    }
+                }),
             );
             outputs.push(match result {
                 Ok(report) => OutputReport::Success(report),
@@ -553,21 +622,23 @@ pub fn run_job_with_progress(
                 },
             });
         }
+        if input.original_action != OriginalAction::Keep {
+            original_actions.push(originals::finish(
+                input,
+                &mut outputs[start..],
+                staged,
+                cancelled,
+            ));
+        }
     }
-    let status = if outputs.len() < total {
-        let remaining = plan
-            .inputs
-            .into_iter()
-            .flat_map(|input| input.outputs)
-            .skip(outputs.len());
-        outputs.extend(remaining.map(|plan| OutputReport::Cancelled {
-            plan,
-            status: "cancelled",
-        }));
+    let status = if cancelled.load(Ordering::Relaxed) {
         "cancelled"
     } else if outputs
         .iter()
         .all(|output| matches!(output, OutputReport::Success(_)))
+        && original_actions
+            .iter()
+            .all(|action| action.status == "applied")
     {
         "completed"
     } else if outputs
@@ -579,6 +650,7 @@ pub fn run_job_with_progress(
         "error"
     };
     Ok(JobReport {
+        original_actions,
         schema_version: 1,
         status,
         outputs,
@@ -595,6 +667,7 @@ mod tests {
         let job = Job {
             schema_version: 1,
             inputs: vec![Input {
+                original_action: OriginalAction::Keep,
                 source: "missing.png".into(),
                 outputs: vec![Output {
                     skip_if_larger: false,

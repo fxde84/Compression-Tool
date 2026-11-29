@@ -7,6 +7,7 @@ mod icc;
 mod job;
 mod jpeg_image;
 mod jxl_image;
+mod originals;
 mod photo;
 mod png_image;
 mod recipe;
@@ -23,6 +24,7 @@ pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
     PlanningFailures, plan_job, plan_job_cancellable, run_job, run_job_with_progress,
 };
+pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
 pub use recipe::{Recipe, plan_recipe};
 pub use resize::{
@@ -210,9 +212,30 @@ fn source_from_reader(
     })
 }
 
-fn check_destination(source: &Path, destination: &Path) -> Result<(PathBuf, bool)> {
+fn is_original_path(source: &Path, destination: &Path) -> bool {
+    if source == destination {
+        return true;
+    }
+    #[cfg(windows)]
+    if source
+        .as_os_str()
+        .eq_ignore_ascii_case(destination.as_os_str())
+    {
+        return same_file::is_same_file(source, destination).unwrap_or(false);
+    }
+    false
+}
+
+fn check_destination(
+    source: &Path,
+    destination: &Path,
+    allow_replacement: bool,
+) -> Result<(PathBuf, bool)> {
     let destination = std::path::absolute(destination)?;
     let exists = entry_exists(&destination)?;
+    if allow_replacement && is_original_path(source, &destination) {
+        return Ok((source.to_owned(), exists));
+    }
     ensure!(
         source != destination
             && !(exists
@@ -479,6 +502,8 @@ fn verify_plan(expected: &Plan, actual: &Plan) -> Result<()> {
 
 #[derive(Serialize)]
 pub struct Report {
+    #[serde(skip)]
+    output_digest: Option<[u8; 32]>,
     pub schema_version: u32,
     pub plan: Plan,
     pub status: &'static str,
@@ -496,6 +521,7 @@ pub struct Report {
 
 fn skipped(plan: Plan) -> Report {
     Report {
+        output_digest: None,
         schema_version: 1,
         plan,
         status: "skipped",
@@ -515,15 +541,33 @@ pub fn run(job: Prepared) -> Result<Report> {
         source,
         reference,
     } = job;
-    run_original(&source, plan, reference)
+    run_original(&source, plan, reference, Publication::Normal)
 }
 
-fn should_skip(plan: &Plan) -> Result<bool> {
-    Ok(plan.destination_exists || entry_exists(&plan.destination)?)
+enum Publication<'a> {
+    Normal,
+    CheckBeforeOriginalAction,
+    Replacement(&'a mut NamedTempFile),
 }
 
-fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Report> {
-    if should_skip(&plan)? {
+impl Publication<'_> {
+    fn should_skip(&self, plan: &Plan) -> Result<bool> {
+        Ok(!matches!(self, Self::Replacement(_))
+            && (plan.destination_exists || entry_exists(&plan.destination)?))
+    }
+
+    fn output_digest(&self, bytes: &[u8]) -> Option<[u8; 32]> {
+        (!matches!(self, Self::Normal)).then(|| Sha256::digest(bytes).into())
+    }
+}
+
+fn run_original(
+    source: &Source,
+    plan: Plan,
+    reference: Reference,
+    mut publication: Publication,
+) -> Result<Report> {
+    if publication.should_skip(&plan)? {
         return Ok(skipped(plan));
     }
     let source_bytes = &source.bytes;
@@ -532,7 +576,7 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
             Candidate::Encoded(jxl_image::archive(source_bytes, plan.preset)?)
         }
         Reference::RestoredJpeg(bytes) => Candidate::Encoded(bytes),
-        Reference::Resize(image) => return image.run(source, plan),
+        Reference::Resize(image) => return image.run(source, plan, publication),
         Reference::Png(image) => png_image::optimize(source_bytes, &image, plan.preset)?,
         Reference::Jpeg(image) => jpeg_image::optimize(source_bytes, &image, plan.preset)?,
         Reference::Webp(image) => webp_image::encode(
@@ -573,10 +617,11 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
     } else {
         None
     };
-    if let Some(report) = publish_or_skip(&plan, bytes)? {
+    if let Some(report) = publish_or_skip(&plan, bytes, &mut publication)? {
         return Ok(report);
     }
     Ok(Report {
+        output_digest: publication.output_digest(bytes),
         schema_version: 1,
         status,
         reason,
@@ -594,7 +639,11 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
     })
 }
 
-fn publish_or_skip(plan: &Plan, bytes: &[u8]) -> Result<Option<Report>> {
+fn publish_or_skip(
+    plan: &Plan,
+    bytes: &[u8],
+    publication: &mut Publication,
+) -> Result<Option<Report>> {
     if plan.skip_if_larger && bytes.len() > plan.input_bytes {
         return Ok(Some(Report {
             reason: "larger_than_original",
@@ -603,6 +652,11 @@ fn publish_or_skip(plan: &Plan, bytes: &[u8]) -> Result<Option<Report>> {
         }));
     }
     let destination = &plan.destination;
+    if let Publication::Replacement(file) = publication {
+        file.write_all(bytes)?;
+        file.as_file().sync_all()?;
+        return Ok(None);
+    }
     let parent = destination.parent().context("Zielordner fehlt")?;
     fs::create_dir_all(parent)?;
     let mut temp = NamedTempFile::new_in(parent)?;

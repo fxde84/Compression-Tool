@@ -23,14 +23,14 @@ Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. 
 | --- | --- |
 | Funktionsauskunft | `schema_version`, `commands`, `operations`, `presets`, Vorgaben, Codec und technische Größenlimits. |
 | Plan | `schema_version: 1`, `operation` aus der Funktionsauskunft, absolute Pfade `source` und `destination`, `source_sha256`, `input_bytes`, `width`, `height`, `bit_depth`, `color_type`, `preset` und `destination_exists`. Bei verlustbehafteter WebP-Ausgabe gibt `quality` die gewählte Qualität an. |
-| Bericht | `schema_version`, der ausgeführte `plan`, `status`, `reason`, `output_bytes`, `saved_bytes` und `verified`. Bei einer übersprungenen Ausgabe sind die beiden Ergebnisgrößen `null`. |
+| Bericht | `schema_version`, der ausgeführte `plan`, `status`, `reason`, `output_bytes`, `saved_bytes` und `verified`. Beim Größenvergleich enthält `output_bytes` auch die Größe einer verworfenen Ausgabe. |
 | Fehler | `schema_version: 1`, `status: "error"` und `message` mit der Ursache. |
 
 | Status | Bedeutung |
 | --- | --- |
 | `optimized` | Die Datei ist kleiner und hat die formatspezifische Prüfung bestanden. Bei PNG umfasst sie Pixel in Originalpräzision und alle Nicht-IDAT-Blöcke. Die Prüfungen für JPEG sind unten beschrieben. |
 | `original_copied` | Die zuvor geprüften Originalbytes wurden ausgegeben. `no_savings` steht für fehlende Ersparnis, `properties_changed` für Abweichungen am ansonsten lesbaren Optimierungsergebnis. |
-| `skipped` | Der Zielpfad ist belegt. Bereits vorhandene Daten bleiben erhalten. |
+| `skipped` | `reason` nennt den Grund, etwa ein belegtes Ziel, eine größere Ausgabe oder einen zurückgehaltenen Ersatz für das Original. |
 | `converted` | Aus einem PNG entstand die angeforderte WebP-Datei. `reason` nennt `lossless_verified` oder `lossy_verified`. |
 | `reencoded` | Ein vorhandenes WebP wurde mit der gewählten verlustbehafteten Qualität neu kodiert. |
 
@@ -172,6 +172,35 @@ Fehlt ein angefordertes Aufnahmedatum oder enthält das Foto nur ein Datum, obwo
 Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 erstellte Datei mit 12.340 Byte beispielsweise `Steg_2024-06-08_12.34kB.jpg`. Beim Einlesen eines Ordners erfasst das Programm die Dateidaten vor dem ersten Bildzugriff. Ein gespeicherter Plan hält den angezeigten Namen auch dann fest, wenn das Betriebssystem den letzten Zugriff später aktualisiert. Ein neuer Rezeptlauf liest die dann geltenden Angaben.
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
+
+### Umgang mit Originaldateien
+
+`original_action` steht im Rezept auf der obersten Ebene und bei einem `--job` in der jeweiligen Quelle unter `inputs`. Die Vorschau nennt die gewählte Aktion je Quelle. Alte Rezepte und Pläne verwenden automatisch `keep`.
+
+| Wert | Verhalten nach dem Export aller Varianten der Quelle |
+| --- | --- |
+| `keep` | Das Original bleibt erhalten (Standard). |
+| `replace` | Genau eine Variante hat den ursprünglichen Dateipfad als Ziel. Sie wird im Quellordner temporär gespeichert. Nach der Prüfung ersetzt sie das Original atomar. |
+| `trash` | Das Original wird in den Papierkorb des Betriebssystems verschoben. Über den Papierkorb kann es wiederhergestellt werden. |
+| `delete` | Die Quelldatei wird dauerhaft gelöscht. |
+
+Dieses Rezept optimiert eine Aufnahme an ihrem ursprünglichen Pfad und schreibt zusätzlich eine Vorschau in den Unterordner `Web`. Beide Varianten entstehen aus der ursprünglichen Aufnahme.
+
+```json
+{
+  "schema_version": 1,
+  "use_input_folder": true,
+  "original_action": "replace",
+  "outputs": [
+    {},
+    {"folder": "Web", "resize": {"size": {"mode": "long_edge", "length": 800}}}
+  ]
+}
+```
+
+Vor der Aktion prüft der Kern die Originaldatei sowie die Größe und SHA-256-Prüfsumme jeder erzeugten Variante. Bei einem Fehler, einem belegten Ziel, einer zu großen oder fehlenden Variante bleibt das Original erhalten. Bereits erfolgreich an anderen Pfaden geschriebene Varianten bleiben nutzbar. Auch bei der Wiederaufnahme zählt ein schon belegtes Ziel als übersprungen. Die Aktion gilt pro Quelle. Bei Abbruch behält die aktuelle Quelle ihr Original, bereits abgeschlossene Quellen behalten ihr Ergebnis. Für Einträge aus ZIP-Archiven gilt `keep`.
+
+Der Stapelbericht führt Ersetzen, Papierkorb und Löschen unter `original_actions` mit Quelle, Aktion, Status und Grund auf. `applied` bestätigt die Ausführung, `retained` meldet einen Abbruch oder unvollständige Ausgaben. `error` enthält den Fehler der Abschlussprüfung oder der Dateioperation. Für eine vorbereitete Ersatzdatei meldet der Fortschrittskanal `staged`. Der Schlussbericht nennt das endgültige Ergebnis. [Referenztest](../tests/integration/original_actions_cli.py)
 
 ### Formate bei Größenänderungen
 
@@ -352,9 +381,9 @@ Beim Einlesen ordnet der Kern die JPEG-Segmente nach Byteoffset, prüft ihre Ges
 
 ### Plan und Bericht
 
-Der Stapelplan enthält `schema_version` und `inputs`. Jeder Eintrag in `inputs` enthält eine Liste `outputs` mit Einzelplänen. Die Pläne speichern die absoluten Pfade, den Quellhash sowie unter `resize` die Einstellungen und die berechneten Zielmaße. Doppelte Ziele und Ziele, die zugleich Stapelquellen sind, führen beim Planen zu einem Fehler. Ein Planungsfehler schreibt keine Ausgaben.
+Der Stapelplan enthält `schema_version` und `inputs`. Jede Quelle hat eine Liste `outputs` mit Einzelplänen. Die Pläne speichern die absoluten Pfade, den Quellhash sowie unter `resize` die Einstellungen und die berechneten Zielmaße. Bei einer Originalaktion hält `original_output_count` die erwartete Variantenzahl fest. Jeder Zielpfad muss eindeutig sein. Eine Stapelquelle darf ausschließlich bei `replace` als Ziel ihrer eigenen Ersatzvariante dienen. Ein Planungsfehler schreibt keine Ausgaben.
 
-Der Stapelbericht enthält `schema_version`, `status` und eine flache Liste `outputs` in Auftragsreihenfolge. `completed` bedeutet, dass alle Ziele geschrieben oder wegen vorhandener Ziele übersprungen wurden. Bei `partial` oder `error` gilt Exitcode 1. Ausgabefehler enthalten ihren `plan` und eine `message`. Andere Ziele werden weiter verarbeitet und erfolgreiche Dateien bleiben erhalten. Ein älterer Einzelplan wird weiterhin mit `run --plan` ausgeführt.
+Der Stapelbericht enthält `schema_version`, `status` und eine flache Liste `outputs` in Auftragsreihenfolge. Bei `completed` wurden alle Ziele geschrieben oder regulär übersprungen und alle angeforderten Originalaktionen ausgeführt. Bei `partial` oder `error` gilt Exitcode 1. Ausgabefehler enthalten ihren `plan` und eine `message`. Andere Ziele werden weiter verarbeitet und erfolgreiche Dateien bleiben erhalten. Ein älterer Einzelplan wird weiterhin mit `run --plan` ausgeführt.
 
 Ein erfolgreich verarbeitetes Größenziel hat den Status `resized`. `resize_result` nennt Ein- und Ausgabeformat, Ein- und Ausgabemaße, `output_bit_depth` in Bit pro Kanal sowie `dimensions_changed`. `compression` nennt unabhängig davon Codec und Kodiermodus. `plan.input_bytes` und `output_bytes` zeigen beide Dateigrößen. Bei diesen Aufträgen bleibt `saved_bytes` leer, weil sich die Bildmaße oder die Kodierung ändern können.
 

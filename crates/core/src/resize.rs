@@ -1,7 +1,7 @@
 use crate::icc::IccProfile;
 use crate::{
-    Candidate, Operation, Plan, Preset, Report, Source, Target, extension, jpeg_image, png_image,
-    publish_or_skip, should_skip, skipped, tiff_image, webp_image,
+    Candidate, Operation, Plan, Preset, Publication, Report, Source, Target, extension, jpeg_image,
+    png_image, publish_or_skip, skipped, tiff_image, webp_image,
 };
 use crate::{Metadata, XmpConflictDetail, XmpOrientationConflict};
 use anyhow::{Result, bail, ensure};
@@ -719,8 +719,13 @@ impl ResizeSource {
         })
     }
 
-    pub(crate) fn run(&self, source: &Source, plan: Plan) -> Result<Report> {
-        if should_skip(&plan)? {
+    pub(crate) fn run(
+        &self,
+        source: &Source,
+        plan: Plan,
+        mut publication: Publication,
+    ) -> Result<Report> {
+        if publication.should_skip(&plan)? {
             return Ok(skipped(plan));
         }
         let resize = plan.resize.as_ref().expect("Größenplan");
@@ -892,10 +897,11 @@ impl ResizeSource {
             }
             _ => unreachable!("Unbekannte Operation für Größenänderung"),
         };
-        if let Some(report) = publish_or_skip(&plan, &bytes)? {
+        if let Some(report) = publish_or_skip(&plan, &bytes, &mut publication)? {
             return Ok(report);
         }
         Ok(Report {
+            output_digest: publication.output_digest(&bytes),
             schema_version: 1,
             status: "resized",
             reason,
