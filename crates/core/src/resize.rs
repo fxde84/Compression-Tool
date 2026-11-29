@@ -1,7 +1,7 @@
 use crate::icc::IccProfile;
 use crate::{
     Candidate, Operation, Plan, Preset, Report, Source, Target, extension, jpeg_image, png_image,
-    publish, should_skip, skipped, tiff_image, webp_image,
+    publish_or_skip, should_skip, skipped, tiff_image, webp_image,
 };
 use crate::{Metadata, XmpConflictDetail, XmpOrientationConflict};
 use anyhow::{Result, bail, ensure};
@@ -662,6 +662,7 @@ impl ResizeSource {
             webp_image::check_dimensions(output_width, output_height)?;
         }
         Ok(Plan {
+            skip_if_larger: target.skip_if_larger,
             schema_version: 1,
             operation,
             source: source.path.clone(),
@@ -891,8 +892,8 @@ impl ResizeSource {
             }
             _ => unreachable!("Unbekannte Operation für Größenänderung"),
         };
-        if !publish(&plan.destination, &bytes)? {
-            return Ok(skipped(plan));
+        if let Some(report) = publish_or_skip(&plan, &bytes)? {
+            return Ok(report);
         }
         Ok(Report {
             schema_version: 1,

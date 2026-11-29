@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, Plan, Preset, plan_job, plan_job_cancellable, plan_recipe, prepare_with_quality,
-    reopen, run, run_job_with_progress,
+    JobPlan, Plan, Preset, Recipe, plan_job, plan_job_cancellable, plan_recipe,
+    prepare_with_quality, reopen, run, run_job_with_progress,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json --input ORDNER_ODER_ZIP --output ZIELORDNER\ncompression-tool run --recipe REZEPT.json --input ORDNER_ODER_ZIP --output ZIELORDNER [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json --input ORDNER_ODER_ZIP [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json --input ORDNER_ODER_ZIP [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -71,31 +71,26 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                 "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
             },
             "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
-            "recipe": {"schema_version": 1, "input": ["folder","zip"], "recursive": true, "preserve_folders_default": true, "name_tokens": ["name","folder","format","width","height","original_width","original_height","index","date","time","batch_title","title","capture_date","capture_time","created_date","accessed_date","size_bytes","size_kb","size_auto"], "export_clock": "UTC", "file_date_clock": "UTC", "size_unit_base": 1000, "missing_title": ["original_name","text","index"], "missing_title_default": "original_name"},
+            "recipe": {"schema_version": 1, "input": ["folder","zip"], "recursive": true, "preserve_folders_default": true, "use_input_folder_default": false, "skip_if_larger_default": false, "name_tokens": ["name","folder","format","width","height","original_width","original_height","index","date","time","batch_title","title","capture_date","capture_time","created_date","accessed_date","size_bytes","size_kb","size_auto"], "export_clock": "UTC", "file_date_clock": "UTC", "size_unit_base": 1000, "missing_title": ["original_name","text","index"], "missing_title_default": "original_name"},
             "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true},
             "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
         })),
-        [
-            cmd,
-            flag,
-            path,
-            input_flag,
-            input,
-            output_flag,
-            output,
-            options @ ..,
-        ] if (cmd == "plan" || cmd == "run")
-            && flag == "--recipe"
-            && input_flag == "--input"
-            && output_flag == "--output" =>
+        [cmd, flag, path, input_flag, input, args @ ..]
+            if (cmd == "plan" || cmd == "run") && flag == "--recipe" && input_flag == "--input" =>
         {
+            let (output, options) = match args {
+                [flag, dir, rest @ ..] if flag == "--output" => (Some(Path::new(dir)), rest),
+                _ => (None, args),
+            };
             let progress = progress_option(options)?;
             ensure!(cmd == "run" || !progress, "--progress erfordert run");
-            let recipe =
+            let recipe: Recipe =
                 serde_json::from_reader(std::fs::File::open(path).context("Rezept öffnen")?)
                     .context("Rezept lesen")?;
             handle_interrupt()?;
-            match plan_recipe(recipe, Path::new(input), Path::new(output), &CANCELLED)? {
+            let input = Path::new(input);
+            let output = recipe.output_directory(input, output)?;
+            match plan_recipe(recipe, input, &output, &CANCELLED)? {
                 Some(plan) if cmd == "plan" => Ok(serde_json::to_value(plan)?),
                 Some(plan) => run_batch(plan, progress),
                 None => Ok(

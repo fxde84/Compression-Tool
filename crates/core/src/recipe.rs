@@ -22,6 +22,10 @@ use zip::ZipArchive;
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     pub schema_version: u32,
+    #[serde(default)]
+    pub use_input_folder: bool,
+    #[serde(default)]
+    pub skip_if_larger: bool,
     #[serde(default = "yes")]
     pub preserve_folders: bool,
     pub name: Option<String>,
@@ -29,6 +33,27 @@ pub struct Recipe {
     #[serde(default)]
     pub missing_title: MissingTitle,
     pub outputs: Vec<Variant>,
+}
+
+impl Recipe {
+    pub fn output_directory(&self, input: &Path, explicit: Option<&Path>) -> Result<PathBuf> {
+        if let Some(path) = explicit {
+            return Ok(path.to_owned());
+        }
+        ensure!(
+            self.use_input_folder,
+            "Zielordner fehlt: --output angeben oder use_input_folder im Rezept aktivieren"
+        );
+        let input = std::path::absolute(input)?;
+        if input.is_dir() {
+            Ok(input)
+        } else {
+            Ok(input
+                .parent()
+                .context("Ordner der Eingabedatei fehlt")?
+                .to_owned())
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -107,6 +132,7 @@ fn yes() -> bool {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
+    pub skip_if_larger: Option<bool>,
     #[serde(default)]
     pub folder: String,
     pub format: Option<String>,
@@ -184,11 +210,22 @@ pub(crate) struct PackName {
 pub(crate) struct Target<'a> {
     pub path: &'a Path,
     pub naming: Option<&'a PackName>,
+    pub skip_if_larger: bool,
 }
 
 impl<'a> Target<'a> {
     pub fn plain(path: &'a Path) -> Self {
-        Self { path, naming: None }
+        Self {
+            path,
+            naming: None,
+            skip_if_larger: false,
+        }
+    }
+    pub fn from_plan(plan: &'a crate::Plan) -> Self {
+        Self {
+            skip_if_larger: plan.skip_if_larger,
+            ..Self::plain(&plan.destination)
+        }
     }
     pub fn needs_dimensions(&self) -> bool {
         self.naming.is_some_and(|n| {
@@ -217,7 +254,7 @@ impl<'a> Target<'a> {
         )
     }
     pub fn resolve(
-        self,
+        &self,
         source: &Source,
         original: (u32, u32),
         output: (u32, u32),
@@ -627,6 +664,7 @@ fn plan_recipe_with_clock(
             });
             outputs.push((
                 Output {
+                    skip_if_larger: variant.skip_if_larger.unwrap_or(recipe.skip_if_larger),
                     destination,
                     resize,
                     preset: variant.preset,

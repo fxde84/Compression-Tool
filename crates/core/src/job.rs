@@ -31,6 +31,8 @@ pub struct Input {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Output {
+    #[serde(default)]
+    pub skip_if_larger: bool,
     pub destination: PathBuf,
     pub preset: Option<Preset>,
     pub quality: Option<u8>,
@@ -359,6 +361,7 @@ pub(crate) fn plan_inputs(
             }
             let preset = output.preset.unwrap_or(Preset::Fast);
             let target = Target {
+                skip_if_larger: output.skip_if_larger,
                 path: &destination,
                 naming: naming.as_ref(),
             };
@@ -435,7 +438,7 @@ fn run_output(
         let resize_source = resize_source.context("Skalierungsquelle fehlt")?;
         let actual = resize_source.prepare(
             source,
-            Target::plain(&expected.destination),
+            Target::from_plan(expected),
             expected.preset,
             expected.quality,
             resize.settings,
@@ -445,7 +448,7 @@ fn run_output(
     } else {
         let (actual, reference) = prepare_original(
             source,
-            Target::plain(&expected.destination),
+            Target::from_plan(expected),
             expected.preset,
             expected.quality,
         )?;
@@ -594,6 +597,7 @@ mod tests {
             inputs: vec![Input {
                 source: "missing.png".into(),
                 outputs: vec![Output {
+                    skip_if_larger: false,
                     destination: "out/image.png".into(),
                     preset: None,
                     quality: None,

@@ -75,6 +75,8 @@ pub enum Operation {
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub schema_version: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_if_larger: bool,
     pub operation: Operation,
     pub source: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -400,6 +402,7 @@ fn prepare_original(
     }
     let (destination, destination_exists) = target.resolve(source, visible, visible, &photo)?;
     let plan = Plan {
+        skip_if_larger: target.skip_if_larger,
         schema_version: 1,
         operation,
         source: source.path.clone(),
@@ -431,19 +434,14 @@ pub fn reopen(plan: Plan) -> Result<Prepared> {
         let image = resize::ResizeSource::read(&source)?;
         let actual = image.prepare(
             &source,
-            Target::plain(&plan.destination),
+            Target::from_plan(&plan),
             plan.preset,
             plan.quality,
             resize.settings,
         )?;
         (actual, Reference::Resize(Box::new(image)))
     } else {
-        prepare_original(
-            &source,
-            Target::plain(&plan.destination),
-            plan.preset,
-            plan.quality,
-        )?
+        prepare_original(&source, Target::from_plan(&plan), plan.preset, plan.quality)?
     };
     verify_plan(&plan, &actual)?;
     Ok(Prepared {
@@ -575,8 +573,8 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
     } else {
         None
     };
-    if !publish(&plan.destination, bytes)? {
-        return Ok(skipped(plan));
+    if let Some(report) = publish_or_skip(&plan, bytes)? {
+        return Ok(report);
     }
     Ok(Report {
         schema_version: 1,
@@ -596,15 +594,23 @@ fn run_original(source: &Source, plan: Plan, reference: Reference) -> Result<Rep
     })
 }
 
-fn publish(destination: &Path, bytes: &[u8]) -> Result<bool> {
+fn publish_or_skip(plan: &Plan, bytes: &[u8]) -> Result<Option<Report>> {
+    if plan.skip_if_larger && bytes.len() > plan.input_bytes {
+        return Ok(Some(Report {
+            reason: "larger_than_original",
+            output_bytes: Some(bytes.len()),
+            ..skipped(plan.clone())
+        }));
+    }
+    let destination = &plan.destination;
     let parent = destination.parent().context("Zielordner fehlt")?;
     fs::create_dir_all(parent)?;
     let mut temp = NamedTempFile::new_in(parent)?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
     match temp.persist_noclobber(destination) {
-        Ok(_) => Ok(true),
-        Err(e) if e.error.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Ok(_) => Ok(None),
+        Err(e) if e.error.kind() == ErrorKind::AlreadyExists => Ok(Some(skipped(plan.clone()))),
         Err(e) => Err(e.into()),
     }
 }

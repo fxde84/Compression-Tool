@@ -114,7 +114,7 @@ Das Fotorezept kombiniert zwei Ausgaben mit je 1200 Pixeln Kantenlänge. Aus 400
 
 ### Mehrgrößen-Rezepte für Ordner und ZIP
 
-Ein Rezept beschreibt die gewünschten Ausgaben. Quellordner oder ZIP-Datei und Ausgabeordner wählt man bei jedem Aufruf. Das [Beispielrezept](../examples/mehrgroessen.json) legt für Breiten von 256, 128, 64 und 32 Pixeln einen eigenen Ordner an. Jede Zeile in `outputs` kann eigene Maße, Format, Preset, Qualität und Metadateneinstellungen haben. Ohne vorgegebene Größe und ohne Formatwechsel wird der Originalgrößenmodus des jeweiligen Codecs verwendet.
+Ein Rezept beschreibt die gewünschten Ausgaben für einen Quellordner oder eine ZIP-Datei. Das [Beispielrezept](../examples/mehrgroessen.json) legt für Breiten von 256, 128, 64 und 32 Pixeln einen eigenen Ordner an. Jede Zeile in `outputs` kann eigene Maße, Format, Preset, Qualität und Metadateneinstellungen haben. Ohne vorgegebene Größe und ohne Formatwechsel wird der Originalgrößenmodus des jeweiligen Codecs verwendet.
 
 ```sh
 compression-tool plan --recipe examples/mehrgroessen.json --input "Mein Pack" --output "Website"
@@ -124,6 +124,19 @@ compression-tool run --recipe examples/mehrgroessen.json --input "Mein Pack.zip"
 Die Vorschau schreibt keine Bilder. Wer genau die angezeigten Namen verwenden oder den Lauf später fortsetzen möchte, speichert das JSON der Vorschau und startet `run --plan PLAN.json`. Ein gespeicherter Plan enthält die konkreten Zielpfade, Maße und Quellprüfsummen. Bei ZIPs nennt jedes Ergebnis Archiv und Eintrag. Eine Änderung an einem Eintrag wird beim Start an dessen Bilddaten erkannt. Bereits belegte Ziele werden übersprungen.
 
 Relative Unterordner bleiben standardmäßig erhalten. Bei `"preserve_folders": false` liegen die Bilder direkt im jeweiligen Variantenordner. Verwenden zwei Quellen denselben Zielpfad, nennt die Vorschau beide Quellen und das gemeinsame Ziel. Ein im Quellordner liegender Ausgabeordner wird bei weiteren Läufen ausgelassen. Ist der Quellordner selbst als Ausgabeort gewählt, gilt das für die benannten Variantenordner.
+
+Mit `"use_input_folder": true` kann `--output` entfallen. Bei einem Ordner dient dieser selbst als Zielbasis, bei einem ZIP der Ordner, in dem das Archiv liegt. Ein ausdrücklich angegebener Ausgabeordner hat Vorrang. Das folgende Rezept schreibt beispielsweise `Fotos/Reise/DSC.png` nach `Fotos/Komprimiert/Reise/DSC.png`, wenn der Aufruf `--input Fotos` verwendet.
+
+```json
+{
+  "schema_version": 1,
+  "use_input_folder": true,
+  "skip_if_larger": true,
+  "outputs": [{"folder": "Komprimiert"}]
+}
+```
+
+`skip_if_larger` vergleicht die fertige Ausgabe in Bytes mit der einzelnen Quelldatei. Bei einem ZIP zählt die entpackte Größe des Bildeintrags. Kleinere und gleich große Ergebnisse werden gespeichert. Für ein größeres Ergebnis meldet der Bericht `status: "skipped"`, `reason: "larger_than_original"`, die Quellgröße in `plan.input_bytes` und die Größe der verworfenen Ausgabe in `output_bytes`. Die übrigen Varianten laufen weiter. Beide Rezeptoptionen sind standardmäßig ausgeschaltet. Jede Variante kann `skip_if_larger` überschreiben. In einem Auftrag mit `--job` gehört die Einstellung direkt zur jeweiligen Ausgabe. Die Vorschau zeigt die gewählte Regel, der Export ermittelt die tatsächliche Größe. [Referenztest für Ausgabeoptionen](../tests/integration/output_options_cli.py)
 
 Dateien mit den Eingabe-Endungen PNG, JPEG, WebP, TIFF, HEIC/HEIF, JPEG XL und GIF werden rekursiv erfasst. Der Ordnerimport folgt keinen Verzeichnisverknüpfungen. Unterstützt werden unverschlüsselte ZIPs mit gespeicherten oder Deflate-komprimierten Bildern. Die Bilddateien werden direkt aus dem Archiv gelesen. Liegen alle Bilder unter einem einzigen obersten Ordner mit dem Namen des ZIPs ohne Endung, beginnt der relative Pfad darunter. Ordnerangaben im Rezept verwenden `/` zwischen den Namen.
 

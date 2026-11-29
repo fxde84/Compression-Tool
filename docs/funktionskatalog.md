@@ -74,13 +74,15 @@ Für bereits ausgefüllte Copyright-Felder sind zwei Regeln vorgeschlagen: nur f
 
 **Geplante Abnahme.** Ein Referenzstapel enthält 1.000 Bilder in mehreren Ordnern, darunter Fotos mit leerem, identischem und abweichendem Copyright-Vermerk. Nach einem Lauf liest ein unabhängiges Werkzeug die gespeicherten Vermerke zurück. Erwartete Werte werden pro Datei mit der Vorschau verglichen. Bei reiner Metadatenbearbeitung werden außerdem Bildmaße, Bildinhalt und die individuellen Metadaten geprüft.
 
-### Geplante Ausgabeoptionen für Ordner und Originaldateien
+### Ausgabeoptionen für Ordner und Originaldateien
 
 - **Eingabeordner als Ausgabeordner verwenden.** Der hineingezogene Grundordner kann als Zielbasis dienen. „Ordnerstruktur beibehalten“ übernimmt auf Wunsch die relativen Unterordner unter der Zielbasis. Gleichnamige Dateien aus verschiedenen Unterordnern lassen sich so getrennt ausgeben. Der Plan zeigt den vollständigen Zielpfad je Datei und berücksichtigt die neuen Ausgaben beim selben Import nur als Ziele.
-- **Umgang mit Originaldateien.** Die Voreinstellung ist „Behalten“. Auf ausdrückliche Wahl kann eine geprüfte Ausgabe das Original an seinem Pfad ersetzen. Für Exporte an andere Zielpfade sind „Original in den Papierkorb verschieben“ und „Original dauerhaft löschen“ getrennte Optionen. Der Plan zeigt die gewählte Aktion pro Quelle. Bei mehreren Varianten muss jede aus derselben ursprünglichen Datei entstehen.
+- **Geplanter Umgang mit Originaldateien.** Die Voreinstellung ist „Behalten“. Auf ausdrückliche Wahl soll eine geprüfte Ausgabe das Original an seinem Pfad ersetzen können. Für Exporte an andere Zielpfade sind „Original in den Papierkorb verschieben“ und „Original dauerhaft löschen“ als getrennte Optionen vorgesehen. Der Plan soll die gewählte Aktion pro Quelle zeigen. Bei mehreren Varianten muss jede aus derselben ursprünglichen Datei entstehen.
 - **Überspringen, wenn die Ausgabe größer ist als das Original.** Bei aktivierter Option wird die Größe des fertig kodierten Ergebnisses vor dem Speichern in Bytes mit der Quelldatei verglichen. Ist das Ergebnis größer, entfällt diese Ausgabe. Der Bericht nennt beide Größen und den Grund. Bei exakt gleicher Größe greift die Regel „größer als“ nicht.
 
-**Geplante Abnahme.** Ein Referenzordner enthält zwei gleichnamige Bilder in verschiedenen Unterordnern. Vorschau und Export werden mit dem Eingabeordner als Zielbasis und mit einer separaten Zielbasis geprüft. Für den Größenvergleich werden ein kleineres, ein gleich großes und ein größeres Ergebnis geprüft. Ersetzen, Papierkorb und dauerhaftes Löschen werden an entbehrlichen Testkopien getrennt geprüft.
+**Im Bildkern und in der CLI umgesetzt.** Der Referenztest prüft die Zielpfade und Pixel zweier gleichnamiger Bilder in verschiedenen Unterordnern. Er verwendet den Eingabeordner und einen separat gewählten Ausgabeordner. Für Ordner und ZIP werden kleinere, bytegleiche und größere Varianten desselben Fotos mit dem Bericht verglichen. Ein weiterer Fall prüft die Größenregel bei der Wiederherstellung eines JPEGs aus JPEG XL. [CLI-Beispiel](cli.md#mehrgrößen-rezepte-für-ordner-und-zip) · [Referenztest](../tests/integration/output_options_cli.py)
+
+**Ausstehende Abnahme.** Ersetzen, Papierkorb und dauerhaftes Löschen werden an entbehrlichen Testkopien getrennt geprüft.
 
 **Vorgeschlagene Regel für unvollständige Exporte.** Erst wenn alle gewünschten Varianten einer Quelle geschrieben und geprüft sind, wird die gewählte Aktion am Original ausgeführt. Fällt eine Variante wegen der Größenprüfung aus oder schlägt sie fehl, bleibt die Quelle für einen weiteren Lauf verfügbar.
 
