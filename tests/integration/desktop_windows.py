@@ -1,4 +1,4 @@
-"""Compare the actual Windows WebView, native OLE drop and CLI on disposable photos."""
+"""Compare the Windows WebView's native file inputs, preview and export with the CLI."""
 import argparse
 import json
 import os
@@ -51,12 +51,17 @@ def connect_url(port, process):
     raise RuntimeError(f"WebView2 des Testfensters war nicht erreichbar: {last_response}")
 
 
-def drop(page, process, source):
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
-                    str(Path(__file__).with_name("windows_drop.ps1")), "-AppProcess", str(process.pid),
-                    "-TestPath", str(source)], creationflags=subprocess.CREATE_NO_WINDOW,
-                   capture_output=True, timeout=20)
+def native_files(script, *args):
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
+         str(Path(__file__).with_name(script)), *map(str, args)],
+        creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=20,
+    )
     assert result.returncode == 0, result.stderr.decode(errors="replace")
+
+
+def drop(page, process, source):
+    native_files("windows_drop.ps1", process.pid, source)
     field = page.locator("#source")
     expect(field).to_have_value(re.compile(".+"))
     assert Path(field.input_value()).samefile(source)
@@ -66,11 +71,7 @@ def choose(page, recipe, output, app=None):
     page.locator("#recipe").select_option("custom")
     if app:
         page.locator("#browse-file").click()
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
-                                 str(Path(__file__).with_name("windows_choose_recipe.ps1")),
-                                 "-AppProcess", str(app.pid), "-RecipePath", str(recipe)],
-                                creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=20)
-        assert result.returncode == 0, result.stderr.decode(errors="replace")
+        native_files("windows_choose_files.ps1", app.pid, recipe)
         field = page.locator("#file")
         expect(field).to_have_value(re.compile(".+"))
         assert Path(field.input_value()).samefile(recipe)
@@ -88,6 +89,8 @@ def check_preview(page, plan, base):
     for i, row in enumerate(rows):
         path = Path(row["destination"])
         cells = rendered.nth(i).locator("td")
+        source = cells.nth(0).get_attribute("title").splitlines()[0]
+        assert Path(source).samefile(row["source"])
         expect(cells.nth(0).locator(".dest")).to_have_text(str(path.relative_to(base)))
         dims = row["resize"]
         expect(cells.nth(1)).to_have_text(f'{dims["output_width"]} × {dims["output_height"]}')
@@ -99,6 +102,90 @@ def check_images(actual, reference):
     assert actual.read_bytes() == reference.read_bytes(), actual
     with Image.open(actual) as a, Image.open(reference) as b:
         assert a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+
+
+def selected_files(page, app, cli, root, test_clipboard):
+    photos(root)
+    first, second = root / "Quer/DSC.png", root / "Hoch/DSC.png"
+    recipe = root / "Web.json"
+    write_json(recipe, {"schema_version": 1, "preserve_folders": False, "name": "{index}_{name}",
+                        "outputs": [{"folder": "Web", "resize": {"size": {"mode": "width", "width": 32}}}]})
+
+    def compare(paths, output, export=False):
+        args = ["--recipe", recipe, *(a for path in paths for a in ("--file", path)), "--output"]
+        rows = check_preview(page, invoke(cli, "plan", *args, output), output)
+        assert len(rows) == len(paths)
+        assert all(path.samefile(row["source"]) for path, row in zip(paths, rows))
+        if export:
+            page.locator("#run").click()
+            expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+            reference = root / ("CLI-" + output.name)
+            report = invoke(cli, "run", *args, reference)
+            assert report["status"] == "completed" and all(r["verified"] for r in report["outputs"])
+            for row in rows:
+                target = Path(row["destination"])
+                check_images(target, reference / target.relative_to(output))
+
+    selection = page.locator("#selected-files")
+    dest = root / "Zwei Fotos"
+    native_files("windows_drop.ps1", app.pid, first)
+    expect(selection).to_have_text("1 Bild ausgewählt")
+    choose(page, recipe, dest)
+    compare([first], dest)
+    page.locator("#add-files").click()
+    native_files("windows_choose_files.ps1", app.pid, second)
+    expect(selection).to_have_text("2 Bilder ausgewählt")
+    expect(page.locator("#run")).to_be_disabled()
+    expect(page.locator("#rows tr")).to_have_count(0)
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled()
+    compare([first, second], dest, export=True)
+    page.locator("#reset").click()
+    expect(page.locator("#preview")).to_be_disabled()
+
+    # Exercise multiple paths per native input, including names with spaces and Unicode.
+    neighbors = [first.with_name(name) for name in ("01 Ähre.png", "02 Ähre.png")]
+    for path in neighbors:
+        path.write_bytes(first.read_bytes())
+    page.locator("#add-files").click()
+    native_files("windows_choose_files.ps1", app.pid, *neighbors)
+    expect(selection).to_have_text("2 Bilder ausgewählt")
+    native_files("windows_drop.ps1", app.pid, neighbors[0], first, second)
+    expect(selection).to_have_text("4 Bilder ausgewählt")
+    paths = [*neighbors, first, second]
+    if test_clipboard:
+        copied = [second.with_name(name) for name in ("03 Ähre.png", "04 Ähre.png")]
+        for path in copied:
+            path.write_bytes(second.read_bytes())
+        clipboard_paths = [first, *copied]
+        native_files("windows_test_clipboard.ps1", *clipboard_paths)
+        try:
+            page.locator("#output").focus()
+            page.keyboard.press("Control+v")
+            expect(selection).to_have_text("6 Bilder ausgewählt")
+            expect(page.locator("#output")).to_be_empty()
+        finally:
+            native_files("windows_test_clipboard.ps1", "-Clear", *clipboard_paths)
+        paths.extend(copied)
+    dest = root / "Mehrfachauswahl"
+    if test_clipboard:
+        native_files("windows_test_clipboard.ps1", "-TestText", dest)
+        try:
+            page.locator("#output").focus()
+            page.keyboard.press("Control+v")
+            expect(page.locator("#output")).to_have_value(str(dest))
+        finally:
+            native_files("windows_test_clipboard.ps1", "-Clear", "-TestText", dest)
+    choose(page, recipe, dest)
+    # Windows chooses the order *within* a dialog multiselection. Both dialog
+    # items must precede the later OLE and clipboard additions in the export.
+    rendered = page.locator("#rows tr")
+    expect(rendered).to_have_count(len(paths))
+    dialog_order = [Path(rendered.nth(i).locator("td").first.get_attribute("title").splitlines()[0])
+                    for i in range(len(neighbors))]
+    assert all(any(selected.samefile(path) for selected in dialog_order) for path in neighbors)
+    compare([*dialog_order, *paths[len(neighbors):]], dest, export=True)
+    page.locator("#reset").click()
 
 
 def successful(page, app, cli, root, zipped):
@@ -236,6 +323,8 @@ def main():
     parser.add_argument("desktop", type=Path)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--screenshot", type=Path)
+    parser.add_argument("--test-clipboard", action="store_true",
+                        help="Also test Ctrl+V. Replaces the Windows clipboard; use an isolated test session.")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwright() as pw:
         # Hosted Windows can expose TEMP using a DOS alias such as RUNNER~1.
@@ -252,6 +341,7 @@ def main():
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
+            selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)
             for name, zipped in [("Ordner", False), ("Archiv", True)]:
                 successful(page, process, args.cli.resolve(), root / name, zipped)
             partial_root = root / "Teilfehler"
@@ -272,7 +362,9 @@ def main():
             process.wait(timeout=15)
         final_entry = json.loads(log_file.read_text(encoding="utf-8").splitlines()[-1])
         assert final_entry["event"] == "export.finished" and final_entry["detail"]["status"] == "completed"
-    print("Windows-Fenster: Ordner und ZIP, Vorschau, Export, Teilfehler, Originalaktionen und Live-Protokoll geprüft.")
+    methods = "Dialog, Drag-and-drop und Strg+V" if args.test_clipboard else "Dialog und Drag-and-drop"
+    print(f"Windows-Fenster: Einzeldateien ({methods}), Ordner und ZIP, Vorschau, Export, Teilfehler, "
+          "Originalaktionen und Live-Protokoll geprüft.")
 
 
 if __name__ == "__main__":

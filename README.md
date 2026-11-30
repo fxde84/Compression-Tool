@@ -10,8 +10,8 @@ Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP
 
 Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpacken und `compression-desktop.exe` starten. Die Oberfläche benötigt die Microsoft Edge WebView2 Runtime. [Windows-Voraussetzungen](https://v2.tauri.app/start/prerequisites/#webview2)
 
-1. Einen Ordner oder ein ZIP ins Fenster ziehen. Alternativ „Ordner wählen“ oder „ZIP wählen“ verwenden.
-2. Ein mitgeliefertes Rezept oder „Eigenes JSON-Rezept“ wählen. Der Zielordner kann frei gewählt werden. Bei leerem Feld gilt die Rezeptoption `use_input_folder`. Andernfalls liegt die Ausgabe im Unterordner `Export` der Quelle oder neben der ZIP im Ordner `Export`.
+1. Ein oder mehrere Bilder aus dem Explorer ins Fenster ziehen, über „Dateien hinzufügen“ auswählen oder im Explorer kopieren und im Fenster mit Strg+V einfügen. Alle drei Wege ergänzen dieselbe Bildauswahl, auch aus verschiedenen Ordnern. Ein vollständiger Ordner oder ein ZIP lässt sich weiterhin ablegen oder über die eigene Schaltfläche wählen. Der Wechsel zwischen Dateiauswahl und Ordner/ZIP ersetzt die bisherige Quelle.
+2. Ein mitgeliefertes Rezept oder „Eigenes JSON-Rezept“ wählen. Ohne Zielauswahl legt die App `Export` neben dem ersten ausgewählten Bild, im Quellordner oder neben dem ZIP an. Rezepte mit `use_input_folder` verwenden den Quellordner unmittelbar. Liegen die ausgewählten Bilder dafür in verschiedenen Ordnern, einen gemeinsamen Zielordner wählen.
 3. „Vorschau erstellen“ zeigt Quelldatei, Zielpfad, Maße und den Umgang mit Originaldateien. Doppelte Zielpfade blockieren den Export. Änderungen an der Auswahl erfordern eine neue Vorschau.
 4. „Export starten“ führt genau diesen Plan aus. Der Bericht zeigt geschriebene, übersprungene und fehlgeschlagene Ausgaben sowie das Ergebnis angeforderter Originalaktionen. „Abbrechen“ beendet den Lauf nach der aktiven Ausgabe.
 
@@ -34,7 +34,7 @@ cargo build --release --locked -p compression-desktop --features desktop
 .\target\release\compression-desktop.exe
 ```
 
-Der Windows-Abnahmetest startet die gebaute EXE mit einem eigenen WebView2-Testprofil, zieht einen Ordner und ein ZIP mit der Windows-Dateiablage ins Testfenster und bedient es über Playwright. Er vergleicht die Vorschau sowie die exportierten Dateien und ihre dekodierten Pixel mit der CLI. Bei einem Teilfehler vergleicht er auch die Statusmeldungen und Originalaktionen. Alle Bilder sind temporäre Testkopien. [Abnahmetest](tests/integration/desktop_windows.py)
+Der Windows-Abnahmetest startet die gebaute EXE mit einem eigenen WebView2-Testprofil. Er ergänzt ein Foto nach der ersten Vorschau um ein zweites aus einem anderen Ordner und vergleicht Zielpfade, Bildmaße, exportierte Bytes und dekodierte Pixel mit der CLI. Er prüft auch Mehrfachauswahl, Ordner, ZIP und Originalaktionen bei einem Teilfehler. Der CI-Test prüft Strg+V mit kopierten Dateipfaden in der Windows-Zwischenablage. Alle Bilder sind temporäre Testkopien. [Abnahmetest](tests/integration/desktop_windows.py)
 
 Auf einem angemeldeten Windows-Desktop mit gebauter CLI und Oberfläche lässt sich der Vergleich wiederholen.
 
@@ -42,6 +42,8 @@ Auf einem angemeldeten Windows-Desktop mit gebauter CLI und Oberfläche lässt s
 python -m pip install Pillow==13.0.0 playwright==1.58.0
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
 ```
+
+Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 
 ## CLI bauen und verwenden
 
@@ -67,6 +69,7 @@ cargo run --release --locked -- run "output/Archiv.jxl" "output/Original-wiederh
 cargo run --release --locked -- run --job auftrag.json
 cargo run --release --locked -- plan --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website"
 cargo run --release --locked -- run --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website"
+cargo run --release --locked -- plan --recipe examples/mehrgroessen.json --file "Reise/See.jpg" --file "Studio/Porträt.jpg" --output "Website"
 ```
 
 Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)

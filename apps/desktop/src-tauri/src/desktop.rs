@@ -1,8 +1,8 @@
 use crate::diagnostics::Log;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    BlockedOutput, JobPlan, JobReport, PlanningFailures, Recipe, plan_recipe_with_diagnostics,
-    run_job_with_diagnostics,
+    BlockedOutput, JobPlan, JobReport, PlanningFailures, Recipe, is_recipe_image,
+    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_diagnostics,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -48,6 +48,7 @@ fn load_recipe(selection: &str, file: Option<&Path>) -> Result<Recipe> {
 
 fn prepare(
     input: PathBuf,
+    files: Option<Vec<PathBuf>>,
     selection: String,
     file: Option<PathBuf>,
     output: Option<PathBuf>,
@@ -55,14 +56,39 @@ fn prepare(
     on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
     ensure!(
-        input.is_absolute(),
-        "Bitte einen vollständigen Ordner- oder ZIP-Pfad wählen."
-    );
-    ensure!(
         output.as_ref().is_none_or(|p| p.is_absolute()),
         "Bitte einen vollständigen Zielpfad wählen."
     );
     let recipe = load_recipe(&selection, file.as_deref())?;
+    if let Some(paths) = files {
+        ensure!(
+            input.as_os_str().is_empty(),
+            "Bitte eine eindeutige Quellauswahl treffen."
+        );
+        let first = paths
+            .first()
+            .context("Bitte mindestens ein Bild hinzufügen.")?;
+        ensure!(
+            paths.iter().all(|p| p.is_absolute()),
+            "Bitte vollständige Bildpfade wählen."
+        );
+        let destination = if output.is_none() && !recipe.use_input_folder {
+            first.parent().context("Quellordner fehlt")?.join("Export")
+        } else {
+            recipe.files_output_directory(&paths, output.as_deref())?
+        };
+        return plan_recipe_files_with_diagnostics(
+            recipe,
+            &paths,
+            &destination,
+            cancel,
+            on_blocked,
+        );
+    }
+    ensure!(
+        input.is_absolute(),
+        "Bitte einen vollständigen Ordner- oder ZIP-Pfad wählen."
+    );
     let output = if output.is_none() && !recipe.use_input_folder {
         let base = if input.is_dir() {
             input.as_path()
@@ -74,6 +100,50 @@ fn prepare(
         recipe.output_directory(&input, output.as_deref())?
     };
     plan_recipe_with_diagnostics(recipe, &input, &output, cancel, on_blocked)
+}
+
+#[tauri::command]
+async fn clipboard_files() -> Result<Vec<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(crate::clipboard::file_paths)
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
+    if paths.is_empty() {
+        return Err("Bitte mindestens eine Quelle wählen.".into());
+    }
+    let mut keys = Vec::with_capacity(paths.len());
+    for path in &paths {
+        let info = path
+            .metadata()
+            .map_err(|error| format!("Quelle prüfen: {}: {error}", path.display()))?;
+        let zip = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+        if info.is_dir() || (info.is_file() && zip) {
+            return if paths.len() == 1 {
+                Ok(json!("container"))
+            } else {
+                Err(
+                    "Bitte Bilddateien gemeinsam oder einen einzelnen Ordner bzw. ein ZIP wählen."
+                        .into(),
+                )
+            };
+        }
+        if !info.is_file() || !is_recipe_image(path) {
+            return Err(format!("Keine unterstützte Bilddatei: {}", path.display()));
+        }
+        // Match the recipe planner's Windows path comparison, while retaining the
+        // selected spelling for names, source reports and original-file actions.
+        let canonical = path
+            .canonicalize()
+            .map_err(|error| format!("Bildpfad prüfen: {}: {error}", path.display()))?;
+        keys.push(canonical.to_string_lossy().to_lowercase());
+    }
+    Ok(json!(keys))
 }
 
 #[tauri::command]
@@ -94,6 +164,7 @@ fn log_ui_error(app: AppHandle, log: State<'_, Log>, message: String) {
 #[tauri::command]
 async fn preview(
     input: PathBuf,
+    files: Option<Vec<PathBuf>>,
     selection: String,
     file: Option<PathBuf>,
     output: Option<PathBuf>,
@@ -125,12 +196,12 @@ async fn preview(
         Some(id),
         "preview.start",
         "info",
-        json!({"input":input,"recipe":selection,"recipe_file":file,"output":output}),
+        json!({"input":input,"files":files,"recipe":selection,"recipe_file":file,"output":output}),
     );
     let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let log = worker.state::<Log>();
-        prepare(input, selection, file, output, &cancel, |row| {
+        prepare(input, files, selection, file, output, &cancel, |row| {
             log.record(&worker, Some(id), "preview.blocked", "error",
                 json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
         })
@@ -292,7 +363,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![preview, export, cancel, log_status, open_log_folder, log_ui_error])
+        .invoke_handler(tauri::generate_handler![preview, export, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

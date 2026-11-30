@@ -1,4 +1,4 @@
-"""Exercise reusable recipes through folder, ZIP and saved-plan entry points."""
+"""Exercise recipes through explicit files, folder, ZIP and saved-plan entry points."""
 import json
 import os
 import re
@@ -159,6 +159,46 @@ def test_source_changes(binary, root):
     assert "Mehrdeutiger" in recipe(binary, "plan", recipe_file, archive, bad, code=1)["message"]
 
 
+def test_selected_files(binary, root):
+    first, second = [root / folder / "Foto.png" for folder in ("Zürich", "Berlin")]
+    for path, size in [(first, (60, 40)), (second, (40, 60))]:
+        path.parent.mkdir()
+        Image.new("RGB", size, (size[0], size[1], 90)).save(path)
+    neighbor = first.with_name("Weiteres Foto.png")
+    neighbor.write_bytes(first.read_bytes())
+    settings = root / "Auswahl.json"
+    write_json(settings, {"schema_version": 1, "name": "{index}_{folder}_{name}", "use_input_folder": True,
+                          "outputs": [{"folder": "Varianten", "resize": {"size": {"mode": "width", "width": 30}}}]})
+    args = ["--recipe", settings, "--file", first]
+    same_folder = invoke(binary, "plan", *args, "--file", neighbor)
+    assert Path(same_folder["output_root"]).samefile(first.parent)
+    args += ["--file", second, "--file", first]
+    assert "Zielordner" in invoke(binary, "plan", *args, code=1)["message"]
+    out = root / "Nur Auswahl"
+    plan = invoke(binary, "plan", *args, "--output", out)
+    rows = [r for source in plan["inputs"] for r in source["outputs"]]
+    names = [f"Varianten/{i}_{p.parent.name}_{p.name}" for i, p in enumerate((first, second), 1)]
+    assert [Path(r["destination"]).relative_to(out).as_posix() for r in rows] == names
+    for path, row in zip((first, second), rows):
+        assert Path(row["source"]).samefile(path)
+    assert not out.exists()
+    saved = root / "Auswahlplan.json"
+    write_json(saved, plan)
+    report = invoke(binary, "run", "--plan", saved)
+    assert report["status"] == "completed" and all(r["verified"] for r in report["outputs"])
+    for name, size, source in zip(names, ((30, 20), (30, 45)), (first, second)):
+        with Image.open(out / name) as result, Image.open(source) as original:
+            assert result.size == size
+            assert result.convert("RGB").getpixel((0, 0)) == original.getpixel((0, 0))
+    for bad_args in [("--file", first.parent), ("--file", first, "--input", second.parent),
+                     ("--file", root / "fehlt.png"), ("--file", settings)]:
+        assert invoke(binary, "run", "--recipe", settings, *bad_args, "--output", root / "Falsche Auswahl",
+                      code=1)["status"] == "error"
+    assert not (root / "Falsche Auswahl").exists()
+    write_json(settings, {"schema_version": 1, "outputs": [{}]})
+    assert "dasselbe Ziel" in invoke(binary, "plan", *args, "--output", out, code=1)["message"]
+
+
 def test_names(binary, root):
     album = root / "Album"
     album.mkdir()
@@ -226,6 +266,7 @@ if __name__ == "__main__":
         root = Path(temp)
         test_pack(binary, root)
         test_source_changes(binary, root)
+        test_selected_files(binary, root)
         test_names(binary, root)
         test_already_sized(binary, root)
-    print("Folder and ZIP recipes, all target paths and pixels, collisions and saved-plan recovery verified.")
+    print("File selection, folder and ZIP recipes, target paths and pixels, collisions and saved-plan recovery verified.")

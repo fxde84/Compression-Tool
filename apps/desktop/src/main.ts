@@ -68,6 +68,8 @@ let reviewed: Preview | undefined;
 let phase: "idle" | "preview" | "export" = "idle";
 let picking = false;
 let logAvailable = false;
+const selectedFiles = new Map<string, string>();
+let readingClipboard = false;
 
 interface LogStatus { path: string | null; error: string | null }
 function showLog(status: LogStatus) {
@@ -100,10 +102,11 @@ function controls() {
   const busy = phase !== "idle" || picking;
   el<HTMLFieldSetElement>("settings").disabled = busy;
   button("preview").disabled =
-    busy || !input("source").value.trim() || (recipe.value === "custom" && !input("file").value.trim());
+    busy || (!selectedFiles.size && !input("source").value.trim()) ||
+    (recipe.value === "custom" && !input("file").value.trim());
   button("run").disabled = busy || !reviewed;
   button("reset").disabled =
-    busy || !(input("source").value || input("output").value || recipe.value !== "original");
+    busy || !(selectedFiles.size || input("source").value || input("output").value || recipe.value !== "original");
   button("cancel").hidden = phase === "idle";
 }
 
@@ -132,15 +135,69 @@ function resetView() {
   notice();
   controls();
 }
-function setSource(path: string) {
-  input("source").value = path;
-  resetView();
+function showSources() {
+  const count = selectedFiles.size;
+  input("source").hidden = count > 0;
+  el("file-selection").hidden = count === 0;
+  el("selected-files").textContent = count === 1 ? "1 Bild ausgewählt" : count + " Bilder ausgewählt";
+  el("output-hint").textContent = count > 0
+    ? "Ohne Zielauswahl liegt „Export“ neben dem ersten Bild. Rezepte mit „Eingabeordner verwenden“ benötigen bei Bildern aus verschiedenen Ordnern einen Zielordner."
+    : "Ohne Auswahl wird „Export“ bei der Quelle verwendet. Rezepte mit „Eingabeordner verwenden“ schreiben direkt dort.";
 }
-async function browse(kind: "folder" | "zip" | "file" | "output") {
+function setSource(path: string) {
+  const replaced = selectedFiles.size > 0;
+  selectedFiles.clear();
+  input("source").value = path;
+  showSources();
+  resetView();
+  if (replaced && path) notice("Die neue Quelle ersetzt die bisherige Bildauswahl.");
+}
+async function selectPaths(paths: string[], allowContainer: boolean) {
+  if (!paths.length) return;
+  const keys = await invoke<string[] | "container">("classify_sources", { paths });
+  if (keys === "container") {
+    if (allowContainer) setSource(paths[0]);
+    else notice("Bitte im Explorer eine oder mehrere Bilddateien kopieren.");
+    return;
+  }
+  const count = selectedFiles.size;
+  for (const [i, key] of keys.entries()) {
+    if (!selectedFiles.has(key)) selectedFiles.set(key, paths[i]);
+  }
+  if (selectedFiles.size === count) return;
+  const replaced = !!input("source").value.trim();
+  input("source").value = "";
+  showSources();
+  resetView();
+  if (replaced) notice("Die Bildauswahl ersetzt den bisherigen Ordner- oder ZIP-Auftrag.");
+}
+async function pick(action: () => Promise<void>) {
   if (phase !== "idle" || picking) return;
   picking = true;
   controls();
   try {
+    await action();
+  } catch (error) {
+    showError(error);
+  } finally {
+    picking = false;
+    controls();
+  }
+}
+function browse(kind: "folder" | "zip" | "file" | "output" | "images") {
+  return pick(async () => {
+    if (kind === "images") {
+      const paths = await open({
+        title: "Bilddateien hinzufügen",
+        multiple: true,
+        filters: [{
+          name: "Bilddateien",
+          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif"],
+        }],
+      });
+      if (paths) await selectPaths(paths, false);
+      return;
+    }
     const directory = kind === "folder" || kind === "output";
     const path = await open({
       directory,
@@ -167,12 +224,7 @@ async function browse(kind: "folder" | "zip" | "file" | "output") {
         resetView();
       }
     }
-  } catch (error) {
-    showError(error);
-  } finally {
-    picking = false;
-    controls();
-  }
+  });
 }
 
 // Tauri's core returns the canonical Windows root, which may include an extended-path prefix.
@@ -214,7 +266,7 @@ function showPlan(view: Preview) {
       const tr = document.createElement("tr");
       const names = tr.insertCell();
       names.append(
-        part("small", p.archive_member ?? relative(p.source, input("source").value)),
+        part("small", p.archive_member ?? (selectedFiles.size ? displayPath(p.source) : relative(p.source, input("source").value))),
         part("span", relative(p.destination, base), "dest"),
       );
       names.title = [p.source, p.archive_member, p.destination].filter(Boolean).join("\n");
@@ -251,6 +303,7 @@ async function preview() {
   try {
     const view = await invoke<Preview>("preview", {
       input: input("source").value.trim(),
+      files: selectedFiles.size ? [...selectedFiles.values()] : null,
       selection: recipe.value,
       file: recipe.value === "custom" ? input("file").value.trim() : null,
       output: input("output").value.trim() || null,
@@ -377,13 +430,42 @@ recipe.addEventListener("change", () => {
 for (const kind of ["folder", "zip", "file", "output"] as const) {
   button(kind === "file" || kind === "output" ? "browse-" + kind : kind).onclick = () => browse(kind);
 }
+button("add-files").onclick = () => browse("images");
+button("clear-files").onclick = () => setSource("");
 button("reset").onclick = () => {
+  selectedFiles.clear();
   for (const id of ["source", "output", "file"]) input(id).value = "";
+  showSources();
   recipe.value = "original";
   el("custom").hidden = true;
   resetView();
   input("source").focus();
 };
+async function pasteFiles() {
+  if (phase !== "idle" || picking || readingClipboard) return;
+  readingClipboard = true;
+  try {
+    const paths = await invoke<string[]>("clipboard_files");
+    if (paths.length) await pick(() => selectPaths(paths, false));
+  } catch (error) {
+    showError(error);
+  } finally {
+    readingClipboard = false;
+  }
+}
+document.addEventListener("keydown", event => {
+  if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "v") return;
+  // WebView2 can omit the DOM paste event for an Explorer file list, even in a text field.
+  if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+  if (!event.repeat) void pasteFiles();
+});
+document.addEventListener("paste", event => {
+  // Keep normal text paste in editable paths. Native Explorer file lists use CF_HDROP.
+  const types = event.clipboardData?.types;
+  if (types?.includes("text/plain") && !types.includes("Files")) return;
+  event.preventDefault();
+  void pasteFiles();
+});
 button("preview").onclick = preview;
 button("run").onclick = run;
 button("cancel").onclick = async () => {
@@ -400,11 +482,7 @@ getCurrentWebview()
     if (phase !== "idle" || picking) return;
     el("dropzone").classList.toggle("over", payload.type === "enter" || payload.type === "over");
     if (payload.type !== "drop") return;
-    if (payload.paths.length === 1) setSource(payload.paths[0]);
-    else {
-      resetView();
-      notice("Bitte einen einzelnen Ordner oder ein ZIP ablegen.");
-    }
+    void pick(() => selectPaths(payload.paths, true));
   })
   .catch(showError);
 controls();

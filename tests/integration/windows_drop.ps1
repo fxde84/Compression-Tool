@@ -1,4 +1,4 @@
-param([int]$AppProcess, [string]$TestPath)
+param([int]$AppProcess, [Parameter(ValueFromRemainingArguments=$true)][string[]]$Paths)
 $ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
 using System;
@@ -23,7 +23,7 @@ public static class TestFileDrop {
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread, uint msg, IntPtr wp, IntPtr lp);
-    public static void Run(IntPtr window, string path) {
+    public static void Run(IntPtr window, string[] paths) {
         Application.OleRequired();
         SetProcessDPIAware();
         if (window == IntPtr.Zero) throw new Exception("Testfenster fehlt.");
@@ -49,7 +49,7 @@ public static class TestFileDrop {
         }
         Point saved = Cursor.Position;
         var files = new StringCollection();
-        files.Add(path);
+        files.AddRange(paths);
         var data = new DataObject();
         data.SetFileDropList(files);
         try {
@@ -98,4 +98,4 @@ public static class TestFileDrop {
 }
 '@
 $window = (Get-Process -Id $AppProcess).MainWindowHandle
-[TestFileDrop]::Run($window, (Resolve-Path -LiteralPath $TestPath).Path)
+[TestFileDrop]::Run($window, (Resolve-Path -LiteralPath $Paths).Path)

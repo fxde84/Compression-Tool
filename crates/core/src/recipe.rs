@@ -38,6 +38,32 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    pub fn files_output_directory(
+        &self,
+        files: &[PathBuf],
+        explicit: Option<&Path>,
+    ) -> Result<PathBuf> {
+        let first = files.first().context("Keine Bilddateien ausgewählt")?;
+        if let Some(output) = explicit {
+            return Ok(output.to_owned());
+        }
+        ensure!(
+            self.use_input_folder,
+            "Zielordner fehlt: --output angeben oder use_input_folder im Rezept aktivieren"
+        );
+        let first = std::path::absolute(first)?;
+        let parent = first.parent().context("Ordner der Eingabedatei fehlt")?;
+        let key = job::path_key(parent)?;
+        for path in &files[1..] {
+            let path = std::path::absolute(path)?;
+            ensure!(
+                job::path_key(path.parent().context("Ordner der Eingabedatei fehlt")?)? == key,
+                "Die Bilder liegen in verschiedenen Ordnern. Bitte einen gemeinsamen Zielordner wählen."
+            );
+        }
+        Ok(parent.to_owned())
+    }
+
     pub fn output_directory(&self, input: &Path, explicit: Option<&Path>) -> Result<PathBuf> {
         if let Some(path) = explicit {
             return Ok(path.to_owned());
@@ -149,6 +175,10 @@ fn image_extension(ext: &str) -> bool {
         ext,
         "png" | "jpg" | "jpeg" | "jpe" | "webp" | "tif" | "tiff" | "heic" | "heif" | "jxl" | "gif"
     )
+}
+
+pub fn is_recipe_image(path: &Path) -> bool {
+    image_extension(&extension(path))
 }
 
 fn format_family(ext: &str) -> &str {
@@ -456,7 +486,7 @@ fn folder_entries(
                 if !excluded.contains(&job::path_key(&path)?) {
                     pending.push(path);
                 }
-            } else if ty.is_file() && image_extension(&extension(&path)) {
+            } else if ty.is_file() && is_recipe_image(&path) {
                 entries.push(Entry {
                     dates: if need_dates {
                         FileDates::from_metadata(
@@ -491,7 +521,7 @@ fn zip_entries(path: &Path, need_dates: bool, cancelled: &AtomicBool) -> Result<
             continue;
         }
         let member = item.name()?.into_owned();
-        if !image_extension(&extension(Path::new(&member))) {
+        if !is_recipe_image(Path::new(&member)) {
             continue;
         }
         let portable = member.replace('\\', "/");
@@ -525,6 +555,48 @@ fn zip_entries(path: &Path, need_dates: bool, cancelled: &AtomicBool) -> Result<
     Ok(entries)
 }
 
+fn file_entries(files: &[PathBuf], need_dates: bool, cancelled: &AtomicBool) -> Result<Vec<Entry>> {
+    ensure!(!files.is_empty(), "Keine Bilddateien ausgewählt");
+    let mut entries = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for file in files {
+        if cancelled.load(Ordering::Relaxed) {
+            break;
+        }
+        let path = std::path::absolute(file)?;
+        ensure!(
+            is_recipe_image(&path),
+            "Nicht unterstützte Bilddatei: {}",
+            path.display()
+        );
+        let metadata =
+            fs::metadata(&path).with_context(|| format!("Bilddatei prüfen: {}", path.display()))?;
+        ensure!(
+            metadata.is_file(),
+            "Quelle ist keine Bilddatei: {}",
+            path.display()
+        );
+        if seen.insert(job::path_key(&path)?) {
+            entries.push(Entry {
+                relative: path.file_name().context("Dateiname fehlt")?.into(),
+                dates: if need_dates {
+                    FileDates::from_metadata(&metadata)
+                } else {
+                    FileDates::default()
+                },
+                path,
+                member: None,
+            });
+        }
+    }
+    Ok(entries)
+}
+
+enum RecipeSource<'a> {
+    Container(&'a Path),
+    Files(&'a [PathBuf]),
+}
+
 pub fn plan_recipe(
     recipe: Recipe,
     input: &Path,
@@ -543,7 +615,24 @@ pub fn plan_recipe_with_diagnostics(
 ) -> Result<Option<JobPlan>> {
     plan_recipe_with_clock(
         recipe,
-        input,
+        RecipeSource::Container(input),
+        output,
+        cancelled,
+        OffsetDateTime::now_utc,
+        on_blocked,
+    )
+}
+
+pub fn plan_recipe_files_with_diagnostics(
+    recipe: Recipe,
+    files: &[PathBuf],
+    output: &Path,
+    cancelled: &AtomicBool,
+    on_blocked: impl FnMut(&job::BlockedOutput),
+) -> Result<Option<JobPlan>> {
+    plan_recipe_with_clock(
+        recipe,
+        RecipeSource::Files(files),
         output,
         cancelled,
         OffsetDateTime::now_utc,
@@ -553,7 +642,7 @@ pub fn plan_recipe_with_diagnostics(
 
 fn plan_recipe_with_clock(
     recipe: Recipe,
-    input: &Path,
+    source: RecipeSource<'_>,
     output: &Path,
     cancelled: &AtomicBool,
     export_clock: impl FnOnce() -> OffsetDateTime,
@@ -561,7 +650,6 @@ fn plan_recipe_with_clock(
 ) -> Result<Option<JobPlan>> {
     ensure!(recipe.schema_version == 1, "Unbekannte Rezeptversion");
     ensure!(!recipe.outputs.is_empty(), "Rezept enthält keine Ausgaben");
-    let input = std::path::absolute(input)?;
     let output = std::path::absolute(output)?;
     let root = job::path_key(&output)?;
     let mut folders = Vec::new();
@@ -596,52 +684,68 @@ fn plan_recipe_with_clock(
         )?;
         folders.push((folder, Arc::new(template)));
     }
-    let is_folder = input.is_dir();
     let need_dates = folders
         .iter()
         .any(|(_, t)| t.uses(&["created_date", "accessed_date"]));
-    let mut entries = if is_folder {
-        let input_key = job::path_key(&input)?;
-        let excludes = if input_key == root {
-            folders
-                .iter()
-                .map(|(f, _)| job::path_key(f))
-                .collect::<Result<Vec<_>>>()?
-        } else {
-            vec![root.clone()]
-        };
-        folder_entries(&input, &excludes, need_dates, cancelled)?
-    } else {
-        ensure!(
-            extension(&input) == "zip",
-            "Rezeptquelle muss ein Ordner oder ZIP sein"
-        );
-        zip_entries(&input, need_dates, cancelled)?
+    let (entries, container_name) = match source {
+        RecipeSource::Files(files) => (file_entries(files, need_dates, cancelled)?, None),
+        RecipeSource::Container(input) => {
+            let input = std::path::absolute(input)?;
+            let (mut entries, name) = if input.is_dir() {
+                let excludes = if job::path_key(&input)? == root {
+                    folders
+                        .iter()
+                        .map(|(f, _)| job::path_key(f))
+                        .collect::<Result<Vec<_>>>()?
+                } else {
+                    vec![root.clone()]
+                };
+                (
+                    folder_entries(&input, &excludes, need_dates, cancelled)?,
+                    input.file_name(),
+                )
+            } else {
+                ensure!(
+                    extension(&input) == "zip",
+                    "Rezeptquelle muss ein Ordner oder ZIP sein"
+                );
+                (
+                    zip_entries(&input, need_dates, cancelled)?,
+                    input.file_stem(),
+                )
+            };
+            if cancelled.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            ensure!(
+                !entries.is_empty(),
+                "Keine unterstützten Bilddateien in {}",
+                input.display()
+            );
+            entries.sort_by(|a, b| a.relative.cmp(&b.relative));
+            (
+                entries,
+                Some(name.and_then(|n| n.to_str()).unwrap_or("").to_owned()),
+            )
+        }
     };
     if cancelled.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    ensure!(
-        !entries.is_empty(),
-        "Keine unterstützten Bilddateien in {}",
-        input.display()
-    );
-    entries.sort_by(|a, b| a.relative.cmp(&b.relative));
     let time = export_clock();
-    let root_name = if is_folder {
-        input.file_name()
-    } else {
-        input.file_stem()
-    }
-    .and_then(|p| p.to_str())
-    .unwrap_or("")
-    .to_owned();
     let mut inputs = Vec::new();
     for (i, e) in entries.into_iter().enumerate() {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
         }
         let mut outputs = Vec::new();
+        let root_name = container_name.as_deref().unwrap_or_else(|| {
+            e.path
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+        });
         for (variant, (folder, template)) in recipe.outputs.iter().zip(&folders) {
             let mut dir = folder.clone();
             if recipe.preserve_folders
@@ -668,7 +772,7 @@ fn plan_recipe_with_clock(
                 relative: e.relative.clone(),
                 index: i + 1,
                 time,
-                root_name: root_name.clone(),
+                root_name: root_name.to_owned(),
             };
             let src_ext = extension(&e.relative);
             let dest_ext = extension(&destination);
@@ -712,6 +816,39 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn selected_file_cannot_be_another_selected_files_target() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let output = temp.path().join("Export");
+        fs::create_dir(&output)?;
+        let first = temp.path().join("Foto.png");
+        let second = output.join("1.png");
+        let picture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/avif-astronaut.png");
+        fs::copy(&picture, &first)?;
+        fs::copy(&picture, &second)?;
+        let recipe = serde_json::from_str(
+            r#"{"schema_version":1,"name":"{index}","original_action":"delete","outputs":[{}]}"#,
+        )?;
+        let error = plan_recipe_files_with_diagnostics(
+            recipe,
+            &[first.clone(), output.join("../Export/1.png")],
+            &output,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .err()
+        .context("Die Vorschau hätte das Quellbild als Ziel erkennen müssen")?;
+        assert!(
+            error.to_string().contains("Ziel ist eine Quelle"),
+            "{error:#}"
+        );
+        assert_eq!(fs::read(first)?, fs::read(&picture)?);
+        assert_eq!(fs::read(second)?, fs::read(&picture)?);
+        assert!(!output.join("2.png").exists());
+        Ok(())
+    }
+
+    #[test]
     fn legacy_recipe_replays_the_original_export_second() -> Result<()> {
         #[derive(Deserialize)]
         struct Baseline {
@@ -734,7 +871,7 @@ mod tests {
         let dest = temp.path().join("Export");
         let plan = plan_recipe_with_clock(
             recipe,
-            &archive,
+            RecipeSource::Container(&archive),
             &dest,
             &AtomicBool::new(false),
             || when,

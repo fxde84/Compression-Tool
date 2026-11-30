@@ -24,15 +24,21 @@
             <label for="source">Quelle</label>
             <div id="dropzone" class="dropzone">
               <span class="folder" aria-hidden="true"></span>
-              <strong>Ordner oder ZIP hier ablegen</strong>
+              <strong>Bilder, einen Ordner oder ein ZIP hier ablegen</strong>
               <div class="choose">
+                <button id="add-files">Dateien hinzufügen</button>
                 <button id="folder">Ordner wählen</button><button id="zip">ZIP wählen</button>
               </div>
+            </div>
+            <p class="hint">Im Explorer kopierte Bilder mit Strg+V hinzufügen.</p>
+            <div class="file-selection" id="file-selection" hidden>
+              <span id="selected-files" role="status"></span>
+              <button id="clear-files">Auswahl leeren</button>
             </div>
             <input
               id="source"
               aria-label="Quellpfad"
-              placeholder="Quellpfad eingeben"
+              placeholder="Ordner- oder ZIP-Pfad eingeben"
               spellcheck="false"
               autocomplete="off"
             />

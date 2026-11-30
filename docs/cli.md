@@ -114,16 +114,20 @@ Das Fotorezept kombiniert zwei Ausgaben mit je 1200 Pixeln Kantenlänge. Aus 400
 
 ### Mehrgrößen-Rezepte für Ordner und ZIP
 
-Ein Rezept beschreibt die gewünschten Ausgaben für einen Quellordner oder eine ZIP-Datei. Das [Beispielrezept](../examples/mehrgroessen.json) legt für Breiten von 256, 128, 64 und 32 Pixeln einen eigenen Ordner an. Jede Zeile in `outputs` kann eigene Maße, Format, Preset, Qualität und Metadateneinstellungen haben. Ohne vorgegebene Größe und ohne Formatwechsel wird der Originalgrößenmodus des jeweiligen Codecs verwendet.
+Ein Rezept beschreibt die gewünschten Ausgaben für einzelne Bilddateien, einen Quellordner oder eine ZIP-Datei. Das [Beispielrezept](../examples/mehrgroessen.json) legt für Breiten von 256, 128, 64 und 32 Pixeln einen eigenen Ordner an. Jede Zeile in `outputs` kann eigene Maße, Format, Preset, Qualität und Metadateneinstellungen haben. Ohne vorgegebene Größe und ohne Formatwechsel wird der Originalgrößenmodus des jeweiligen Codecs verwendet.
 
 ```sh
 compression-tool plan --recipe examples/mehrgroessen.json --input "Mein Pack" --output "Website"
 compression-tool run --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website" --progress
+compression-tool plan --recipe examples/mehrgroessen.json --file "Reise/See.jpg" --file "Studio/Porträt.jpg" --output "Website"
+compression-tool run --recipe examples/mehrgroessen.json --file "Reise/See.jpg" --file "Studio/Porträt.jpg" --output "Website" --progress
 ```
 
 Die Vorschau schreibt keine Bilder. Wer genau die angezeigten Namen verwenden oder den Lauf später fortsetzen möchte, speichert das JSON der Vorschau und startet `run --plan PLAN.json`. Ein gespeicherter Plan enthält die konkreten Zielpfade, Maße und Quellprüfsummen. Bei ZIPs nennt jedes Ergebnis Archiv und Eintrag. Eine Änderung an einem Eintrag wird beim Start an dessen Bilddaten erkannt. Bereits belegte Ziele werden übersprungen.
 
-Relative Unterordner bleiben standardmäßig erhalten. Bei `"preserve_folders": false` liegen die Bilder direkt im jeweiligen Variantenordner. Verwenden zwei Quellen denselben Zielpfad, nennt die Vorschau beide Quellen und das gemeinsame Ziel. Ein im Quellordner liegender Ausgabeordner wird bei weiteren Läufen ausgelassen. Ist der Quellordner selbst als Ausgabeort gewählt, gilt das für die benannten Variantenordner.
+Bei einzelnen Bildern gibt jedes `--file` genau eine Quelle an. Die Reihenfolge bestimmt die laufende Rezeptnummer. Ein wiederholter Pfad zählt einmal. Im Variantenordner steht jedes Bild unter seinem Dateinamen. Für gleichnamige Bilder aus verschiedenen Ordnern kann das Rezept etwa `"name": "{index}_{name}"` verwenden. `{folder}` liefert den unmittelbaren Quellordner des jeweiligen Bilds. Bei `use_input_folder` können Bilder aus demselben Ordner dessen Zielbasis übernehmen. Bei Bildern aus verschiedenen Ordnern ist `--output` erforderlich.
+
+Bei Ordnern und ZIPs bleiben relative Unterordner standardmäßig erhalten. Bei `"preserve_folders": false` liegen die Bilder direkt im jeweiligen Variantenordner. Verwenden zwei Quellen denselben Zielpfad, nennt die Vorschau beide Quellen und das gemeinsame Ziel. Ein im Quellordner liegender Ausgabeordner wird bei weiteren Läufen ausgelassen. Ist der Quellordner selbst als Ausgabeort gewählt, gilt das für die benannten Variantenordner.
 
 Mit `"use_input_folder": true` kann `--output` entfallen. Bei einem Ordner dient dieser selbst als Zielbasis, bei einem ZIP der Ordner, in dem das Archiv liegt. Ein ausdrücklich angegebener Ausgabeordner hat Vorrang. Das folgende Rezept schreibt beispielsweise `Fotos/Reise/DSC.png` nach `Fotos/Komprimiert/Reise/DSC.png`, wenn der Aufruf `--input Fotos` verwendet.
 
@@ -147,7 +151,7 @@ Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Au
 | `{name}`, `{folder}` | Ursprünglicher Name ohne Endung und unmittelbarer Quellordner. Bei Dateien auf oberster Ebene gilt der Name des Packs. |
 | `{original_width}`, `{original_height}` | Sichtbare Breite und Höhe vor der Verarbeitung. |
 | `{width}`, `{height}`, `{format}` | Sichtbare Zielmaße und Dateiendung der Ausgabe. |
-| `{index}` | Nummer der Quelle ab eins, sortiert nach relativem Pfad. Alle Größen derselben Quelle teilen sich die Nummer. |
+| `{index}` | Nummer der Quelle ab eins. Bei einzelnen Bildern gilt die Auswahlreihenfolge, bei Ordnern und ZIPs die Sortierung nach relativem Pfad. Alle Größen derselben Quelle teilen sich die Nummer. |
 | `{date}`, `{time}` | Datum als `JJJJ-MM-TT` und Zeit als `HH-MM-SS` in UTC, einmal während der Planung bestimmt. |
 | `{batch_title}`, `{title}` | Im Rezept eingetragener Stapeltitel (`batch_title`) und Bildtitel des einzelnen Fotos. |
 | `{capture_date}`, `{capture_time}` | Aufnahmedatum als `JJJJ-MM-TT` und Ortszeit der Kamera als `HH-MM-SS`. Ein im Foto gespeicherter Zeitzonenversatz verschiebt den Tag im Dateinamen nicht. |

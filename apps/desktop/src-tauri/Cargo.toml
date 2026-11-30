@@ -10,7 +10,7 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [features]
-desktop = ["dep:tauri", "tauri/custom-protocol", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:compression-core", "dep:serde_json", "dep:anyhow", "dep:time"]
+desktop = ["dep:tauri", "tauri/custom-protocol", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:compression-core", "dep:serde_json", "dep:anyhow", "dep:time", "dep:windows-sys"]
 
 [target.'cfg(windows)'.dependencies]
 anyhow = { version = "1", optional = true }
@@ -19,6 +19,7 @@ serde_json = { version = "1", optional = true }
 time = { version = "0.3", features = ["formatting"], optional = true }
 tauri = { version = "2", optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
+windows-sys = { version = "0.61", features = ["Win32_System_DataExchange", "Win32_System_Ole", "Win32_UI_Shell"], optional = true }
 
 [target.'cfg(windows)'.build-dependencies]
 tauri-build = { version = "2", optional = true }

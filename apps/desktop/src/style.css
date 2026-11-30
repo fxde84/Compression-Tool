@@ -198,11 +198,23 @@ label {
 }
 .choose {
   display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
-.choose button {
+.choose button,
+.file-selection button {
   font-size: 12px;
   padding: 6px 10px;
+}
+.file-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 13px;
 }
 input,
 select {

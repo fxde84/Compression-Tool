@@ -1,9 +1,9 @@
-param([int]$AppProcess, [string]$RecipePath)
+param([int]$AppProcess, [Parameter(ValueFromRemainingArguments=$true)][string[]]$Paths)
 $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public static class RecipeDialog {
+public static class FileDialog {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
     [DllImport("user32.dll")]
@@ -35,10 +35,11 @@ public static class RecipeDialog {
     }
 }
 "@
-$path = (Resolve-Path -LiteralPath $RecipePath).Path
+$resolved = @((Resolve-Path -LiteralPath $Paths).Path)
+$value = if ($resolved.Count -eq 1) { $resolved[0] } else { '"' + ($resolved -join '" "') + '"' }
 $deadline = [DateTime]::UtcNow.AddSeconds(10)
 do {
-    if ([RecipeDialog]::Choose($AppProcess, $path)) { return }
+    if ([FileDialog]::Choose($AppProcess, $value)) { return }
     Start-Sleep -Milliseconds 100
 } while ([DateTime]::UtcNow -lt $deadline)
-throw 'Dateinamensfeld im Rezeptdialog des Testprozesses fehlt.'
+throw 'Dateinamensfeld im Dateidialog des Testprozesses fehlt.'

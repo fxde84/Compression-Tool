@@ -464,6 +464,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "time",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
