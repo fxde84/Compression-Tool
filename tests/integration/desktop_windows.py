@@ -6,7 +6,6 @@ import socket
 import subprocess
 import tempfile
 import time
-import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -31,17 +30,22 @@ def photos(root):
 
 def connect_url(port, process):
     url = f"http://127.0.0.1:{port}"
-    for _ in range(200):
+    deadline = time.monotonic() + 45
+    last_response = None
+    # This endpoint always belongs to the disposable local WebView profile.
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"Desktop-Start fehlgeschlagen: {process.returncode}")
         try:
-            with urllib.request.urlopen(url + "/json/list", timeout=1) as response:
-                if any("tauri.localhost" in page["url"] for page in json.load(response)):
+            with client.open(url + "/json/list", timeout=1) as response:
+                last_response = [page["url"] for page in json.load(response)]
+                if any("tauri.localhost" in address for address in last_response):
                     return url
-        except (OSError, urllib.error.URLError):
-            pass
+        except OSError as error:
+            last_response = str(error)
         time.sleep(.15)
-    raise RuntimeError("Das lokale Testfenster war über WebView2 nicht erreichbar.")
+    raise RuntimeError(f"WebView2 des Testfensters war nicht erreichbar: {last_response}")
 
 
 def drop(page, process, source):

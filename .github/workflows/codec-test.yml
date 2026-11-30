@@ -192,17 +192,55 @@ jobs:
           npm.cmd run build --prefix apps/desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --release --locked -p compression-desktop --features desktop
-      - name: Windows-Fenster mit Ordner, ZIP und Teilfehler gegen die CLI prüfen
-        if: runner.os == 'Windows'
-        run: |
-          python -m pip install playwright==1.58.0
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
       - name: Windows-EXE mit Lizenzhinweisen zusammenstellen
         if: runner.os == 'Windows'
         run: python apps/desktop/package_windows.py
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
+        with:
+          name: desktop-build-fuer-fenstertest
+          path: target/desktop-windows/
+          retention-days: 1
+          if-no-files-found: error
+
+  desktop:
+    name: Windows-Fenster und CLI vergleichen
+    needs: codecs
+    # On the Server 2025 runner, WebView2 sometimes opens no automation port.
+    # Exercise the same binaries on a separate desktop: actions/runner-images#14738.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-build-fuer-fenstertest
+          path: target/desktop-windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: compression-tool-Windows-x64
+          path: target/release
+      - name: WebView2 für das Testfenster bereitstellen
+        shell: pwsh
+        run: |
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $versions = Get-ItemPropertyValue -Path "HKLM:\SOFTWARE\WOW6432Node\$client","HKCU:\SOFTWARE\$client" -Name pv -ErrorAction SilentlyContinue
+          if ($versions | Where-Object { $_ -and [Version]$_ -gt [Version]'0.0.0.0' }) {
+            Write-Host "WebView2 $versions"
+          } else {
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $setup = Start-Process -FilePath $installer -ArgumentList '/silent','/install' -WindowStyle Hidden -PassThru -Wait
+            if ($setup.ExitCode) { throw "WebView2-Installation fehlgeschlagen: $($setup.ExitCode)" }
+          }
+      - name: Ordner, ZIP und Teilfehler im gebauten Windows-Fenster prüfen
+        run: |
+          python -m pip install Pillow==13.0.0 playwright==1.58.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/integration/desktop_windows.py target/desktop-windows/compression-desktop.exe target/release/compression-tool.exe
+      - uses: actions/upload-artifact@v4
         with:
           name: compression-desktop-Windows-x64
           path: target/desktop-windows/
