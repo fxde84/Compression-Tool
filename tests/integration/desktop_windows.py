@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -54,7 +55,9 @@ def drop(page, process, source):
                     "-TestPath", str(source)], creationflags=subprocess.CREATE_NO_WINDOW,
                    capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
-    expect(page.locator("#source")).to_have_value(str(source))
+    field = page.locator("#source")
+    expect(field).to_have_value(re.compile(".+"))
+    assert Path(field.input_value()).samefile(source)
 
 
 def choose(page, recipe, output, app=None):
@@ -66,7 +69,9 @@ def choose(page, recipe, output, app=None):
                                  "-AppProcess", str(app.pid), "-RecipePath", str(recipe)],
                                 creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=20)
         assert result.returncode == 0, result.stderr.decode(errors="replace")
-        expect(page.locator("#file")).to_have_value(str(recipe))
+        field = page.locator("#file")
+        expect(field).to_have_value(re.compile(".+"))
+        assert Path(field.input_value()).samefile(recipe)
     else:
         page.locator("#file").fill(str(recipe))
     page.locator("#output").fill(str(output))
@@ -193,7 +198,8 @@ def main():
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwright() as pw:
-        root = Path(tmp)
+        # Hosted Windows can expose TEMP using a DOS alias such as RUNNER~1.
+        root = Path(tmp).resolve()
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
