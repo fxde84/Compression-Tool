@@ -1,0 +1,222 @@
+"""Compare the actual Windows WebView, native OLE drop and CLI on disposable photos."""
+import argparse
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+from resize_cli import invoke, write_json
+
+
+PROJECT = Path(__file__).resolve().parents[2]
+PHOTO = PROJECT / "tests/fixtures/avif-astronaut.png"
+SAMPLES = [("Hoch", (64, 96)), ("Quer", (96, 64))]
+
+
+def photos(root):
+    with Image.open(PHOTO) as original:
+        for folder, (width, height) in SAMPLES:
+            directory = root / folder
+            directory.mkdir(parents=True)
+            original.crop((13, 20, 13 + width, 20 + height)).save(directory / "DSC.png")
+
+
+def connect_url(port, process):
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(200):
+        if process.poll() is not None:
+            raise RuntimeError(f"Desktop-Start fehlgeschlagen: {process.returncode}")
+        try:
+            with urllib.request.urlopen(url + "/json/list", timeout=1) as response:
+                if any("tauri.localhost" in page["url"] for page in json.load(response)):
+                    return url
+        except (OSError, urllib.error.URLError):
+            pass
+        time.sleep(.15)
+    raise RuntimeError("Das lokale Testfenster war über WebView2 nicht erreichbar.")
+
+
+def drop(page, process, source):
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
+                    str(Path(__file__).with_name("windows_drop.ps1")), "-AppProcess", str(process.pid),
+                    "-TestPath", str(source)], creationflags=subprocess.CREATE_NO_WINDOW,
+                   capture_output=True, timeout=20)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    expect(page.locator("#source")).to_have_value(str(source))
+
+
+def choose(page, recipe, output, app=None):
+    page.locator("#recipe").select_option("custom")
+    if app:
+        page.locator("#browse-file").click()
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
+                                 str(Path(__file__).with_name("windows_choose_recipe.ps1")),
+                                 "-AppProcess", str(app.pid), "-RecipePath", str(recipe)],
+                                creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=20)
+        assert result.returncode == 0, result.stderr.decode(errors="replace")
+        expect(page.locator("#file")).to_have_value(str(recipe))
+    else:
+        page.locator("#file").fill(str(recipe))
+    page.locator("#output").fill(str(output))
+    page.get_by_role("button", name="Vorschau erstellen").click()
+    expect(page.locator("#run")).to_be_enabled()
+
+
+def check_preview(page, plan, base):
+    rows = [row for group in plan["inputs"] for row in group["outputs"]]
+    rendered = page.locator("#rows tr")
+    expect(rendered).to_have_count(len(rows))
+    for i, row in enumerate(rows):
+        path = Path(row["destination"])
+        cells = rendered.nth(i).locator("td")
+        expect(cells.nth(0).locator(".dest")).to_have_text(str(path.relative_to(base)))
+        dims = row["resize"]
+        expect(cells.nth(1)).to_have_text(f'{dims["output_width"]} × {dims["output_height"]}')
+        assert not path.exists()
+    return rows
+
+
+def check_images(actual, reference):
+    assert actual.read_bytes() == reference.read_bytes(), actual
+    with Image.open(actual) as a, Image.open(reference) as b:
+        assert a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+
+
+def successful(page, app, cli, root, zipped):
+    album = root / "Reise"
+    photos(album)
+    source = album
+    if zipped:
+        source = root / "Reise.zip"
+        with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
+            for photo in album.rglob("*.png"):
+                archive.write(photo, photo.relative_to(album))
+    recipe = root / "Varianten.json"
+    write_json(recipe, {"schema_version": 1, "outputs": [
+        {"folder": folder, "resize": {"size": {"mode": mode, "length": 32}}}
+        for folder, mode in [("Kurz", "short_edge"), ("Lang", "long_edge")]]})
+    dest, ref = root / "Fenster", root / "CLI"
+    args = ["--recipe", recipe, "--input", source, "--output"]
+    plan = invoke(cli, "plan", *args, dest)
+    drop(page, app, source)
+    choose(page, recipe, dest, app if not zipped else None)
+    rows = check_preview(page, plan, dest)
+    # Editing any path invalidates the complete reviewed plan.
+    page.locator("#output").fill(str(ref))
+    expect(page.locator("#run")).to_be_disabled()
+    choose(page, recipe, dest)
+    assert not dest.exists()
+    if zipped:
+        saved = root / "CLI-Plan.json"
+        write_json(saved, invoke(cli, "plan", *args, ref))
+        # The export must use precisely the reviewed plan even if the recipe file is edited.
+        write_json(recipe, {"schema_version": 1, "outputs": [{"folder": "Neuer Ordner"}]})
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+    report = invoke(cli, "run", "--plan", saved) if zipped else invoke(cli, "run", *args, ref)
+    assert len(rows) == len(report["outputs"]) == 4
+    for i, row in enumerate(rows):
+        target = Path(row["destination"])
+        assert report["outputs"][i]["verified"]
+        check_images(target, ref / target.relative_to(dest))
+    expect(page.get_by_text("Geschrieben", exact=True)).to_have_count(4)
+    # Removing the relative folders merges both DSC.png names into one target.
+    write_json(recipe, {"schema_version": 1, "preserve_folders":False, "outputs":[{"folder":"Flach"}]})
+    page.locator("#preview").click()
+    expect(page.locator("#notice")).to_contain_text("dasselbe Ziel")
+    expect(page.locator("#run")).to_be_disabled()
+    assert not (dest / "Flach").exists()
+    page.locator("#reset").click()
+
+
+def partial(page, cli, root, screenshot):
+    recipe = root / "Originale.json"
+    write_json(recipe, {"schema_version": 1, "original_action": "delete", "outputs": [
+        {"folder": name, "resize": {"size": {"mode": "width", "width": w}}}
+        for name, w in [("Klein", 24), ("Web", 32)]]})
+    for name in ("CLI", "Fenster"):
+        source, dest = root / name / "Fotos", root / name / "Ausgabe"
+        photos(source)
+        args = ["--recipe", recipe, "--input", source, "--output", dest]
+        if name == "CLI":
+            saved = root / "plan.json"
+            write_json(saved, invoke(cli, "plan", *args))
+        else:
+            page.locator("#source").fill(str(source))
+            choose(page, recipe, dest)
+            expect(page.locator("#notice")).to_contain_text("Dauerhaft löschen")
+        # One planned source changes before export; the other source still succeeds.
+        changed = source / "Quer/DSC.png"
+        with Image.open(PHOTO) as original:
+            original.crop((12, 8, 108, 72)).save(changed)
+        before = changed.read_bytes()
+        if name == "CLI":
+            reference = invoke(cli, "run", "--plan", saved, code=1)
+            assert reference["status"] == "partial"
+            assert [r["status"] for r in reference["original_actions"]] == ["applied","retained"]
+        else:
+            page.locator("#run").click()
+            expect(page.locator("#summary")).to_contain_text("Teilweise abgeschlossen", timeout=30000)
+            expect(page.locator("#rows .bad")).to_have_count(2)
+            expect(page.locator("#actions")).to_contain_text("Original behalten")
+            expect(page.locator("#actions")).to_contain_text("Dauerhaft gelöscht")
+            for i, result in enumerate(reference["outputs"]):
+                cell = page.locator("#rows tr").nth(i).locator("td").last
+                if result["status"] == "error":
+                    expect(cell).to_contain_text(result["message"])
+                else:
+                    expect(cell).to_contain_text("Geschrieben")
+            if screenshot:
+                page.screenshot(path=screenshot)
+        assert changed.read_bytes() == before and not (source / "Hoch/DSC.png").exists()
+        assert not (dest / "Klein/Quer/DSC.png").exists() and not (dest / "Web/Quer/DSC.png").exists()
+    for name in ("Web","Klein"):
+        check_images(root / f"Fenster/Ausgabe/{name}/Hoch/DSC.png", root / f"CLI/Ausgabe/{name}/Hoch/DSC.png")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("desktop", type=Path)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--screenshot", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwright() as pw:
+        root = Path(tmp)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = {**os.environ, "WEBVIEW2_USER_DATA_FOLDER": str(root / "WebView"),
+               "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}"}
+        process = subprocess.Popen([args.desktop.resolve()], env=env)
+        try:
+            browser = pw.chromium.connect_over_cdp(connect_url(port, process))
+            page = next(page for ctx in browser.contexts for page in ctx.pages if "tauri.localhost" in page.url)
+            page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
+            page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
+            expect(page.locator("#preview")).to_be_disabled()
+            for name, zipped in [("Ordner", False), ("Archiv", True)]:
+                successful(page, process, args.cli.resolve(), root / name, zipped)
+            partial_root = root / "Teilfehler"
+            partial_root.mkdir()
+            partial(page, args.cli.resolve(), partial_root, args.screenshot)
+            browser.close()
+        except Exception:
+            if 'page' in locals() and not page.is_closed():
+                print(page.locator("body").inner_text()[:2500], flush=True)
+            raise
+        finally:
+            process.terminate()
+            process.wait(timeout=15)
+    print("Windows-Fenster: Ordner und ZIP per OLE, Vorschau, Export, Teilfehler und Originalaktionen gegen CLI geprüft.")
+
+
+if __name__ == "__main__":
+    main()

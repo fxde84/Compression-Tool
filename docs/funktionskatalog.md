@@ -66,6 +66,12 @@ Beim 192 × 192 Pixel großen Referenzfoto ergab der lokale Lauf mit dem schnell
 - Größenänderung, Formatwechsel und Kompression im Bericht getrennt ausweisen. Einzelfehler, Abbruch und Wiederholung anhand eines Stapels prüfen. Erfolgreiche Ausgaben bei Teilfehlern behalten.
 - Desktop, CLI und MCP mit demselben Rezept vergleichen. Den Icon Katalog später als optionales Profil mit eigenen Größen und Benennungsregeln ergänzen.
 
+### Windows-Oberfläche für den Stapel-Export
+
+Die Tauri-Oberfläche nimmt einen Ordner oder ein ZIP per Drag-and-drop und Dateiauswahl an. Sie kann mitgelieferte und eigene JSON-Rezepte ausführen. Vorschau und Export nutzen den CLI-Bildkern. Der native Teil hält den geprüften Plan bis zum Start fest. Bei einem Teilfehler nennt der Bericht die betroffenen Dateien und den Ausgang der Originalaktion.
+
+Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordnern. Sie prüft beide Eingabearten, Zielkollisionen, die Bindung an die Vorschau und den Fall einer nachträglich geänderten Quelle. Der grafische Rezepteditor ist ein eigener Ausbauschritt. [Bedienung und Build](../README.md#windows-oberfläche-starten) · [Windows-Test](../tests/integration/desktop_windows.py)
+
 ### Geplante Stapelbearbeitung von Metadaten
 
 Ein Metadatenfeld lässt sich für ausgewählte Bilder aus mehreren Ordnern oder Packs in einem Auftrag bearbeiten. Der erste Anwendungsfall ist der Copyright-Vermerk. Der Anwender wählt seine Kamerafotos aus, gibt den Vermerk einmal ein und kann die Metadaten auch ohne Größenänderung bearbeiten. Die Änderung gilt für das ausgewählte Feld. Individuelle Angaben wie Bildtitel und Aufnahmezeit bleiben erhalten.

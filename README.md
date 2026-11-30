@@ -1,10 +1,37 @@
 # Compression-Tool
 
-Geplantes lokales Desktop-Werkzeug für Windows und Linux zum Optimieren, Skalieren und Konvertieren von Bildstapeln. Verlustfreie Optimierung in Originalgröße ist die Voreinstellung. Desktop-App, Kommandozeile und lokaler MCP-Server sollen dieselben Rezepte und denselben Bildkern verwenden.
+Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Rust-Bildkern und dieselben JSON-Rezepte. Verlustfreie Optimierung in Originalgröße ist die Voreinstellung.
 
 ## Projektstand
 
-Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF, HEIC, JPEG XL und GIF in frei gewählten Größen kombinieren. Animierte GIFs behalten Bildfolge, Anzeigedauern und Wiederholung. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF-, HEIC- und GIF-Ausgaben erfordern eine ausdrückliche Qualitätswahl. Tauri 2 ist für die spätere Desktop-App freigegeben. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF, HEIC, JPEG XL und GIF in frei gewählten Größen kombinieren. Animierte GIFs behalten Bildfolge, Anzeigedauern und Wiederholung. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF-, HEIC- und GIF-Ausgaben erfordern eine ausdrückliche Qualitätswahl. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+
+## Windows-Oberfläche starten
+
+Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpacken und `compression-desktop.exe` starten. Die Oberfläche benötigt die Microsoft Edge WebView2 Runtime. [Windows-Voraussetzungen](https://v2.tauri.app/start/prerequisites/#webview2)
+
+1. Einen Ordner oder ein ZIP ins Fenster ziehen. Alternativ „Ordner wählen“ oder „ZIP wählen“ verwenden.
+2. Ein mitgeliefertes Rezept oder „Eigenes JSON-Rezept“ wählen. Der Zielordner kann frei gewählt werden. Bei leerem Feld gilt die Rezeptoption `use_input_folder`. Andernfalls liegt die Ausgabe im Unterordner `Export` der Quelle oder neben der ZIP im Ordner `Export`.
+3. „Vorschau erstellen“ zeigt Quelldatei, Zielpfad, Maße und den Umgang mit Originaldateien. Doppelte Zielpfade blockieren den Export. Änderungen an der Auswahl erfordern eine neue Vorschau.
+4. „Export starten“ führt genau diesen Plan aus. Der Bericht zeigt geschriebene, übersprungene und fehlgeschlagene Ausgaben sowie das Ergebnis angeforderter Originalaktionen. „Abbrechen“ beendet den Lauf nach der aktiven Ausgabe.
+
+Zum Bauen im Projektordner zusätzlich zu den unten genannten Rust- und Codec-Werkzeugen Node.js 24 verwenden.
+
+```powershell
+npm.cmd ci --prefix apps/desktop
+npm.cmd run build --prefix apps/desktop
+cargo build --release --locked -p compression-desktop --features desktop
+.\target\release\compression-desktop.exe
+```
+
+Der Windows-Abnahmetest startet die gebaute EXE mit einem eigenen WebView2-Testprofil, zieht einen Ordner und ein ZIP mit der Windows-Dateiablage ins Testfenster und bedient es über Playwright. Er vergleicht die Vorschau sowie die exportierten Dateien und ihre dekodierten Pixel mit der CLI. Bei einem Teilfehler vergleicht er auch die Statusmeldungen und Originalaktionen. Alle Bilder sind temporäre Testkopien. [Abnahmetest](tests/integration/desktop_windows.py)
+
+Auf einem angemeldeten Windows-Desktop mit gebauter CLI und Oberfläche lässt sich der Vergleich wiederholen.
+
+```powershell
+python -m pip install Pillow==13.0.0 playwright==1.58.0
+python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
+```
 
 ## CLI bauen und verwenden
 
