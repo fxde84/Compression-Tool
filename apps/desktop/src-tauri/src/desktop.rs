@@ -1,13 +1,15 @@
+use crate::diagnostics::Log;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, JobReport, PlanningFailures, Recipe, plan_recipe, run_job_with_progress,
+    BlockedOutput, JobPlan, JobReport, PlanningFailures, Recipe, plan_recipe_with_diagnostics,
+    run_job_with_diagnostics,
 };
 use serde_json::{Value, json};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, State, ipc::Channel};
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 
 // The frontend receives a view of the plan. Only this native copy can be executed.
 #[derive(Default)]
@@ -50,7 +52,8 @@ fn prepare(
     file: Option<PathBuf>,
     output: Option<PathBuf>,
     cancel: &AtomicBool,
-) -> Result<JobPlan> {
+    on_blocked: impl FnMut(&BlockedOutput),
+) -> Result<Option<JobPlan>> {
     ensure!(
         input.is_absolute(),
         "Bitte einen vollständigen Ordner- oder ZIP-Pfad wählen."
@@ -70,7 +73,22 @@ fn prepare(
     } else {
         recipe.output_directory(&input, output.as_deref())?
     };
-    plan_recipe(recipe, &input, &output, cancel)?.context("Vorschau abgebrochen.")
+    plan_recipe_with_diagnostics(recipe, &input, &output, cancel, on_blocked)
+}
+
+#[tauri::command]
+fn log_status(log: State<'_, Log>) -> Value {
+    log.status()
+}
+
+#[tauri::command]
+fn open_log_folder(log: State<'_, Log>) -> Result<(), String> {
+    log.open_folder().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn log_ui_error(app: AppHandle, log: State<'_, Log>, message: String) {
+    log.record(&app, None, "ui.error", "error", json!({"message":message}));
 }
 
 #[tauri::command]
@@ -80,28 +98,67 @@ async fn preview(
     file: Option<PathBuf>,
     output: Option<PathBuf>,
     state: State<'_, SharedSession>,
+    app: AppHandle,
 ) -> Result<Value, Value> {
     let cancel = Arc::new(AtomicBool::new(false));
-    {
+    let id = {
         let mut session = state.lock().unwrap();
         if session.active.is_some() {
-            return Err(json!({"message":"Ein Auftrag läuft bereits."}));
+            let detail = json!({"message":"Ein Auftrag läuft bereits."});
+            app.state::<Log>().record(
+                &app,
+                Some(session.id),
+                "preview.rejected",
+                "warning",
+                detail.clone(),
+            );
+            return Err(detail);
         }
         session.preview = None;
         session.active = Some(cancel.clone());
-    }
+        session.id += 1;
+        session.id
+    };
+    let log = app.state::<Log>();
+    log.record(
+        &app,
+        Some(id),
+        "preview.start",
+        "info",
+        json!({"input":input,"recipe":selection,"recipe_file":file,"output":output}),
+    );
+    let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        prepare(input, selection, file, output, &cancel)
+        let log = worker.state::<Log>();
+        prepare(input, selection, file, output, &cancel, |row| {
+            log.record(&worker, Some(id), "preview.blocked", "error",
+                json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
+        })
     })
     .await;
     let mut session = state.lock().unwrap();
     session.active = None;
-    let plan = result
+    let Some(plan) = result
         .context("Vorschau erstellen")
         .and_then(|v| v)
-        .map_err(failure)?;
-    session.id += 1;
-    let view = json!({"id":session.id, "plan":&plan});
+        .map_err(|error| {
+            log.record(
+                &app,
+                Some(id),
+                "preview.failed",
+                "error",
+                json!({"message":format!("{error:#}")}),
+            );
+            failure(error)
+        })?
+    else {
+        let detail = json!({"message":"Vorschau abgebrochen."});
+        log.record(&app, Some(id), "preview.cancelled", "info", detail.clone());
+        return Err(detail);
+    };
+    log.record(&app, Some(id), "preview.ready", "info",
+        json!({"sources":plan.inputs.len(),"outputs":plan.inputs.iter().map(|i|i.outputs.len()).sum::<usize>(), "output":plan.output_root}));
+    let view = json!({"id":id, "plan":&plan});
     session.preview = Some(plan);
     Ok(view)
 }
@@ -111,33 +168,100 @@ async fn export(
     id: u64,
     progress: Channel<Value>,
     state: State<'_, SharedSession>,
+    app: AppHandle,
 ) -> Result<JobReport, Value> {
     let cancel = Arc::new(AtomicBool::new(false));
     let plan = {
         let mut session = state.lock().unwrap();
         if session.active.is_some() || session.id != id || session.preview.is_none() {
-            return Err(json!({"message":"Bitte die Vorschau neu erstellen."}));
+            let detail = json!({"message":"Bitte die Vorschau neu erstellen."});
+            app.state::<Log>()
+                .record(&app, Some(id), "export.rejected", "warning", detail.clone());
+            return Err(detail);
         }
         session.active = Some(cancel.clone());
         session.preview.take().unwrap()
     };
+    let log = app.state::<Log>();
+    log.record(
+        &app,
+        Some(id),
+        "export.start",
+        "info",
+        json!({"output":plan.output_root}),
+    );
+    let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        run_job_with_progress(plan, &cancel, |event| {
-            let _ = progress.send(json!(event));
-        })
+        let log = worker.state::<Log>();
+        run_job_with_diagnostics(
+            plan,
+            &cancel,
+            |event| {
+                let level = if event.status == "error" {
+                    "error"
+                } else {
+                    "info"
+                };
+                let detail = json!(event);
+                log.record(&worker, Some(id), "export.output", level, detail.clone());
+                let _ = progress.send(detail);
+            },
+            |action| {
+                log.record(
+                    &worker,
+                    Some(id),
+                    "export.original",
+                    if action.status == "error" {
+                        "error"
+                    } else {
+                        "info"
+                    },
+                    json!(action),
+                );
+            },
+        )
     })
     .await;
     state.lock().unwrap().active = None;
-    result
+    let report = result
         .context("Stapelexport ausführen")
         .and_then(|v| v)
-        .map_err(failure)
+        .map_err(|error| {
+            log.record(
+                &app,
+                Some(id),
+                "export.failed",
+                "error",
+                json!({"message":format!("{error:#}")}),
+            );
+            failure(error)
+        })?;
+    log.record(
+        &app,
+        Some(id),
+        "export.finished",
+        match report.status {
+            "error" => "error",
+            "partial" => "warning",
+            _ => "info",
+        },
+        json!({"status":report.status, "outputs":report.outputs.len()}),
+    );
+    Ok(report)
 }
 
 #[tauri::command]
-fn cancel(state: State<'_, SharedSession>) {
-    if let Some(cancel) = &state.lock().unwrap().active {
+fn cancel(app: AppHandle, state: State<'_, SharedSession>) {
+    let session = state.lock().unwrap();
+    if let Some(cancel) = &session.active {
         cancel.store(true, Ordering::Relaxed);
+        app.state::<Log>().record(
+            &app,
+            Some(session.id),
+            "cancel.requested",
+            "info",
+            json!({}),
+        );
     }
 }
 
@@ -145,17 +269,30 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SharedSession::default())
+        .setup(|app| {
+            let directory = match std::env::var_os("COMPRESSION_TOOL_LOG_DIR") {
+                Some(path) => Ok(PathBuf::from(path)),
+                None => app.path().app_local_data_dir().map(|p| p.join("logs")).map_err(Into::into),
+            };
+            let log = Log::start(directory);
+            log.record(app.handle(), None, "session.start", "info",
+                json!({"version":app.package_info().version.to_string(),"pid":std::process::id(),"exe":std::env::current_exe().ok()}));
+            app.manage(log);
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<SharedSession>();
-                if let Some(active) = &state.lock().unwrap().active {
+                let session = state.lock().unwrap();
+                if let Some(active) = &session.active {
                     // Let the active output finish and show the cancellation report.
                     api.prevent_close();
                     active.store(true, Ordering::Relaxed);
+                    window.state::<Log>().record(window.app_handle(), Some(session.id), "cancel.requested", "info", json!({"reason":"window_close"}));
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![preview, export, cancel])
+        .invoke_handler(tauri::generate_handler![preview, export, cancel, log_status, open_log_folder, log_ui_error])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

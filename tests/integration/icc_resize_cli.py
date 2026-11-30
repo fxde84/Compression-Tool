@@ -177,6 +177,44 @@ def check_srgb_profile(binary, root):
         assert image.info["icc_profile"] == profile and image.getpixel((0, 0)) == (188, 188, 188, 255)
 
 
+def check_png_density_and_gamma(binary, root):
+    recipe = root / "pixeldichte.json"
+    for depth in (8, 16):
+        source, dest = root / f"dichte-{depth}.png", root / f"dichte-{depth}-klein.png"
+        maximum = (1 << depth) - 1
+        alpha = maximum // 3
+        # Two grayscale RGB samples with different coverage, mixed in linear light.
+        scanline = struct.pack(">8" + ("B" if depth == 8 else "H"),
+                               0, 0, 0, maximum, maximum, maximum, maximum, alpha)
+        density = struct.pack(">IIB", 3779, 3780, int(depth == 8))
+        header = chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, depth, 6, 0, 0, 0))
+        gamma = chunk(b"gAMA", struct.pack(">I", 45455))
+        data = chunk(b"IDAT", zlib.compress(b"\0" + scanline)) + chunk(b"IEND", b"")
+        source.write_bytes(b"\x89PNG\r\n\x1a\n" + header + gamma + chunk(b"pHYs", density) + data)
+        write_json(recipe, job((source.name, [target(dest.name, "width", width=1)])))
+        invoke(binary, "run", "--job", recipe)
+        with Image.open(dest) as out:
+            assert out.info["gamma"] == 0.45455 and "srgb" not in out.info
+        chunks = dict(png.Reader(filename=str(dest)).chunks())
+        assert chunks[b"pHYs"] == density
+        w, h, rows, info = png.Reader(filename=str(dest)).read()
+        assert (w, h, info["bitdepth"], info["alpha"]) == (1, 1, depth, True)
+        r, g, b, coverage = next(iter(rows))
+        expected = maximum * (alpha / (maximum + alpha)) ** 0.45455
+        assert r == g == b and abs(r - round(expected)) <= 1
+        assert abs(coverage - (maximum + alpha) / 2) <= 1
+    exif = Image.Exif()
+    exif[274] = 6
+    tagged = Image.new("RGB", (4, 2))
+    tagged.save(source, exif=exif, dpi=(100, 200))
+    before = dict(png.Reader(filename=str(source)).chunks())[b"pHYs"]
+    dest = root / "gedreht.png"
+    write_json(recipe, job((source.name, [target(dest.name, "width", width=2)])))
+    invoke(binary, "run", "--job", recipe)
+    after = dict(png.Reader(filename=str(dest)).chunks())[b"pHYs"]
+    assert after == before[4:8] + before[:4] + before[8:]
+
+
 def check_containers(binary, root):
     rgb, _ = make_profile()
     gray, _ = make_profile(True)
@@ -250,6 +288,7 @@ if __name__ == "__main__":
         check_containers(binary, root)
         check_lut(binary, root)
         check_srgb_profile(binary, root)
+        check_png_density_and_gamma(binary, root)
         check_large_export(binary, root)
         check_errors(binary, root)
     print("ICC resize: native RGB/gray color, 8/16-bit alpha and PNG/JPEG/WebP profiles verified")

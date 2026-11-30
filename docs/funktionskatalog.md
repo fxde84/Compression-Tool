@@ -70,6 +70,8 @@ Beim 192 × 192 Pixel großen Referenzfoto ergab der lokale Lauf mit dem schnell
 
 Die Tauri-Oberfläche nimmt einen Ordner oder ein ZIP per Drag-and-drop und Dateiauswahl an. Sie kann mitgelieferte und eigene JSON-Rezepte ausführen. Vorschau und Export nutzen den CLI-Bildkern. Der native Teil hält den geprüften Plan bis zum Start fest. Bei einem Teilfehler nennt der Bericht die betroffenen Dateien und den Ausgang der Originalaktion.
 
+Das lokale Sitzungsprotokoll ist bereits während der Vorschau lesbar. Jede blockierte Variante erhält einen Eintrag mit Quelle, Ziel und Ursache. Beim Export werden die einzelnen Ausgaben, Originalaktionen und das Gesamtergebnis mit derselben Auftragsnummer protokolliert. Die Windows-Abnahme liest die Datei bei geöffnetem Fenster, nach einer blockierten Vier-Breiten-Vorschau, nach einem Teilfehler und nach dem Beenden der App.
+
 Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordnern. Sie prüft beide Eingabearten, Zielkollisionen, die Bindung an die Vorschau und den Fall einer nachträglich geänderten Quelle. Der grafische Rezepteditor ist ein eigener Ausbauschritt. [Bedienung und Build](../README.md#windows-oberfläche-starten) · [Windows-Test](../tests/integration/desktop_windows.py)
 
 ### Geplante Stapelbearbeitung von Metadaten

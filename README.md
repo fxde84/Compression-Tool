@@ -15,6 +15,16 @@ Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpa
 3. „Vorschau erstellen“ zeigt Quelldatei, Zielpfad, Maße und den Umgang mit Originaldateien. Doppelte Zielpfade blockieren den Export. Änderungen an der Auswahl erfordern eine neue Vorschau.
 4. „Export starten“ führt genau diesen Plan aus. Der Bericht zeigt geschriebene, übersprungene und fehlgeschlagene Ausgaben sowie das Ergebnis angeforderter Originalaktionen. „Abbrechen“ beendet den Lauf nach der aktiven Ausgabe.
 
+Unter **Protokoll** steht die Datei der laufenden Sitzung. „Protokollordner öffnen“ zeigt sie im Explorer. Jeder App-Start legt eine eigene UTF-8-Datei unter `%LOCALAPPDATA%\de.fxde84.compressiontool\logs\desktop-*.jsonl` an. Die Einträge bleiben nach dem Schließen verfügbar. Sie enthalten UTC-Zeit, Auftragsnummer, Rezeptwahl, lokale Quell- und Zielpfade, Verarbeitungsstatus und konkrete Fehler. Blockierte Ausgaben und Exportfehler werden beim Auftreten geschrieben. Die Dateien bleiben auf dem Rechner.
+
+Während die App geöffnet ist, lässt sich die neueste Sitzung in PowerShell mitlesen.
+
+```powershell
+$ordner = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'de.fxde84.compressiontool\logs'
+$sitzung = Get-ChildItem -LiteralPath $ordner -Filter 'desktop-*.jsonl' | Sort-Object Name -Descending | Select-Object -First 1
+Get-Content -LiteralPath $sitzung.FullName -Encoding utf8 -Tail 20 -Wait
+```
+
 Zum Bauen im Projektordner zusätzlich zu den unten genannten Rust- und Codec-Werkzeugen Node.js 24 verwenden.
 
 ```powershell

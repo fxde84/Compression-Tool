@@ -343,7 +343,7 @@ pub(crate) struct ResizeSource {
     image: Raster,
     source_orientation: Option<u8>,
     raster_orientation: u8,
-    intent: png::SrgbRenderingIntent,
+    png: png_image::ResizeInfo,
     format: &'static str,
     icc: Option<IccProfile>,
     tags: crate::photo::Tags,
@@ -356,10 +356,10 @@ impl ResizeSource {
             !crate::jxl_image::has_signature(bytes),
             "JPEG-XL-Eingabe unterstützt die Wiederherstellung des archivierten JPEG in Originalgröße"
         );
-        let intent = png::SrgbRenderingIntent::Perceptual;
+        let mut png = png_image::ResizeInfo::default();
         let mut tiff_orientation = None;
         let mut gif = None;
-        let (mut image, intent, format, metadata) =
+        let (mut image, format, metadata) =
             if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
                 let mut image = webp_image::read(bytes)?;
                 let mut metadata = std::mem::take(&mut image.metadata);
@@ -370,24 +370,25 @@ impl ResizeSource {
                 {
                     metadata.exif = Some(tiff.to_vec());
                 }
-                (Raster::from_rgba8(image)?, intent, "webp", metadata)
+                (Raster::from_rgba8(image)?, "webp", metadata)
             } else if bytes.starts_with(&[0xff, 0xd8]) {
                 let (image, metadata) = jpeg_image::for_resize(bytes)?;
-                (image, intent, "jpeg", metadata)
+                (image, "jpeg", metadata)
             } else if crate::gif_image::has_signature(bytes) {
                 let (image, info, metadata) = crate::gif_image::decode(bytes)?;
                 gif = Some(info);
-                (image, intent, "gif", metadata)
+                (image, "gif", metadata)
             } else if crate::heic_image::has_signature(bytes) {
                 let (image, metadata) = crate::heic_image::decode(bytes)?;
-                (image, intent, "heic", metadata)
+                (image, "heic", metadata)
             } else if tiff_image::has_signature(bytes) {
                 let (image, metadata, orientation) = tiff_image::decode(bytes)?;
                 tiff_orientation = orientation;
-                (image, intent, "tiff", metadata)
+                (image, "tiff", metadata)
             } else {
-                let (image, intent, metadata) = png_image::for_resize(bytes)?;
-                (image, intent, "png", metadata)
+                let (image, info, metadata) = png_image::for_resize(bytes)?;
+                png = info;
+                (image, "png", metadata)
             };
         let tags = crate::photo::Tags::parse(metadata.exif, metadata.xmp)?;
         let exif_orientation =
@@ -413,7 +414,7 @@ impl ResizeSource {
             image,
             source_orientation: exif_orientation,
             raster_orientation,
-            intent,
+            png,
             format,
             icc,
             tags,
@@ -468,6 +469,7 @@ impl ResizeSource {
                     geometry,
                     settings.resampling,
                     self.icc.as_ref(),
+                    None,
                 )?;
                 show(&rendered)
             });
@@ -478,6 +480,7 @@ impl ResizeSource {
             geometry,
             settings.resampling,
             self.icc.as_ref(),
+            self.png.gamma,
         )?)
     }
 
@@ -549,6 +552,10 @@ impl ResizeSource {
             );
         }
         let ext = extension(&destination);
+        ensure!(
+            self.png.gamma.is_none() || ext == "png",
+            "PNG mit eigenständigem gAMA-Wert benötigt beim Skalieren ein PNG-Ziel"
+        );
         ensure!(
             ext == "gif"
                 || self
@@ -742,6 +749,7 @@ impl ResizeSource {
                 &geometry,
                 resize.settings.resampling,
                 self.icc.as_ref(),
+                self.png.gamma,
             )
         };
         let (output_width, output_height) = geometry.output;
@@ -847,9 +855,18 @@ impl ResizeSource {
             }
             Operation::ResizeToPngLossless => {
                 let image = render()?;
+                let mut png = self.png;
+                if self
+                    .raster_orientation
+                    .max(self.pending_rotation(resize.applied_orientation))
+                    >= 5
+                    && let Some(density) = &mut png.density
+                {
+                    std::mem::swap(&mut density.xppu, &mut density.yppu);
+                }
                 let (bytes, reason) = png_image::encode_resized(
                     &image,
-                    self.intent,
+                    png,
                     self.icc.as_ref().map(|p| p.bytes.as_slice()),
                     &metadata,
                     plan.preset,
@@ -956,6 +973,7 @@ fn resize_pixels(
     geometry: &Geometry,
     resampling: Resampling,
     icc: Option<&IccProfile>,
+    gamma: Option<png::ScaledFloat>,
 ) -> Result<Raster> {
     let (width, height) = geometry.output;
     let (content_width, content_height) = geometry.content;
@@ -978,10 +996,15 @@ fn resize_pixels(
             }
             (Resampling::Smooth, Some(profile)) => profile.smooth(input, &mut output, &options)?,
             (Resampling::Smooth, None) if pixel_type == PixelType::U16x4 => {
-                smooth_rgba16(input, &mut output, &options)?;
+                smooth_rgba16(input, &mut output, &options, gamma.map(|g| g.into_value()))?;
             }
             (Resampling::Smooth, None) => {
-                let mapper = create_srgb_mapper();
+                let mapper = if let Some(gamma) = gamma {
+                    let g = gamma.into_value();
+                    fast_image_resize::PixelComponentMapper::new(|v| v.powf(1.0 / g), |v| v.powf(g))
+                } else {
+                    create_srgb_mapper()
+                };
                 let mut linear = Image::new(input.width(), input.height(), PixelType::U16x4);
                 mapper.forward_map(input, &mut linear)?;
                 let mut filtered = Image::new(content_width, content_height, PixelType::U16x4);
@@ -1025,7 +1048,12 @@ fn resize_pixels(
     Ok(Raster { pixels, color })
 }
 
-fn smooth_rgba16(input: &Image, output: &mut Image, options: &ResizeOptions) -> Result<()> {
+fn smooth_rgba16(
+    input: &Image,
+    output: &mut Image,
+    options: &ResizeOptions,
+    gamma: Option<f32>,
+) -> Result<()> {
     const MAX: f32 = u16::MAX as f32;
     // Float premultiplication preserves dark colors at low coverage. Keeping alpha
     // in 16-bit sample units also represents every input coverage exactly.
@@ -1039,7 +1067,9 @@ fn smooth_rgba16(input: &Image, output: &mut Image, options: &ResizeOptions) -> 
         let alpha = f32::from(pixel.0[3]);
         for (color, dst) in pixel.0[..3].iter().zip(&mut dst.0[..3]) {
             let srgb = f32::from(*color) / MAX;
-            let light = if srgb <= 0.04045 {
+            let light = if let Some(g) = gamma {
+                srgb.powf(1.0 / g)
+            } else if srgb <= 0.04045 {
                 srgb / 12.92
             } else {
                 ((srgb + 0.055) / 1.055).powf(2.4)
@@ -1067,7 +1097,9 @@ fn smooth_rgba16(input: &Image, output: &mut Image, options: &ResizeOptions) -> 
         }
         for (color, dst) in pixel.0[..3].iter().zip(&mut dst.0[..3]) {
             let light = (*color / alpha).clamp(0.0, 1.0);
-            let srgb = if light <= 0.0031308 {
+            let srgb = if let Some(g) = gamma {
+                light.powf(g)
+            } else if light <= 0.0031308 {
                 light * 12.92
             } else {
                 1.055 * light.powf(1.0 / 2.4) - 0.055

@@ -531,7 +531,24 @@ pub fn plan_recipe(
     output: &Path,
     cancelled: &AtomicBool,
 ) -> Result<Option<JobPlan>> {
-    plan_recipe_with_clock(recipe, input, output, cancelled, OffsetDateTime::now_utc)
+    plan_recipe_with_diagnostics(recipe, input, output, cancelled, |_| {})
+}
+
+pub fn plan_recipe_with_diagnostics(
+    recipe: Recipe,
+    input: &Path,
+    output: &Path,
+    cancelled: &AtomicBool,
+    on_blocked: impl FnMut(&job::BlockedOutput),
+) -> Result<Option<JobPlan>> {
+    plan_recipe_with_clock(
+        recipe,
+        input,
+        output,
+        cancelled,
+        OffsetDateTime::now_utc,
+        on_blocked,
+    )
 }
 
 fn plan_recipe_with_clock(
@@ -540,6 +557,7 @@ fn plan_recipe_with_clock(
     output: &Path,
     cancelled: &AtomicBool,
     export_clock: impl FnOnce() -> OffsetDateTime,
+    on_blocked: impl FnMut(&job::BlockedOutput),
 ) -> Result<Option<JobPlan>> {
     ensure!(recipe.schema_version == 1, "Unbekannte Rezeptversion");
     ensure!(!recipe.outputs.is_empty(), "Rezept enthält keine Ausgaben");
@@ -685,7 +703,7 @@ fn plan_recipe_with_clock(
             outputs,
         });
     }
-    job::plan_inputs(inputs, Path::new(""), cancelled, Some(root))
+    job::plan_inputs(inputs, Path::new(""), cancelled, Some(root), on_blocked)
 }
 
 #[cfg(test)]
@@ -714,9 +732,15 @@ mod tests {
         let archive = temp.path().join("Sommerreise.zip");
         fs::copy(fixtures.join("Sommerreise.zip"), &archive)?;
         let dest = temp.path().join("Export");
-        let plan =
-            plan_recipe_with_clock(recipe, &archive, &dest, &AtomicBool::new(false), || when)?
-                .context("Referenzplanung abgebrochen")?;
+        let plan = plan_recipe_with_clock(
+            recipe,
+            &archive,
+            &dest,
+            &AtomicBool::new(false),
+            || when,
+            |_| {},
+        )?
+        .context("Referenzplanung abgebrochen")?;
         let expected = &expected.cases["masse-uhr"].paths;
         let mut actual = BTreeMap::<String, Vec<String>>::new();
         for input in &plan.inputs {

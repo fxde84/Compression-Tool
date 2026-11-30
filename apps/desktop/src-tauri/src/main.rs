@@ -5,6 +5,8 @@ compile_error!("Dieses Desktop-Ziel erfordert Windows.");
 
 #[cfg(windows)]
 mod desktop;
+#[cfg(windows)]
+mod diagnostics;
 
 fn main() {
     #[cfg(windows)]

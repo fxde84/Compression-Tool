@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import "./style.css";
@@ -66,6 +67,34 @@ const reasons: Record<string, string> = {
 let reviewed: Preview | undefined;
 let phase: "idle" | "preview" | "export" = "idle";
 let picking = false;
+let logAvailable = false;
+
+interface LogStatus { path: string | null; error: string | null }
+function showLog(status: LogStatus) {
+  logAvailable = !!status.path && !status.error;
+  button("open-log").disabled = !status.path;
+  el("log-path").textContent = [status.path, status.error && "Protokollierung fehlgeschlagen: " + status.error].filter(Boolean).join(" · ");
+  if (status.error) document.querySelector("details.diagnostics")?.setAttribute("open", "");
+}
+function logUiError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  void invoke("log_ui_error", { message }).catch(() => {});
+}
+window.addEventListener("error", event => logUiError(event.message));
+window.addEventListener("unhandledrejection", event => logUiError(event.reason));
+async function connectLog() {
+  try {
+    await listen<LogStatus>("diagnostics-error", ({ payload }) => showLog(payload));
+    showLog(await invoke<LogStatus>("log_status"));
+  } catch (error) {
+    showLog({path: null, error: String(error)});
+  }
+}
+void connectLog();
+button("open-log").onclick = async () => {
+  try { await invoke("open_log_folder"); }
+  catch (error) { logUiError(error); notice(String(error)); }
+};
 
 function controls() {
   const busy = phase !== "idle" || picking;
@@ -84,7 +113,12 @@ function notice(message = "") {
 }
 function showError(error: unknown) {
   const detail = error as Partial<Failure> | null;
+  if (!detail?.message || error instanceof Error) logUiError(error);
   const blocked = detail?.blocked?.map((row) => row.message);
+  if (logAvailable && blocked && blocked.length > 3) {
+    notice([detail?.message, blocked[0], `Alle ${blocked.length} blockierten Ausgaben stehen im Protokoll.`].join("\n"));
+    return;
+  }
   notice([detail?.message ?? String(error), ...(blocked ?? [])].join("\n"));
 }
 function resetView() {

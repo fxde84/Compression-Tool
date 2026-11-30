@@ -73,6 +73,20 @@ button:disabled {
   width: 32px;
   height: 32px;
 }
+.diagnostics {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.diagnostics summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+#log-path {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .reset {
   color: #e3eee6;
   background: transparent;

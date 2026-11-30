@@ -189,10 +189,19 @@ pub fn naming_metadata(data: &[u8]) -> Result<Metadata> {
     })
 }
 
-pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Metadata)> {
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ResizeInfo {
+    pub intent: Option<png::SrgbRenderingIntent>,
+    pub density: Option<png::PixelDimensions>,
+    pub gamma: Option<png::ScaledFloat>,
+}
+
+pub fn for_resize(data: &[u8]) -> Result<(Raster, ResizeInfo, Metadata)> {
     metadata_hash(data)?;
     let mut chunks = &data[SIGNATURE.len()..];
-    let mut has_gamma_or_chromaticities = false;
+    let mut has_chromaticities = false;
+    let mut png_info = ResizeInfo::default();
+    let mut saw_idat = false;
     let mut has_icc = false;
     let mut has_xmp = false;
     let mut metadata = Metadata::default();
@@ -203,7 +212,27 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Meta
         let kind = &chunk[4..8];
         match kind {
             b"IHDR" | b"tRNS" | b"IEND" => (),
-            b"PLTE" | b"IDAT" => image_data_started = true,
+            b"PLTE" => image_data_started = true,
+            b"IDAT" => {
+                image_data_started = true;
+                saw_idat = true;
+            }
+            b"pHYs" => {
+                ensure!(
+                    !saw_idat && png_info.density.is_none() && chunk.len() == 21,
+                    "Ungültiger, doppelter oder verspäteter PNG-pHYs-Block"
+                );
+                let unit = match chunk[16] {
+                    0 => png::Unit::Unspecified,
+                    1 => png::Unit::Meter,
+                    _ => anyhow::bail!("Ungültige PNG-pHYs-Einheit"),
+                };
+                png_info.density = Some(png::PixelDimensions {
+                    xppu: u32::from_be_bytes(chunk[8..12].try_into()?),
+                    yppu: u32::from_be_bytes(chunk[12..16].try_into()?),
+                    unit,
+                });
+            }
             b"sRGB" => has_srgb = true,
             b"eXIf" => metadata.read_exif(&chunk[8..chunk.len() - 4])?,
             b"iTXt" if chunk[8..chunk.len() - 4].starts_with(b"XML:com.adobe.xmp\0") => {
@@ -217,7 +246,16 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Meta
                 );
                 has_icc = true;
             }
-            b"gAMA" | b"cHRM" => has_gamma_or_chromaticities = true,
+            b"gAMA" => {
+                ensure!(
+                    png_info.gamma.is_none() && !image_data_started && chunk.len() == 16,
+                    "Ungültiger, doppelter oder verspäteter PNG-gAMA-Block"
+                );
+                let value = u32::from_be_bytes(chunk[8..12].try_into()?);
+                ensure!(value > 0, "Ungültiger PNG-Gammawert");
+                png_info.gamma = Some(png::ScaledFloat::from_scaled(value));
+            }
+            b"cHRM" => has_chromaticities = true,
             _ => anyhow::bail!(
                 "Größenänderung unterstützt den PNG-Block {} noch nicht",
                 String::from_utf8_lossy(kind)
@@ -242,10 +280,13 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Meta
     };
     crate::resize::check_dimensions(width, height, pixel_type)?;
     ensure!(
-        !has_gamma_or_chromaticities || info.srgb.is_some() || has_icc,
-        "Größenänderung mit gAMA/cHRM erfordert eine sRGB-Kennzeichnung oder ein ICC-Profil"
+        !has_chromaticities || info.srgb.is_some() || has_icc,
+        "Größenänderung mit cHRM erfordert eine sRGB-Kennzeichnung oder ein ICC-Profil"
     );
-    let intent = info.srgb.unwrap_or(png::SrgbRenderingIntent::Perceptual);
+    png_info.intent = info.srgb;
+    if has_icc || has_srgb {
+        png_info.gamma = None; // The profile or sRGB transfer curve takes precedence.
+    }
     metadata.icc = if has_icc {
         Some(
             info.icc_profile
@@ -284,7 +325,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Meta
                 png::ColorType::Indexed => anyhow::bail!("Ungültiger 16-Bit-PNG-Farbtyp"),
             };
         }
-        return Ok((Raster { pixels, color }, intent, metadata));
+        return Ok((Raster { pixels, color }, png_info, metadata));
     }
     let (pixels, alpha) = match frame.color_type {
         png::ColorType::Rgba => (decoded, true),
@@ -323,14 +364,14 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, png::SrgbRenderingIntent, Meta
                 png::ColorType::Rgb
             },
         },
-        intent,
+        png_info,
         metadata,
     ))
 }
 
 pub fn encode_resized(
     image: &Raster,
-    intent: png::SrgbRenderingIntent,
+    png_info: ResizeInfo,
     icc: Option<&[u8]>,
     metadata: &Metadata,
     preset: crate::Preset,
@@ -373,14 +414,20 @@ pub fn encode_resized(
     let mut info = png::Info::with_size(width, height);
     info.color_type = color;
     info.bit_depth = depth;
+    info.pixel_dims = png_info.density;
+    info.source_gamma = png_info.gamma;
     info.icc_profile = icc.map(std::borrow::Cow::Borrowed);
     info.exif_metadata = metadata.exif.as_deref().map(std::borrow::Cow::Borrowed);
     let mut encoder = png::Encoder::with_info(&mut bytes, info)?;
     if let Some(xmp) = &metadata.xmp {
         encoder.add_itxt_chunk(XMP_KEY.to_owned(), std::str::from_utf8(xmp)?.to_owned())?;
     }
-    if icc.is_none() {
-        encoder.set_source_srgb(intent);
+    if icc.is_none() && png_info.gamma.is_none() {
+        encoder.set_source_srgb(
+            png_info
+                .intent
+                .unwrap_or(png::SrgbRenderingIntent::Perceptual),
+        );
     }
     let mut writer = encoder.write_header()?;
     writer.write_image_data(samples)?;

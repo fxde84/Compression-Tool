@@ -22,11 +22,12 @@ pub use xmp::report::{
 
 pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
-    PlanningFailures, plan_job, plan_job_cancellable, run_job, run_job_with_progress,
+    PlanningFailures, plan_job, plan_job_cancellable, run_job, run_job_with_diagnostics,
+    run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
-pub use recipe::{Recipe, plan_recipe};
+pub use recipe::{Recipe, plan_recipe, plan_recipe_with_diagnostics};
 pub use resize::{
     Compression, Fit, IccAction, MetadataOutput, MetadataSettings, Resampling, Resize,
     ResizeResult, ResizeSettings, Size, XmpConflict,

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -14,6 +15,7 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 from resize_cli import invoke, write_json
+from png_cli import chunk
 
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -191,6 +193,44 @@ def partial(page, cli, root, screenshot):
         check_images(root / f"Fenster/Ausgabe/{name}/Hoch/DSC.png", root / f"CLI/Ausgabe/{name}/Hoch/DSC.png")
 
 
+def check_live_log(page, log_file, root):
+    def entries():
+        return [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+
+    events = entries()
+    assert events[0]["event"] == "session.start"
+    finished = [e for e in events if e["event"] == "export.finished"][-1]
+    assert finished["detail"]["status"] == "partial"
+    errors = [e for e in events if e["job"] == finished["job"] and e["level"] == "error"]
+    assert len(errors) == 2 and all("Quelle geändert" in e["detail"]["message"] for e in errors)
+    assert any(e["event"] == "export.original" and e["detail"]["status"] == "retained" for e in events)
+    assert events.index(errors[0]) < events.index(finished)
+
+    page.locator("#reset").click()
+    root.mkdir()
+    photo = root / "Referenz.png"
+    raw = PHOTO.read_bytes()
+    density = struct.pack(">IIB", 3779, 3779, 1)
+    photo.write_bytes(raw[:33] + chunk(b"pHYs", density[:-1] + bytes([9])) + raw[33:])
+    page.locator("#source").fill(str(root))
+    page.locator("#recipe").select_option("sizes")
+    page.locator("#preview").click()
+    expect(page.locator("#notice")).to_contain_text("4 blockierten Ausgaben")
+    expect(page.locator("#run")).to_be_disabled()
+    events = entries()
+    blocked = [e for e in events if e["event"] == "preview.blocked" and e["job"] == events[-1]["job"]]
+    assert len(blocked) == 4 and len({e["detail"]["destination"] for e in blocked}) == 4
+    assert all(Path(e["detail"]["source"]).samefile(photo) and "pHYs-Einheit" in e["detail"]["message"] for e in blocked)
+    assert events[-1]["event"] == "preview.failed"
+    photo.write_bytes(raw[:33] + chunk(b"pHYs", density) + raw[33:])
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled()
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("4 geschrieben", timeout=30000)
+    assert entries()[-1]["event"] == "export.finished"
+    assert entries()[-1]["job"] != blocked[0]["job"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("desktop", type=Path)
@@ -203,7 +243,7 @@ def main():
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        env = {**os.environ, "WEBVIEW2_USER_DATA_FOLDER": str(root / "WebView"),
+        env = {**os.environ, "COMPRESSION_TOOL_LOG_DIR": str(root / "Protokolle"), "WEBVIEW2_USER_DATA_FOLDER": str(root / "WebView"),
                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}"}
         process = subprocess.Popen([args.desktop.resolve()], env=env)
         try:
@@ -217,6 +257,11 @@ def main():
             partial_root = root / "Teilfehler"
             partial_root.mkdir()
             partial(page, args.cli.resolve(), partial_root, args.screenshot)
+            page.locator("details.diagnostics summary").click()
+            expect(page.locator("#log-path")).to_contain_text(".jsonl")
+            log_file = Path(page.locator("#log-path").inner_text())
+            assert log_file.parent == root / "Protokolle"
+            check_live_log(page, log_file, root / "Pixeldichte")
             browser.close()
         except Exception:
             if 'page' in locals() and not page.is_closed():
@@ -225,7 +270,9 @@ def main():
         finally:
             process.terminate()
             process.wait(timeout=15)
-    print("Windows-Fenster: Ordner und ZIP per OLE, Vorschau, Export, Teilfehler und Originalaktionen gegen CLI geprüft.")
+        final_entry = json.loads(log_file.read_text(encoding="utf-8").splitlines()[-1])
+        assert final_entry["event"] == "export.finished" and final_entry["detail"]["status"] == "completed"
+    print("Windows-Fenster: Ordner und ZIP, Vorschau, Export, Teilfehler, Originalaktionen und Live-Protokoll geprüft.")
 
 
 if __name__ == "__main__":

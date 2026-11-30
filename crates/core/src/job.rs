@@ -298,7 +298,7 @@ pub fn plan_job_cancellable(
             outputs: input.outputs.into_iter().map(|o| (o, None)).collect(),
         })
         .collect();
-    plan_inputs(inputs, base, cancelled, None)
+    plan_inputs(inputs, base, cancelled, None, |_| {})
 }
 
 pub(crate) fn plan_inputs(
@@ -306,6 +306,7 @@ pub(crate) fn plan_inputs(
     base: &Path,
     cancelled: &AtomicBool,
     output_root: Option<PathBuf>,
+    mut on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
     ensure!(!batch.is_empty(), "Auftrag enthält keine Quellen");
     let mut paths = Vec::with_capacity(batch.len());
@@ -400,12 +401,14 @@ pub(crate) fn plan_inputs(
             match plan {
                 Ok(plan) => outputs.push(plan),
                 Err(mut error) => {
-                    blocked_outputs.push(BlockedOutput::from_error(
+                    let blocked = BlockedOutput::from_error(
                         &source_path,
                         input.archive_member.as_deref(),
                         destination,
                         &mut error,
-                    ));
+                    );
+                    on_blocked(&blocked);
+                    blocked_outputs.push(blocked);
                     first_error.get_or_insert(error);
                 }
             }
@@ -506,12 +509,23 @@ pub struct JobProgress<'a> {
     pub archive_member: Option<&'a str>,
     pub destination: &'a Path,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 pub fn run_job_with_progress(
     plan: JobPlan,
     cancelled: &AtomicBool,
+    progress: impl FnMut(JobProgress<'_>),
+) -> Result<JobReport> {
+    run_job_with_diagnostics(plan, cancelled, progress, |_| {})
+}
+
+pub fn run_job_with_diagnostics(
+    plan: JobPlan,
+    cancelled: &AtomicBool,
     mut progress: impl FnMut(JobProgress<'_>),
+    mut on_original: impl FnMut(&OriginalReport),
 ) -> Result<JobReport> {
     ensure!(plan.schema_version == 1, "Unbekannte Planversion");
     ensure!(!plan.inputs.is_empty(), "Plan enthält keine Quellen");
@@ -531,7 +545,7 @@ pub fn run_job_with_progress(
     check_plan_paths(&plan)?;
     let mut reader = SourceReader::default();
     let total: usize = plan.inputs.iter().map(|input| input.outputs.len()).sum();
-    let mut notify = |index, plan: &Plan, status| {
+    let mut notify = |index, plan: &Plan, status, message| {
         progress(JobProgress {
             schema_version: 1,
             index,
@@ -540,10 +554,15 @@ pub fn run_job_with_progress(
             archive_member: plan.archive_member.as_deref(),
             destination: &plan.destination,
             status,
+            message,
         })
     };
     let mut outputs = Vec::with_capacity(total);
     let mut original_actions = Vec::new();
+    let mut record_original = |action: OriginalReport| {
+        on_original(&action);
+        original_actions.push(action);
+    };
     for input in &plan.inputs {
         if cancelled.load(Ordering::Relaxed) {
             let start = outputs.len();
@@ -558,7 +577,7 @@ pub fn run_job_with_progress(
                     }),
             );
             if input.original_action != OriginalAction::Keep {
-                original_actions.push(originals::finish(
+                record_original(originals::finish(
                     input,
                     &mut outputs[start..],
                     None,
@@ -590,7 +609,7 @@ pub fn run_job_with_progress(
                 continue;
             }
             let index = outputs.len() + 1;
-            notify(index, expected, "started");
+            notify(index, expected, "started", None);
             let result = match (&source, &resize_source) {
                 (Err(error), _) => Err(anyhow::anyhow!("{error:#}")),
                 (_, Err(error)) if expected.resize.is_some() => Err(anyhow::anyhow!("{error:#}")),
@@ -612,6 +631,7 @@ pub fn run_job_with_progress(
                         report.status
                     }
                 }),
+                result.as_ref().err().map(|error| format!("{error:#}")),
             );
             outputs.push(match result {
                 Ok(report) => OutputReport::Success(report),
@@ -623,7 +643,7 @@ pub fn run_job_with_progress(
             });
         }
         if input.original_action != OriginalAction::Keep {
-            original_actions.push(originals::finish(
+            record_original(originals::finish(
                 input,
                 &mut outputs[start..],
                 staged,
