@@ -74,6 +74,12 @@ Das lokale Sitzungsprotokoll ist bereits während der Vorschau lesbar. Jede bloc
 
 Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordnern. Sie prüft beide Eingabearten, Zielkollisionen, die Bindung an die Vorschau und den Fall einer nachträglich geänderten Quelle. Der grafische Rezepteditor ist ein eigener Ausbauschritt. [Bedienung und Build](../README.md#windows-oberfläche-starten) · [Windows-Test](../tests/integration/desktop_windows.py)
 
+#### Geplanter Ausbau der Windows-Oberfläche
+
+1. **Einzeldateien zum Auftrag hinzufügen.** Eine oder mehrere Bilddateien lassen sich aus dem Explorer ins Fenster ziehen, über „Dateien hinzufügen“ auswählen oder nach dem Kopieren mit Strg+V einfügen. Weitere Dateien werden an den aktuellen Auftrag angehängt. Zur Abnahme ein einzelnes Foto in der Vorschau prüfen, ein zweites aus einem anderen Ordner ergänzen und beide mit demselben Rezept exportieren.
+2. **Auftragsliste vor der Vorschau anzeigen.** Jede Quelldatei erhält eine Zeile mit Dateiname und vollständigem Quellpfad. Bei ZIP-Einträgen sind Archivpfad und Pfad im Archiv sichtbar. Ein Klick auf „Dateiname“ oder „Quellpfad“ sortiert auf- oder absteigend. Zur Abnahme zwei gleichnamige Fotos aus unterschiedlichen Ordnern in beiden Richtungen sortieren. Zielpfade und laufende Nummern aus dem Rezept müssen bei jeder Ansicht denselben Quellen zugeordnet bleiben.
+3. **Einsparung im Exportergebnis anzeigen.** Bei Kompression in Originalgröße und gleichem Format zeigt die App je Datei und für den Auftrag die Größe vorher und nachher sowie die Ersparnis in Bytes und Prozent. Bei Größen- oder Formatwechsel zeigt sie die Größenänderung zusammen mit der jeweiligen Variante. Für die Stapelsumme zählt jedes Original mit erfolgreicher Ausgabe einmal und jede tatsächlich geschriebene Variante einmal. Fehlgeschlagene und übersprungene Ausgaben behalten ihren Status. Zur Abnahme ergeben 1.000 Byte Eingabe und 750 Byte Ausgabe 250 Byte bzw. 25 % Ersparnis. Zwei Varianten derselben Quelle mit zusammen 1.200 Byte ergeben 200 Byte bzw. 20 % Zuwachs.
+
 ### Geplante Stapelbearbeitung von Metadaten
 
 Ein Metadatenfeld lässt sich für ausgewählte Bilder aus mehreren Ordnern oder Packs in einem Auftrag bearbeiten. Der erste Anwendungsfall ist der Copyright-Vermerk. Der Anwender wählt seine Kamerafotos aus, gibt den Vermerk einmal ein und kann die Metadaten auch ohne Größenänderung bearbeiten. Die Änderung gilt für das ausgewählte Feld. Individuelle Angaben wie Bildtitel und Aufnahmezeit bleiben erhalten.
