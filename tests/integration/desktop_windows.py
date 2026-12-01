@@ -165,7 +165,8 @@ def check_images(actual, reference):
 def editor_dialog(page, app, button_id, path=None):
     button = page.locator("#" + button_id)
     button.click()
-    native_files("windows_choose_files.ps1", app.pid, path if path is not None else "-Cancel")
+    options = ["-Save"] if button_id == "editor-save" else []
+    native_files("windows_choose_files.ps1", app.pid, *options, path if path is not None else "-Cancel")
     expect(button).to_be_enabled(timeout=15000)
     if path is not None:
         expect(page.locator("#editor-file-status")).to_contain_text(path.name, timeout=15000)
