@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 from PIL import Image
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 from resize_cli import invoke, write_json
 from png_cli import chunk
 
@@ -49,6 +49,22 @@ def connect_url(port, process):
             last_response = str(error)
         time.sleep(.15)
     raise RuntimeError(f"WebView2 des Testfensters war nicht erreichbar: {last_response}")
+
+
+def wait_for_app_page(browser):
+    # CDP can already list the app while Playwright is still attaching the page
+    # or sees about:blank. This browser uses the test process's own WebView profile.
+    context = browser.contexts[0]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        for page in context.pages:
+            if re.match(r"^https?://tauri\.localhost(?:/|$)", page.url):
+                return page
+        try:
+            context.wait_for_event("page", timeout=250)
+        except PlaywrightTimeoutError:
+            pass  # An existing page may also have navigated during this wait.
+    raise RuntimeError(f"App-Seite in WebView2 fehlt. Sichtbare URLs: {[p.url for p in context.pages]}")
 
 
 def native_files(script, *args):
@@ -432,7 +448,7 @@ def main():
         process = subprocess.Popen([args.desktop.resolve()], env=env)
         try:
             browser = pw.chromium.connect_over_cdp(connect_url(port, process))
-            page = next(page for ctx in browser.contexts for page in ctx.pages if "tauri.localhost" in page.url)
+            page = wait_for_app_page(browser)
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
