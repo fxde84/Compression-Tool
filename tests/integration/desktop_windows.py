@@ -15,6 +15,7 @@ from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+import copyright_cli
 from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
 from png_cli import chunk, write_savings_example
@@ -160,6 +161,117 @@ def check_images(actual, reference):
     assert actual.read_bytes() == reference.read_bytes(), actual
     with Image.open(actual) as a, Image.open(reference) as b:
         assert a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+
+
+def check_explorer_copyright(paths, value):
+    # Query the same Windows Property System used by Explorer's Details tab.
+    script = """
+        $ErrorActionPreference = 'Stop'
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $shell = New-Object -ComObject Shell.Application
+        foreach ($path in (ConvertFrom-Json $env:COPYRIGHT_TEST_FILES)) {
+            $file = Get-Item -LiteralPath $path
+            $item = $shell.NameSpace($file.DirectoryName).ParseName($file.Name)
+            ConvertTo-Json -Compress -InputObject ($item.ExtendedProperty('System.Copyright'))
+        }
+    """
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script],
+        capture_output=True, encoding="utf-8", errors="replace", timeout=30, check=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        env={**os.environ, "COPYRIGHT_TEST_FILES": json.dumps([str(p) for p in paths])})
+    actual = [json.loads(line) for line in result.stdout.splitlines()]
+    assert paths and actual == [value] * len(paths), (paths, actual)
+
+
+def copyright_editor(page, app, cli, root, test_clipboard=False):
+    album = root / "Kamerafotos"
+    originals = copyright_cli.make_photos(album, 4)
+    archive = root / "Kamerafotos.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in originals:
+            z.write(album / name, f"Kamerafotos/{name.as_posix()}")
+
+    def check_labels(rows, dest, mode, stage):
+        labels = ({"added": "ergänzt", "replaced": "ersetzt", "unchanged": "beibehalten"} if stage == "written"
+                  else {"added": "ergänzen", "replaced": "ersetzen", "unchanged": "beibehalten"})
+        for index, row in enumerate(rows):
+            change = copyright_cli.expected_change(originals[Path(row["destination"]).relative_to(dest)], mode)
+            copyright_cli.check_change(row, change)
+            block = page.locator("#rows tr").nth(index).locator(".copyright-change")
+            expect(block).to_have_attribute("data-stage", stage)
+            expect(block.locator(".copyright-action")).to_have_text("Copyright " + labels[change["action"]])
+            expect(block.locator(".copyright-before")).to_have_text(change["before"] or "Leer")
+            expect(block.locator(".copyright-after")).to_have_text(change["after"])
+            if stage == "unwritten":
+                expect(block).to_contain_text("Nur geplant")
+
+    for mode, source in [("fill_missing", album), ("replace", archive)]:
+        dest, ref = root / ("Fenster-" + mode), root / ("CLI-" + mode)
+        settings = root / (mode + ".json")
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        if mode == "fill_missing":
+            page.locator("#recipe").select_option("copyright")
+            expect(page.locator("#editor-copyright-enabled")).to_be_checked()
+            expect(page.locator("#preview")).to_be_disabled()
+        else:
+            page.locator("#recipe").select_option("editor")
+            page.locator("#editor-new").click()
+            page.locator(".variant-format").select_option("")  # Keep the source format.
+            page.locator("#editor-copyright-enabled").check()
+        page.locator("#editor-copyright-value").fill(copyright_cli.VALUE)
+        page.locator("#editor-copyright-mode").select_option(mode)
+        editor_dialog(page, app, "editor-save", settings)
+        assert json.loads(settings.read_bytes())["copyright"]["mode"] == mode
+        args = ["--recipe", settings, "--input", source, "--output"]
+        preview(page)
+        rows = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+        check_labels(rows, dest, mode, "preview")
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+        check_labels(rows, dest, mode, "written")
+        report = invoke(cli, "run", *args, ref)
+        changed = []
+        for row, result in zip(rows, report["outputs"], strict=True):
+            path = Path(row["destination"])
+            relative = path.relative_to(dest)
+            change = copyright_cli.expected_change(originals[relative], mode)
+            copyright_cli.check_change(result["plan"], change)
+            copyright_cli.check_photo(album / relative, path, change)
+            check_images(path, ref / relative)
+            if change["action"] != "unchanged":
+                changed.append(path)
+        check_explorer_copyright(changed, copyright_cli.VALUE)
+        preview(page)
+        page.locator("#run").click()
+        expect(page.get_by_text("Übersprungen", exact=True)).to_have_count(len(originals))
+        check_labels(rows, dest, mode, "unwritten")
+        page.locator("#reset").click()
+
+    multiline = "© Studio Müller\nFotoagentur Nord"
+    original = root / "Mehrzeiliger Vermerk.json"
+    write_json(original, copyright_cli.recipe("fill_missing", multiline))
+    page.locator("#recipe").select_option("editor")
+    editor_dialog(page, app, "editor-open", original)
+    field = page.locator("#editor-copyright-value")
+    expect(field).to_have_value(multiline)
+    addition = "Archivaufnahme"
+    if test_clipboard:
+        native_files("windows_test_clipboard.ps1", "-TestText", addition)
+        try:
+            field.press("Control+End")
+            field.press("Enter")
+            page.keyboard.press("Control+v")
+            expect(field).to_have_value(multiline + "\n" + addition)
+        finally:
+            native_files("windows_test_clipboard.ps1", "-Clear", "-TestText", addition)
+    else:
+        field.fill(multiline + "\n" + addition)
+    saved = root / "Erweiterter Vermerk.json"
+    editor_dialog(page, app, "editor-save", saved)
+    assert json.loads(saved.read_bytes())["copyright"]["value"] == multiline + "\n" + addition
+    page.locator("#reset").click()
 
 
 def editor_dialog(page, app, button_id, path=None):
@@ -771,6 +883,7 @@ def main():
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
+            copyright_editor(page, process, args.cli.resolve(), root / "Copyright", args.test_clipboard)
             exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")
             selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)
             for name, zipped in [("Ordner", False), ("Archiv", True)]:

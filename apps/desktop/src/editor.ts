@@ -26,6 +26,7 @@ interface RecipeDraft {
   name?: string | null;
   batch_title?: string | null;
   preserve_folders?: boolean;
+  copyright?: { value: string; mode?: "fill_missing" | "replace" } | null;
   outputs: Variant[];
 }
 
@@ -54,9 +55,16 @@ export function createRecipeEditor(
   const save = byId<HTMLButtonElement>("editor-save");
   const fileStatus = byId("editor-file-status");
   const issue = byId("editor-issue");
+  const copyrightEnabled = byId<HTMLInputElement>("editor-copyright-enabled");
+  const copyrightFields = byId("editor-copyright-fields");
+  const copyrightValue = byId<HTMLTextAreaElement>("editor-copyright-value");
+  const copyrightMode = byId<HTMLSelectElement>("editor-copyright-mode");
   let draft = fresh();
   let filePath = "";
   let dirty = false;
+  type EditorMode = "editor" | "copyright";
+  let editorMode: EditorMode = "editor";
+  const sessions = new Map<EditorMode, { draft: RecipeDraft; filePath: string; dirty: boolean }>();
   const pausedResize = new WeakMap<Variant, { resize: Resize; quality?: number; format?: string | null }>();
 
   function showBatchTitle() {
@@ -85,7 +93,9 @@ export function createRecipeEditor(
 
   function validate() {
     let message = "";
+    if (draft.copyright && !draft.copyright.value.trim()) message = "Bitte den Copyright-Vermerk für die ausgewählten Bilder eingeben.";
     for (const [i, variant] of draft.outputs.entries()) {
+      if (message) break;
       const size = variant.resize?.size;
       const mode = size?.mode ?? "original";
       for (const key of measures[mode]) {
@@ -264,18 +274,50 @@ export function createRecipeEditor(
     batchTitle.value = draft.batch_title ?? "";
     showBatchTitle();
     preserve.checked = draft.preserve_folders ?? true;
+    byId("editor-title").textContent = editorMode === "copyright" ? "Copyright in Fotos eintragen" : "Rezepteditor";
+    copyrightEnabled.checked = !!draft.copyright;
+    copyrightFields.hidden = !draft.copyright;
+    copyrightValue.value = draft.copyright?.value ?? "";
+    copyrightMode.value = draft.copyright?.mode ?? "fill_missing";
     variants.replaceChildren(...draft.outputs.map(renderVariant));
     showFileStatus();
     validate();
   }
 
   function reset() {
-    draft = fresh();
+    draft = editorMode === "copyright"
+      ? { schema_version: 1, outputs: [{}], copyright: { value: "", mode: "fill_missing" } }
+      : fresh();
     filePath = "";
     dirty = false;
     render();
   }
 
+  function selectMode(next: EditorMode) {
+    if (next === editorMode) return;
+    sessions.set(editorMode, { draft, filePath, dirty });
+    editorMode = next;
+    const saved = sessions.get(next);
+    if (saved) {
+      ({ draft, filePath, dirty } = saved);
+      render();
+    } else reset();
+  }
+
+  copyrightEnabled.onchange = () => {
+    copyrightFields.hidden = !copyrightEnabled.checked;
+    if (copyrightEnabled.checked) {
+      draft.copyright = { value: copyrightValue.value, mode: "fill_missing" };
+      copyrightMode.value = "fill_missing";
+      copyrightValue.focus();
+    } else delete draft.copyright;
+    edited();
+  };
+  copyrightValue.oninput = () => { draft.copyright!.value = copyrightValue.value; edited(); };
+  copyrightMode.onchange = () => {
+    draft.copyright!.mode = copyrightMode.value === "replace" ? "replace" : "fill_missing";
+    edited();
+  };
   name.oninput = () => {
     if (name.value) draft.name = name.value;
     else delete draft.name;
@@ -294,7 +336,8 @@ export function createRecipeEditor(
     let number = draft.outputs.length + 1;
     const folders = new Set(draft.outputs.map(v => v.folder?.toLowerCase()));
     while (folders.has("variante-" + number)) number++;
-    draft.outputs.push({ format: "png", folder: "Variante-" + number });
+    const format = editorMode === "copyright" ? {} : { format: "png" };
+    draft.outputs.push({ ...format, folder: "Variante-" + number });
     render();
     edited();
     variants.lastElementChild!.querySelector<HTMLInputElement>(".variant-folder")!.focus();
@@ -318,5 +361,5 @@ export function createRecipeEditor(
     showFileStatus();
   });
   render();
-  return { get draft() { return draft; }, get valid() { return issue.hidden; } };
+  return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectMode };
 }

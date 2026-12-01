@@ -526,6 +526,11 @@ impl ResizeSource {
     ) -> Result<Plan> {
         let pixels = &self.image.pixels;
         let exif_orientation = self.source_orientation;
+        // The decoded raster is shared across variants. Each target must account for the original text.
+        ensure!(
+            !self.png.has_copyright_text || target.copyright.is_some(),
+            "Größenänderung mit PNG-Copyright-Text erfordert eine Copyright-Regel für diese Ausgabe"
+        );
         ensure!(
             self.format != "tiff" || !settings.metadata.exif,
             "EXIF-Übernahme aus TIFF wird noch nicht unterstützt"
@@ -678,7 +683,19 @@ impl ResizeSource {
         ) {
             webp_image::check_dimensions(output_width, output_height)?;
         }
+        let metadata_output =
+            (settings.metadata.exif || settings.metadata.xmp).then_some(MetadataOutput {
+                exif: metadata.exif.is_some(),
+                xmp: metadata.xmp.is_some(),
+            });
+        let copyright = target.plan_copyright(source)?;
+        if operation == Operation::ResizeToJpegLossy
+            && let Some(notice) = &copyright
+        {
+            crate::copyright::check_jpeg_output(metadata, &notice.change)?;
+        }
         Ok(Plan {
+            copyright,
             skip_if_larger: target.skip_if_larger,
             schema_version: 1,
             operation,
@@ -703,12 +720,7 @@ impl ResizeSource {
                 xmp_orientation,
                 applied_orientation,
                 heic_container_orientation: (self.format == "heic").then_some(true),
-                metadata_output: (settings.metadata.exif || settings.metadata.xmp).then_some(
-                    MetadataOutput {
-                        exif: metadata.exif.is_some(),
-                        xmp: metadata.xmp.is_some(),
-                    },
-                ),
+                metadata_output,
                 xmp_conflicts_resolved: (!conflicts.is_empty()).then_some(conflicts.len()),
                 xmp_conflicts: if conflicts.is_empty() {
                     None
@@ -924,6 +936,7 @@ impl ResizeSource {
             }
             _ => unreachable!("Unbekannte Operation für Größenänderung"),
         };
+        let bytes = plan.apply_copyright(&bytes)?;
         if let Some(report) = publish_or_skip(&plan, &bytes, &mut publication)? {
             return Ok(report);
         }

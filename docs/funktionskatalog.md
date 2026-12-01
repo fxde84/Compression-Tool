@@ -82,13 +82,13 @@ Der Bericht zeigt je geschriebener Ausgabe und für den Auftrag die Größe vorh
 
 Die Abnahme verwendet echte PNGs mit je 1.000 Byte. Eine Ausgabe von 750 Byte ergibt 250 Byte bzw. 25 % Ersparnis. Zwei Varianten zu je 600 Byte ergeben insgesamt 200 Byte bzw. 20 % Zuwachs. Der Test vergleicht die Anzeigen mit den geschriebenen Dateien und dem CLI-Bericht. [Windows-Fenstertest](../tests/integration/desktop_windows.py) · [CLI-Abnahme](../tests/integration/output_options_cli.py)
 
-### Geplante Stapelbearbeitung von Metadaten
+### Copyright für Fotostapel
 
-Ein Metadatenfeld lässt sich für ausgewählte Bilder aus mehreren Ordnern oder Packs in einem Auftrag bearbeiten. Der erste Anwendungsfall ist der Copyright-Vermerk. Der Anwender wählt seine Kamerafotos aus, gibt den Vermerk einmal ein und kann die Metadaten auch ohne Größenänderung bearbeiten. Die Änderung gilt für das ausgewählte Feld. Individuelle Angaben wie Bildtitel und Aufnahmezeit bleiben erhalten.
+In der Windows-App lassen sich einzelne Fotos, ein Ordner oder ein ZIP mit dem Rezept „Copyright in Fotos eintragen“ bearbeiten. Der Anwender gibt den Vermerk einmal ein. Beim Export in Originalgröße bleiben Bilddaten, individuelle Bildtitel und Aufnahmezeiten erhalten. Die CLI unterstützt dieselbe Einstellung im JSON-Rezept.
 
-Für bereits ausgefüllte Copyright-Felder sind zwei Regeln vorgeschlagen: nur fehlende Einträge ergänzen oder vorhandene Werte ausdrücklich ersetzen. Die Vorschau soll zeigen, welche Bilder sich mit der gewählten Regel ändern.
+Standardmäßig ergänzt der Export nur fehlende Vermerke. Wer vorhandene Vermerke ersetzen möchte, wählt dies ausdrücklich aus. Die Vorschau zeigt je Foto den bisherigen und den geplanten Wert sowie die Aktion.
 
-**Geplante Abnahme.** Ein Referenzstapel enthält 1.000 Bilder in mehreren Ordnern, darunter Fotos mit leerem, identischem und abweichendem Copyright-Vermerk. Nach einem Lauf liest ein unabhängiges Werkzeug die gespeicherten Vermerke zurück. Erwartete Werte werden pro Datei mit der Vorschau verglichen. Bei reiner Metadatenbearbeitung werden außerdem Bildmaße, Bildinhalt und die individuellen Metadaten geprüft.
+Der Abnahmetest erzeugt 1.000 JPEGs in zehn Ordnern, darunter Fotos mit fehlendem, leerem, identischem und abweichendem Copyright. Er vergleicht die Vorschau mit den exportierten Metadaten, den JPEG-Bilddaten und den individuellen Fotofeldern. Weitere Tests decken PNG, WebP, Größenvarianten und die Bedienung im Windows-Fenster ab. [JPEG-Stapeltest](../tests/integration/copyright_cli.py) · [Format- und Variantentest](../tests/integration/copyright_formats_cli.py) · [Windows-Abnahme](../tests/integration/desktop_windows.py)
 
 ### Ausgabeoptionen für Ordner und Originaldateien
 

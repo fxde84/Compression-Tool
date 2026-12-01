@@ -1,7 +1,10 @@
+mod iptc;
+
 use crate::xmp::jpeg::{self as xmp_jpeg, Chunks, EXTENDED_ID, STANDARD_ID};
 use crate::{Candidate, Metadata, Preset, png_image::MAX_BYTES};
 use anyhow::{Context, Result, bail, ensure};
 use sha2::{Digest, Sha256};
+use std::ops::Range;
 use turbojpeg::{Colorspace, Transform};
 
 pub struct Fingerprint {
@@ -17,6 +20,11 @@ struct Markers {
     hash: [u8; 32],
     metadata: Metadata,
     extended: Option<Vec<u8>>,
+    exif_segment: Option<Range<usize>>,
+    xmp_segment: Option<Range<usize>>,
+    insert_exif: usize,
+    iptc_copyright: Option<String>,
+    app13: Vec<Range<usize>>,
 }
 
 // Read marker boundaries even between progressive scans. A byte-stuffed FF or
@@ -25,6 +33,7 @@ struct Markers {
 enum MarkerUse {
     Fingerprint,
     Naming,
+    Copyright,
     Resize,
 }
 
@@ -39,6 +48,11 @@ fn scan_markers(data: &[u8], purpose: MarkerUse) -> Result<Markers> {
     let mut icc_parts = Vec::new();
     let mut metadata = Metadata::default();
     let mut chunks = None;
+    let mut exif_segment = None;
+    let mut xmp_segment = None;
+    let mut insert_exif = 2;
+    let mut iptc_copyright = None;
+    let mut app13 = Vec::new();
     loop {
         if entropy {
             let offset = rest
@@ -74,6 +88,11 @@ fn scan_markers(data: &[u8], purpose: MarkerUse) -> Result<Markers> {
                 hash: hash.finalize().into(),
                 metadata,
                 extended: chunks.map(Chunks::finish).transpose()?,
+                exif_segment,
+                xmp_segment,
+                insert_exif,
+                iptc_copyright,
+                app13,
             });
         }
         let length = usize::from(u16::from_be_bytes(
@@ -86,6 +105,11 @@ fn scan_markers(data: &[u8], purpose: MarkerUse) -> Result<Markers> {
         let (segment, next) = rest.split_at(length);
         rest = next;
         let body = &segment[2..];
+        let end = data.len() - rest.len();
+        let range = end - length - 2..end;
+        if range.start == 2 && code == 0xe0 {
+            insert_exif = end;
+        }
         match code {
             0xc0..=0xc2 => {
                 ensure!(
@@ -107,6 +131,16 @@ fn scan_markers(data: &[u8], purpose: MarkerUse) -> Result<Markers> {
                 frame = true;
             }
             0xe0..=0xef | 0xfe => {
+                if purpose == MarkerUse::Copyright && code == 0xed {
+                    if let Some(value) = iptc::copyright(body)? {
+                        ensure!(
+                            iptc_copyright.as_ref().is_none_or(|old| *old == value),
+                            "Widersprüchliche IPTC-Copyright-Vermerke in JPEG-APP13"
+                        );
+                        iptc_copyright = Some(value);
+                    }
+                    app13.push(range.clone());
+                }
                 if purpose == MarkerUse::Resize
                     && code == 0xe2
                     && body.starts_with(b"ICC_PROFILE\0")
@@ -130,12 +164,14 @@ fn scan_markers(data: &[u8], purpose: MarkerUse) -> Result<Markers> {
                     && body.starts_with(b"Exif\0\0")
                 {
                     metadata.read_exif(&body[6..])?;
+                    exif_segment = Some(range);
                 } else if purpose != MarkerUse::Fingerprint
                     && code == 0xe1
                     && body.starts_with(STANDARD_ID)
                 {
                     ensure!(metadata.xmp.is_none(), "Mehrere JPEG-XMP-Segmente");
                     metadata.xmp = Some(body[STANDARD_ID.len()..].to_vec());
+                    xmp_segment = Some(range);
                 } else if purpose != MarkerUse::Fingerprint
                     && code == 0xe1
                     && body.starts_with(EXTENDED_ID)
@@ -202,8 +238,7 @@ pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     })
 }
 
-fn metadata(data: &[u8], purpose: MarkerUse) -> Result<Metadata> {
-    let markers = scan_markers(data, purpose)?;
+fn marker_metadata(markers: Markers) -> Result<Metadata> {
     let mut metadata = markers.metadata;
     if let Some(ext) = markers.extended {
         let standard = metadata
@@ -216,11 +251,112 @@ fn metadata(data: &[u8], purpose: MarkerUse) -> Result<Metadata> {
 }
 
 pub fn naming_metadata(data: &[u8]) -> Result<Metadata> {
-    metadata(data, MarkerUse::Naming)
+    marker_metadata(scan_markers(data, MarkerUse::Naming)?)
+}
+
+pub(crate) fn copyright_metadata(data: &[u8]) -> Result<(Metadata, Option<String>)> {
+    let mut markers = scan_markers(data, MarkerUse::Copyright)?;
+    let legacy = markers.iptc_copyright.take();
+    Ok((marker_metadata(markers)?, legacy))
+}
+
+pub(crate) fn copyright_app1_markers(
+    exif: &[u8],
+    xmp: Option<&[u8]>,
+) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
+    let mut exif_segment = Vec::new();
+    xmp_jpeg::app1(&mut exif_segment, EXIF_ID, &[], exif)
+        .context("EXIF-Copyright passt nicht in JPEG-APP1")?;
+    let xmp_segment = xmp
+        .map(|packet| {
+            let mut segment = Vec::new();
+            xmp_jpeg::app1(&mut segment, STANDARD_ID, &[], packet)
+                .context("Geändertes XMP-Copyright passt nicht in JPEG-APP1")?;
+            Ok::<_, anyhow::Error>(segment)
+        })
+        .transpose()?;
+    Ok((exif_segment, xmp_segment))
+}
+
+pub(crate) fn copyright_segments(
+    data: &[u8],
+    exif: &[u8],
+    xmp: Option<&[u8]>,
+    notice: &str,
+    xmp_has_iptc_digest: bool,
+) -> Result<Vec<(Range<usize>, Vec<u8>)>> {
+    let markers = scan_markers(data, MarkerUse::Copyright)?;
+    let existing_exif = markers.exif_segment.is_some();
+    let exif_range = markers
+        .exif_segment
+        .unwrap_or(markers.insert_exif..markers.insert_exif);
+    let (exif_segment, xmp_segment) = copyright_app1_markers(exif, xmp)?;
+    let mut changes = vec![(exif_range.clone(), exif_segment)];
+    if let Some(segment) = xmp_segment {
+        ensure!(
+            markers.extended.is_none(),
+            "Copyright-Ersetzung in JPEG mit Extended XMP wird noch nicht unterstützt"
+        );
+        // A newly created XMP follows the EXIF marker, including when both are new.
+        // Private camera offsets from the start of the JPEG therefore stay valid.
+        let range = markers
+            .xmp_segment
+            .unwrap_or(exif_range.end..exif_range.end);
+        ensure!(
+            !existing_exif || range.start > exif_range.start || range.len() == segment.len(),
+            "XMP vor dem EXIF-Segment würde die Position der Kamerametadaten verändern"
+        );
+        changes.push((range, segment));
+    }
+    let mut iim_changed = false;
+    let mut separate_digest = false;
+    for range in markers.app13 {
+        let original = &data[range.start + 4..range.end];
+        let Some(body) = iptc::replace_copyright(original, notice)? else {
+            separate_digest |= iptc::has_digest(original)?;
+            continue;
+        };
+        iim_changed = true;
+        let size = u16::try_from(body.len() + 2)
+            .context("Geändertes IPTC-Copyright passt nicht in JPEG-APP13")?;
+        let mut segment = vec![0xff, 0xed];
+        segment.extend_from_slice(&size.to_be_bytes());
+        segment.extend_from_slice(&body);
+        ensure!(
+            !existing_exif || range.start > exif_range.start || range.len() == segment.len(),
+            "IPTC vor dem EXIF-Segment würde die Position der Kamerametadaten verändern"
+        );
+        changes.push((range, segment));
+    }
+    ensure!(
+        !iim_changed || (!xmp_has_iptc_digest && !separate_digest),
+        "IPTC-Ersetzung würde einen separaten Prüfsummenverweis in XMP oder APP13 ungültig machen"
+    );
+    changes.sort_by_key(|(r, _)| (r.start, r.end));
+    Ok(changes)
+}
+
+pub(crate) fn with_copyright_metadata(
+    data: &[u8],
+    exif: &[u8],
+    xmp: Option<&[u8]>,
+    notice: &str,
+    xmp_has_iptc_digest: bool,
+) -> Result<Vec<u8>> {
+    let changes = copyright_segments(data, exif, xmp, notice, xmp_has_iptc_digest)?;
+    let mut out = Vec::with_capacity(data.len());
+    let mut pos = 0;
+    for (range, new) in changes {
+        out.extend_from_slice(&data[pos..range.start]);
+        out.extend_from_slice(&new);
+        pos = range.end;
+    }
+    out.extend_from_slice(&data[pos..]);
+    Ok(out)
 }
 
 pub fn for_resize(data: &[u8]) -> Result<(crate::resize::Raster, Metadata)> {
-    let metadata = metadata(data, MarkerUse::Resize)?;
+    let metadata = marker_metadata(scan_markers(data, MarkerUse::Resize)?)?;
     let header = turbojpeg::read_header(data)?;
     let (width, height) = (header.width.try_into()?, header.height.try_into()?);
     crate::resize::check_dimensions(width, height, fast_image_resize::PixelType::U8x4)?;

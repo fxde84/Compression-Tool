@@ -1,4 +1,5 @@
 mod avif_image;
+mod copyright;
 mod exif;
 mod gif_image;
 pub use gif_image::Timing as GifTiming;
@@ -20,6 +21,7 @@ pub use xmp::report::{
     XmpConflictDetail, XmpConflictError, XmpOrientationConflict, XmpValue, XmpValueSource,
 };
 
+pub use copyright::{CopyrightAction, CopyrightChange, CopyrightEdit, CopyrightMode};
 pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
     PlanningFailures, SizeTotals, plan_job, plan_job_cancellable, run_job,
@@ -55,6 +57,7 @@ pub enum Preset {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
+    EditCopyright,
     OptimizePngLossless,
     OptimizeJpegLossless,
     OptimizeWebpLossless,
@@ -100,6 +103,27 @@ pub struct Plan {
     pub destination_exists: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resize: Option<Resize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copyright: Option<PlannedCopyright>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannedCopyright {
+    pub edit: CopyrightEdit,
+    #[serde(flatten)]
+    pub change: CopyrightChange,
+}
+
+impl Plan {
+    fn apply_copyright<'b>(&self, bytes: &'b [u8]) -> Result<std::borrow::Cow<'b, [u8]>> {
+        if let Some(notice) = &self.copyright
+            && (self.operation != Operation::EditCopyright
+                || notice.change.action != CopyrightAction::Unchanged)
+        {
+            return Ok(copyright::apply(bytes, &notice.change)?.into());
+        }
+        Ok(bytes.into())
+    }
 }
 
 pub(crate) enum Candidate {
@@ -109,6 +133,7 @@ pub(crate) enum Candidate {
 }
 
 enum Reference {
+    MetadataOnly,
     ArchiveJpeg,
     RestoredJpeg(Vec<u8>),
     Resize(Box<resize::ResizeSource>),
@@ -413,7 +438,7 @@ fn prepare_original(
                     xmp: image.metadata.xmp.clone(),
                     ..Default::default()
                 },
-                Reference::Resize(_) => unreachable!(),
+                Reference::Resize(_) | Reference::MetadataOnly => unreachable!(),
             };
             let tags = photo::Tags::parse(metadata.exif, metadata.xmp)?;
             source.naming_tags.get_or_init(|| tags)
@@ -428,6 +453,18 @@ fn prepare_original(
         photo = target.photo_values(source, tags, XmpConflict::Error)?;
     }
     let (destination, destination_exists) = target.resolve(source, visible, visible, &photo)?;
+    let copyright = target.plan_copyright(source)?;
+    let (reference, operation) = if copyright.is_some()
+        && matches!(
+            operation,
+            Operation::OptimizeJpegLossless
+                | Operation::OptimizePngLossless
+                | Operation::OptimizeWebpLossless
+        ) {
+        (Reference::MetadataOnly, Operation::EditCopyright)
+    } else {
+        (reference, operation)
+    };
     let plan = Plan {
         skip_if_larger: target.skip_if_larger,
         schema_version: 1,
@@ -445,6 +482,7 @@ fn prepare_original(
         color_type,
         destination_exists,
         resize: None,
+        copyright,
     };
     Ok((plan, reference))
 }
@@ -596,6 +634,7 @@ fn run_original(
     }
     let source_bytes = &source.bytes;
     let candidate = match reference {
+        Reference::MetadataOnly => Candidate::Original("copyright_verified"),
         Reference::ArchiveJpeg => {
             Candidate::Encoded(jxl_image::archive(source_bytes, plan.preset)?)
         }
@@ -616,7 +655,15 @@ fn run_original(
     };
     let (bytes, status, reason) = match &candidate {
         Candidate::Smaller(bytes) => (bytes, "optimized", "smaller_verified"),
-        Candidate::Original(reason) => (source_bytes, "original_copied", *reason),
+        Candidate::Original(reason) => (
+            source_bytes,
+            if plan.operation == Operation::EditCopyright {
+                "metadata_processed"
+            } else {
+                "original_copied"
+            },
+            *reason,
+        ),
         Candidate::Encoded(bytes) => (
             bytes,
             if plan.operation == Operation::ReencodeWebpLossy {
@@ -641,16 +688,17 @@ fn run_original(
     } else {
         None
     };
-    if let Some(report) = publish_or_skip(&plan, bytes, &mut publication)? {
+    let bytes = plan.apply_copyright(bytes)?;
+    if let Some(report) = publish_or_skip(&plan, &bytes, &mut publication)? {
         return Ok(report);
     }
     Ok(Report {
-        output_digest: publication.output_digest(bytes),
+        output_digest: publication.output_digest(&bytes),
         schema_version: 1,
         status,
         reason,
         output_bytes: Some(bytes.len()),
-        saved_bytes: if matches!(candidate, Candidate::Encoded(_)) {
+        saved_bytes: if plan.copyright.is_some() || matches!(candidate, Candidate::Encoded(_)) {
             None
         } else {
             Some(plan.input_bytes - bytes.len())

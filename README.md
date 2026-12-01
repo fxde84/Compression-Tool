@@ -26,6 +26,14 @@ Im Rezeptmenü „Rezepteditor“ wählen und für jede gewünschte Ausgabe eine
 
 „Neuer Auftrag“ leert die Bildauswahl. Wenn du danach wieder „Rezepteditor“ wählst, steht dein letzter Entwurf in derselben Sitzung zur Verfügung. „Neu“ im Editor beginnt ein leeres Rezept mit einer PNG-Ausgabe.
 
+### Copyright für einen Fotostapel eintragen
+
+1. Fotos hinzufügen oder einen Ordner bzw. ein ZIP wählen. Im Rezeptmenü „Copyright in Fotos eintragen“ auswählen und den gewünschten Vermerk eingeben, etwa `© Foto Müller`.
+2. Die Voreinstellung ergänzt fehlende Vermerke. Zum Vereinheitlichen vorhandener Angaben die Regel zum Ersetzen auswählen. „Vorschau erstellen“ zeigt für jedes Foto den gelesenen Wert und den geplanten Eintrag.
+3. Den Zielordner prüfen und den Export starten. Der Copyright-Einstieg verwendet Originalformat und Originalgröße. Bei diesem Auftrag bleiben die kodierten Bilddaten, Bildtitel, Aufnahmezeit und sonstigen Fotometadaten erhalten. Hat ein Foto bereits den gewünschten Eintrag, ist seine Ausgabekopie bytegleich.
+
+Unterstützt werden JPEG, statisches PNG und statisches WebP. Die Einstellung lässt sich auch als Teil eines Größenrezepts speichern. Bei einer Skalierung oder einem Formatwechsel gelten für die weiteren Metadaten die Übernahmeregeln der jeweiligen Variante. [CLI-Rezept für Copyright](docs/cli.md#copyright-im-fotostapel)
+
 ### Sitzungsprotokoll
 
 Unter **Protokoll** steht die Datei der laufenden Sitzung. „Protokollordner öffnen“ zeigt sie im Explorer. Jeder App-Start legt eine eigene UTF-8-Datei unter `%LOCALAPPDATA%\de.fxde84.compressiontool\logs\desktop-*.jsonl` an. Die Einträge bleiben nach dem Schließen verfügbar. Sie enthalten UTC-Zeit, Auftragsnummer, Rezeptwahl, lokale Quell- und Zielpfade, Verarbeitungsstatus und konkrete Fehler. Blockierte Ausgaben und Exportfehler werden beim Auftreten geschrieben. Die Dateien bleiben auf dem Rechner.

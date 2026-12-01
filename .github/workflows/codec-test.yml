@@ -43,6 +43,10 @@ jobs:
         run: python tests/integration/png_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: JPEG-Koeffizienten und Metadaten unabhängig prüfen
         run: python tests/integration/jpeg_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Copyright-Regeln an 1.000 Kamera-JPEGs, XMP und ZIP prüfen
+        run: python tests/integration/copyright_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Copyright bei Metadatenvarianten und Formatwechseln prüfen
+        run: python tests/integration/copyright_formats_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: WebP-Modi, Transparenz und Metadaten prüfen
         run: python tests/integration/webp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Größenänderungen und mehrere Ausgaben pro Original prüfen

@@ -47,6 +47,7 @@
               <option value="original">Originalgröße optimieren</option>
               <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
               <option value="edges">Fotokanten · 1200 px</option>
+              <option value="copyright">Copyright in Fotos eintragen</option>
               <option value="editor">Rezepteditor</option>
               <option value="custom">Eigenes JSON-Rezept</option>
             </select>
@@ -88,6 +89,19 @@
                 </div>
               </header>
               <p id="editor-file-status" class="hint" role="status"></p>
+              <div class="copyright-settings">
+                <label class="editor-check"><input id="editor-copyright-enabled" type="checkbox" />Copyright-Vermerk bearbeiten</label>
+                <div id="editor-copyright-fields" hidden>
+                  <div class="editor-fields">
+                    <label>Copyright-Vermerk<textarea id="editor-copyright-value" rows="2" placeholder="© Name"></textarea></label>
+                    <label>Vorhandene Vermerke<select id="editor-copyright-mode">
+                      <option value="fill_missing">Beibehalten, nur fehlende ergänzen</option>
+                      <option value="replace">Durch neuen Vermerk ersetzen</option>
+                    </select></label>
+                  </div>
+                  <p class="hint">Für JPEG, statisches PNG und statisches WebP. Zur reinen Metadatenbearbeitung „Wie Quelle“ und „Originalgröße“ wählen und die Qualität leer lassen.</p>
+                </div>
+              </div>
               <div class="editor-fields editor-global">
                 <label>Namensvorlage<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
                 <select id="name-token" aria-label="Namensbaustein einfügen"></select>

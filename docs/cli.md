@@ -33,6 +33,7 @@ Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. 
 | `skipped` | `reason` nennt den Grund, etwa ein belegtes Ziel, eine größere Ausgabe oder einen zurückgehaltenen Ersatz für das Original. |
 | `converted` | Aus einem PNG entstand die angeforderte WebP-Datei. `reason` nennt `lossless_verified` oder `lossy_verified`. |
 | `reencoded` | Ein vorhandenes WebP wurde mit der gewählten verlustbehafteten Qualität neu kodiert. |
+| `metadata_processed` | Die reine Copyright-Bearbeitung hat den geplanten Wert geprüft und die Ausgabedatei geschrieben. Ob der Vermerk ergänzt, ersetzt oder übernommen wurde, steht im Plan unter `copyright.action`. |
 
 `fast` verwendet Oxipng-Stufe 1, `thorough` Stufe 4. Die Voreinstellung ist `fast`. Beide erhalten Farbtyp, Farbtiefe, Interlacing, Alpha und unsichtbare RGB-Werte. Der optimierte Kandidat wird nur verwendet, wenn er kleiner ist und die Validierung besteht. Die Ausgabe wird im Zielordner temporär geschrieben und ohne Überschreiben eines konkurrierenden Ziels veröffentlicht.
 
@@ -176,6 +177,33 @@ Fehlt ein angefordertes Aufnahmedatum oder enthält das Foto nur ein Datum, obwo
 Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 erstellte Datei mit 12.340 Byte beispielsweise `Steg_2024-06-08_12.34kB.jpg`. Beim Einlesen eines Ordners erfasst das Programm die Dateidaten vor dem ersten Bildzugriff. Ein gespeicherter Plan hält den angezeigten Namen auch dann fest, wenn das Betriebssystem den letzten Zugriff später aktualisiert. Ein neuer Rezeptlauf liest die dann geltenden Angaben.
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
+
+### Copyright im Fotostapel
+
+Mit diesem Rezept behalten die Ausgaben das Format und die Abmessungen der Fotos. Es verarbeitet JPEG, statisches PNG und statisches WebP. Der Copyright-Vermerk gilt für alle ausgewählten Fotos.
+
+```json
+{
+  "schema_version": 1,
+  "copyright": { "value": "© Foto Müller", "mode": "fill_missing" },
+  "outputs": [{}]
+}
+```
+
+Das Beispiel als `copyright.json` speichern. Die Vorschau liest jedes Foto und zeigt je Ausgabe den bisherigen Wert (`before`), den geplanten Wert (`after`) und die Aktion (`added`, `unchanged` oder `replaced`). Ein fehlender Wert erscheint als `null`.
+
+```sh
+compression-tool plan --recipe copyright.json --input "Fotos" --output "Fotos mit Vermerk" > plan.json
+compression-tool run --plan plan.json
+```
+
+Für ein ZIP den Archivpfad als `--input` angeben. Einzelbilder lassen sich mit wiederholtem `--file` auswählen. Die Standardregel `fill_missing` ergänzt leere Felder und übernimmt vorhandene Vermerke. Mit `replace` ersetzt der Export einen abweichenden Vermerk durch den Rezepttext. Widersprechen sich die Angaben eines Fotos in den verschiedenen Metadatenfeldern, meldet die Vorschau das betroffene Foto.
+
+Der Bildkern berücksichtigt EXIF-Copyright, XMP-Rechte, bei PNG das Textfeld `Copyright` und bei JPEG ältere IPTC-IIM-Vermerke. Beim Schreiben eines Unicode-Vermerks in JPEG ergänzt er die XMP-Angabe für den Windows-Explorer. Ein unverändert übernommener Vermerk behält seine ursprüngliche Speicherung und damit die Anzeigemöglichkeiten des jeweiligen Fotoprogramms.
+
+Die Vorschau nennt das betroffene Foto, wenn der neue Text für das JPEG-Metadatensegment zu lang ist oder Zeichen enthält, die der vorhandene IPTC-Zeichensatz nicht darstellen kann. Auch das Umschreiben eines Extended-XMP-Pakets oder unterschiedlich übersetzter XMP-Rechte kann sie für das jeweilige Foto ablehnen.
+
+Beim reinen Metadatenexport bleiben die kodierten Bilddaten, Bildtitel, Aufnahmezeit und Farbprofile erhalten. Bei einem übernommenen Vermerk ist die Ausgabedatei bytegleich zur Quelle. Mit einer Größen- oder Formatvorgabe verwendet die Variante die normalen Exportregeln für Bilddaten und übrige Metadaten. Der Copyright-Vermerk aus der Vorschau gilt auch für diese Ausgabe. [Test mit 1.000 JPEGs](../tests/integration/copyright_cli.py) · [PNG-, WebP- und Variantentest](../tests/integration/copyright_formats_cli.py)
 
 ### Umgang mit Originaldateien
 

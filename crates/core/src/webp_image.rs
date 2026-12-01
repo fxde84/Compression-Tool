@@ -174,6 +174,62 @@ fn append(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
     }
 }
 
+pub(crate) fn copyright_metadata(bytes: &[u8]) -> Result<Metadata> {
+    let c = parse(bytes)?;
+    Ok(Metadata {
+        exif: c
+            .exif
+            .map(|b| b.strip_prefix(b"Exif\0\0").unwrap_or(b).to_vec()),
+        xmp: c.xmp.map(<[u8]>::to_vec),
+        ..Default::default()
+    })
+}
+
+pub(crate) fn with_copyright_metadata(
+    bytes: &[u8],
+    exif: &[u8],
+    updated_xmp: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    let c = parse(bytes)?;
+    let (kind, picture) = c.picture.context("WebP-Bilddaten fehlen")?;
+    let mut out = b"RIFF\0\0\0\0WEBP".to_vec();
+    let mut header = [0; 10];
+    if let Some(old) = c.header {
+        header.copy_from_slice(old);
+    } else {
+        let features = BitstreamFeatures::new(bytes).context("Ungültiger WebP-Header")?;
+        // A simple VP8L can contain transparent pixels even with its optional alpha hint unset.
+        if features.has_alpha() || (kind == b"VP8L" && read(bytes)?.alpha) {
+            header[0] |= 0x10;
+        }
+        header[4..7].copy_from_slice(&(features.width() - 1).to_le_bytes()[..3]);
+        header[7..10].copy_from_slice(&(features.height() - 1).to_le_bytes()[..3]);
+    }
+    header[0] |= 8;
+    if updated_xmp.is_some() {
+        header[0] |= 4;
+    }
+    append(&mut out, b"VP8X", &header);
+    if let Some(icc) = c.icc {
+        append(&mut out, b"ICCP", icc);
+    }
+    if let Some(alpha) = c.alpha {
+        append(&mut out, b"ALPH", alpha);
+    }
+    append(&mut out, kind, picture);
+    if c.exif.is_some_and(|b| b.starts_with(b"Exif\0\0")) {
+        append(&mut out, b"EXIF", &[b"Exif\0\0".as_slice(), exif].concat());
+    } else {
+        append(&mut out, b"EXIF", exif);
+    }
+    if let Some(xmp) = updated_xmp.or(c.xmp) {
+        append(&mut out, b"XMP ", xmp);
+    }
+    let len = u32::try_from(out.len() - 8)?;
+    out[4..8].copy_from_slice(&len.to_le_bytes());
+    Ok(out)
+}
+
 fn with_metadata(encoded: &[u8], image: &Image) -> Result<Vec<u8>> {
     let c = parse(encoded)?;
     let (kind, payload) = c.picture.context("WebP-Bilddaten fehlen")?;

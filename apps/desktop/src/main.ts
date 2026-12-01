@@ -6,6 +6,11 @@ import { createRecipeEditor } from "./editor";
 import "./style.css";
 
 type Action = "keep" | "replace" | "trash" | "delete";
+interface CopyrightChange {
+  before: string | null;
+  after: string;
+  action: "added" | "replaced" | "unchanged";
+}
 interface PlanRow {
   operation: string;
   input_bytes: number;
@@ -16,6 +21,7 @@ interface PlanRow {
   width: number;
   height: number;
   resize?: { output_width: number; output_height: number };
+  copyright?: CopyrightChange;
 }
 interface Preview {
   id: number;
@@ -136,6 +142,9 @@ button("open-log").onclick = async () => {
   catch (error) { logUiError(error); notice(String(error)); }
 };
 
+function usesEditor() {
+  return recipe.value === "editor" || recipe.value === "copyright";
+}
 function controls() {
   const busy = phase !== "idle" || picking;
   el<HTMLFieldSetElement>("settings").disabled = busy;
@@ -143,7 +152,7 @@ function controls() {
   button("preview").disabled =
     busy || (!selectedFiles.size && !input("source").value.trim()) ||
     (recipe.value === "custom" && !input("file").value.trim()) ||
-    (recipe.value === "editor" && !editor.valid);
+    (usesEditor() && !editor.valid);
   button("run").disabled = busy || !reviewed;
   button("reset").disabled =
     busy || !(selectedFiles.size || input("source").value || input("output").value || recipe.value !== "original");
@@ -347,9 +356,9 @@ function cancelSourceScan(request: number) {
 
 function recipeOptions() {
   return {
-    selection: recipe.value,
+    selection: usesEditor() ? "editor" : recipe.value,
     file: recipe.value === "custom" ? input("file").value.trim() || null : null,
-    draft: recipe.value === "editor" ? editor.draft : null,
+    draft: usesEditor() ? editor.draft : null,
   };
 }
 
@@ -367,7 +376,7 @@ function refreshSourceList(delay = 0) {
     setSourceRows(Array.from(selectedFiles.values(), raw => sourceRow(raw)));
     return;
   }
-  if (recipe.value === "editor" && !editor.valid) {
+  if (usesEditor() && !editor.valid) {
     cancelSourceScan(request);
     setSourceRows([], "Zum Lesen der Quellen bitte die Rezeptangaben vervollständigen.");
     return;
@@ -407,6 +416,30 @@ function originalList(items: string[]) {
     .querySelector("ul")!
     .replaceChildren(...items.map((text) => part("li", text)));
 }
+function showCopyright(cell: HTMLElement, change: CopyrightChange | undefined, stage: "preview" | "written" | "unwritten") {
+  const previous = cell.querySelector(".copyright-change");
+  if (!change) {
+    previous?.remove();
+    return;
+  }
+  const verbs = stage === "written"
+    ? { added: "ergänzt", replaced: "ersetzt", unchanged: "beibehalten" }
+    : { added: "ergänzen", replaced: "ersetzen", unchanged: "beibehalten" };
+  const block = part("div", "", "copyright-change");
+  block.dataset.action = change.action;
+  block.dataset.stage = stage;
+  if (stage === "unwritten") block.append("Nur geplant · ");
+  block.append(part("span", "Copyright " + verbs[change.action], "copyright-action"));
+  const values = part("div", "", "copyright-values");
+  if (change.action === "unchanged" && change.before === change.after) {
+    values.append("Vorhanden · ", part("span", change.after, "copyright-before copyright-after"));
+  } else {
+    values.append(part("span", change.before ?? "Leer", "copyright-before"), " → ", part("span", change.after, "copyright-after"));
+  }
+  block.append(values);
+  if (previous) previous.replaceWith(block);
+  else cell.append(block);
+}
 function showPlan(view: Preview) {
   const base = view.plan.output_root;
   el("base").textContent = "Zielordner · " + displayPath(base);
@@ -428,6 +461,7 @@ function showPlan(view: Preview) {
         part("span", relative(p.destination, base), "dest"),
       );
       names.title = [p.source, p.archive_member, p.destination].filter(Boolean).join("\n");
+      showCopyright(names, p.copyright, "preview");
       tr.insertCell().textContent =
         (p.resize?.output_width ?? p.width) + " × " + (p.resize?.output_height ?? p.height);
       const status = tr.insertCell();
@@ -576,6 +610,7 @@ function showReport(report: Report) {
       flag(cell, "Geschrieben", "ok");
     }
     showOutputSizes(tr, row);
+    showCopyright(tr.cells[0], row.plan.copyright, row.size_change ? "written" : "unwritten");
   }
   showSizeTotals(report.size_totals, written);
   const titles: Record<string, string> = {
@@ -673,7 +708,8 @@ for (const column of ["name", "path"] as const) {
 }
 recipe.addEventListener("change", () => {
   el("custom").hidden = recipe.value !== "custom";
-  el("recipe-editor").hidden = recipe.value !== "editor";
+  el("recipe-editor").hidden = !usesEditor();
+  if (usesEditor()) editor.selectMode(recipe.value === "copyright" ? "copyright" : "editor");
   recipeSettingsChanged();
 });
 for (const kind of ["folder", "zip", "file", "output"] as const) {
@@ -707,7 +743,7 @@ async function pasteFiles() {
 document.addEventListener("keydown", event => {
   if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== "v") return;
   // WebView2 can omit the DOM paste event for an Explorer file list, even in a text field.
-  if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+  if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) event.preventDefault();
   if (!event.repeat) void pasteFiles();
 });
 document.addEventListener("paste", event => {

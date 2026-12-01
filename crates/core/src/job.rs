@@ -40,6 +40,8 @@ pub struct Output {
     pub preset: Option<Preset>,
     pub quality: Option<u8>,
     pub resize: Option<ResizeSettings>,
+    #[serde(default)]
+    pub copyright: Option<crate::CopyrightEdit>,
 }
 
 pub(crate) struct BatchInput {
@@ -417,6 +419,7 @@ pub(crate) fn plan_inputs(
             }
             let preset = output.preset.unwrap_or(Preset::Fast);
             let target = Target {
+                copyright: output.copyright.as_ref(),
                 allow_replacement: input.original_action == OriginalAction::Replace,
                 skip_if_larger: output.skip_if_larger,
                 path: &destination,
@@ -757,6 +760,7 @@ mod tests {
                 original_action: OriginalAction::Keep,
                 source: "missing.png".into(),
                 outputs: vec![Output {
+                    copyright: None,
                     skip_if_larger: false,
                     destination: "out/image.png".into(),
                     preset: None,

@@ -8,6 +8,61 @@ struct EmbeddedXmp {
     data: Range<usize>,
 }
 
+#[cfg(test)]
+mod copyright_tests {
+    use super::*;
+
+    fn entry(bytes: &mut [u8], pos: usize, tag: u16, kind: u16, count: u32, value: u32) {
+        bytes[pos..pos + 2].copy_from_slice(&tag.to_le_bytes());
+        bytes[pos + 2..pos + 4].copy_from_slice(&kind.to_le_bytes());
+        bytes[pos + 4..pos + 8].copy_from_slice(&count.to_le_bytes());
+        bytes[pos + 8..pos + 12].copy_from_slice(&value.to_le_bytes());
+    }
+
+    #[test]
+    fn unicode_copyright_preserves_camera_and_thumbnail_offsets() -> Result<()> {
+        let mut raw = vec![0; 168];
+        raw[..8].copy_from_slice(b"II\x2a\0\x08\0\0\0");
+        raw[8..10].copy_from_slice(&3u16.to_le_bytes());
+        entry(&mut raw, 10, 0x010e, 2, 6, 112);
+        entry(&mut raw, 22, 0x0112, 3, 1, 6);
+        entry(&mut raw, 34, 0x8769, 4, 1, 64);
+        raw[46..50].copy_from_slice(&144u32.to_le_bytes());
+        raw[64..66].copy_from_slice(&2u16.to_le_bytes());
+        entry(&mut raw, 66, 0x9003, 2, 20, 120);
+        entry(&mut raw, 78, 0x927c, 7, 8, 160);
+        raw[112..118].copy_from_slice(b"Title\0");
+        raw[120..140].copy_from_slice(b"2026:11:30 17:20:22\0");
+        raw[160..].copy_from_slice(b"MAKER\x70\0\0");
+        let output = Exif::parse(&raw)?.with_copyright("© Müller", None)?;
+        assert_eq!(&output[..4], &raw[..4]);
+        assert_eq!(&output[8..raw.len()], &raw[8..]);
+        let edited = Exif::parse(&output)?;
+        assert_eq!(edited.title()?.as_deref(), Some("Title"));
+        assert_eq!(edited.capture()?.as_deref(), Some("2026:11:30 17:20:22"));
+        assert_eq!(edited.orientation, Some(6));
+        assert_eq!(edited.long(edited.primary.end), 144);
+        let field = edited.entry(edited.primary.clone(), 0x8298)?.unwrap();
+        assert_eq!(edited.short(field + 2), 129);
+        assert_eq!(edited.copyright()?.as_deref(), Some("© Müller"));
+        Ok(())
+    }
+
+    #[test]
+    fn big_endian_inline_and_existing_copyright() -> Result<()> {
+        let raw = b"MM\0\x2a\0\0\0\x08\0\0\0\0\0\0";
+        let first = Exif::parse(raw)?.with_copyright("©", None)?;
+        let exif = Exif::parse(first)?;
+        assert_eq!(exif.copyright()?.as_deref(), Some("©"));
+        let edited = Exif::parse(exif.with_copyright("XY", None)?)?;
+        let field = edited.entry(edited.primary.clone(), 0x8298)?.unwrap();
+        assert_eq!(edited.short(field + 2), 2);
+        assert_eq!(edited.long(field + 4), 3);
+        assert_eq!(edited.copyright()?.as_deref(), Some("XY"));
+        Ok(())
+    }
+}
+
 fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
     a.start < b.end && b.start < a.end
 }
@@ -158,6 +213,106 @@ impl<B: AsRef<[u8]>> Exif<B> {
             .map(|xmp| &self.bytes.as_ref()[xmp.data.clone()])
     }
 
+    pub fn copyright(&self) -> Result<Option<String>> {
+        let Some(entry) = self.entry(self.primary.clone(), 0x8298)? else {
+            return Ok(None);
+        };
+        let kind = self.short(entry + 2);
+        ensure!(
+            matches!(kind, 2 | 129),
+            "EXIF-Copyright erfordert ASCII oder UTF-8"
+        );
+        let bytes = &self.bytes.as_ref()[self.value_range(entry, self.long(entry + 4) as usize)?];
+        let mut parts = Vec::new();
+        for value in bytes.split(|&v| v == 0).filter(|v| !v.is_empty()) {
+            let text = match std::str::from_utf8(value) {
+                Ok(text) => text.to_owned(),
+                // Older cameras and editors also used Latin-1 for TIFF ASCII.
+                Err(_) if kind == 2 && !value.iter().any(|b| (0x80..0xa0).contains(b)) => {
+                    value.iter().copied().map(char::from).collect()
+                }
+                Err(_) => anyhow::bail!("Unbekannte Zeichenkodierung im EXIF-Copyright"),
+            };
+            if !text.trim().is_empty() {
+                parts.push(text);
+            }
+        }
+        ensure!(
+            parts.len() <= 2,
+            "Mehrdeutige mehrteilige EXIF-Copyright-Angabe"
+        );
+        Ok((!parts.is_empty()).then(|| parts.join(" / ")))
+    }
+
+    /// Append the new values and IFD0, retaining every original TIFF offset (including
+    /// unknown MakerNote internals and the original thumbnail chain).
+    pub fn with_copyright(&self, value: &str, updated_xmp: Option<&[u8]>) -> Result<Vec<u8>> {
+        let endian16 = |n: u16| {
+            if self.little {
+                n.to_le_bytes()
+            } else {
+                n.to_be_bytes()
+            }
+        };
+        let endian32 = |n: u32| {
+            if self.little {
+                n.to_le_bytes()
+            } else {
+                n.to_be_bytes()
+            }
+        };
+        let old = self.bytes.as_ref();
+        let mut out = old.to_vec();
+        let mut new_entry = |tag: u16, kind: u16, data: &[u8]| -> Result<[u8; 12]> {
+            let mut field = [0; 12];
+            field[..2].copy_from_slice(&endian16(tag));
+            field[2..4].copy_from_slice(&endian16(kind));
+            field[4..8].copy_from_slice(&endian32(u32::try_from(data.len())?));
+            if data.len() > 4 {
+                if out.len() % 2 != 0 {
+                    out.push(0);
+                }
+                field[8..].copy_from_slice(&endian32(u32::try_from(out.len())?));
+                out.extend_from_slice(data);
+            } else {
+                field[8..8 + data.len()].copy_from_slice(data);
+            }
+            Ok(field)
+        };
+        let mut entries = Vec::<(u16, [u8; 12])>::new();
+        for pos in self.primary.clone().step_by(12) {
+            let tag = self.short(pos);
+            if tag != 0x8298 {
+                let entry = if let (700, Some(xmp)) = (tag, updated_xmp) {
+                    new_entry(tag, self.short(pos + 2), xmp)?
+                } else {
+                    old[pos..pos + 12].try_into()?
+                };
+                entries.push((tag, entry));
+            }
+        }
+        let mut text = value.as_bytes().to_vec();
+        text.push(0);
+        entries.push((
+            0x8298,
+            new_entry(0x8298, if value.is_ascii() { 2 } else { 129 }, &text)?,
+        ));
+        entries.sort_by_key(|(tag, _)| *tag);
+        if out.len() % 2 != 0 {
+            out.push(0);
+        }
+        let offset = endian32(u32::try_from(out.len())?);
+        out[4..8].copy_from_slice(&offset);
+        out.extend_from_slice(&endian16(
+            u16::try_from(entries.len()).context("EXIF-Hauptverzeichnis ist voll")?,
+        ));
+        for (_, entry) in entries {
+            out.extend_from_slice(&entry);
+        }
+        out.extend_from_slice(&old[self.primary.end..self.primary.end + 4]);
+        Ok(out)
+    }
+
     fn entry(&self, dir: Range<usize>, tag: u16) -> Result<Option<usize>> {
         let mut entries = dir.step_by(12).filter(|&e| self.short(e) == tag);
         let first = entries.next();
@@ -251,7 +406,7 @@ impl<B: AsRef<[u8]>> Exif<B> {
                 );
                 let kind = self.short(entry + 2);
                 let unit = match kind {
-                    1 | 2 | 6 | 7 => 1,
+                    1 | 2 | 6 | 7 | 129 => 1,
                     3 | 8 => 2,
                     4 | 9 | 11 | 13 => 4,
                     5 | 10 | 12 => 8,

@@ -8,6 +8,7 @@ use std::ops::Range;
 pub(crate) mod jpeg;
 mod reconcile;
 pub(crate) mod report;
+pub(crate) mod rights;
 
 pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
 const TIFF: &str = "http://ns.adobe.com/tiff/1.0/";

@@ -4,6 +4,9 @@ use fast_image_resize::{PixelType, images::Image as PixelImage, pixels::U16x4};
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
+mod copyright;
+pub(crate) use copyright::{copyright_metadata, text_copyright, with_copyright_metadata};
+
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -194,6 +197,7 @@ pub(crate) struct ResizeInfo {
     pub intent: Option<png::SrgbRenderingIntent>,
     pub density: Option<png::PixelDimensions>,
     pub gamma: Option<png::ScaledFloat>,
+    pub has_copyright_text: bool,
 }
 
 pub fn for_resize(data: &[u8]) -> Result<(Raster, ResizeInfo, Metadata)> {
@@ -238,6 +242,11 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, ResizeInfo, Metadata)> {
             b"iTXt" if chunk[8..chunk.len() - 4].starts_with(b"XML:com.adobe.xmp\0") => {
                 ensure!(!has_xmp, "Mehrere PNG-XMP-Blöcke");
                 has_xmp = true;
+            }
+            b"tEXt" | b"zTXt" | b"iTXt"
+                if chunk[8..chunk.len() - 4].starts_with(b"Copyright\0") =>
+            {
+                png_info.has_copyright_text = true;
             }
             b"iCCP" => {
                 ensure!(

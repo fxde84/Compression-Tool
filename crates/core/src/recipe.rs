@@ -35,12 +35,17 @@ pub struct Recipe {
     #[serde(default)]
     pub missing_title: MissingTitle,
     pub outputs: Vec<Variant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copyright: Option<crate::CopyrightEdit>,
 }
 
 impl Recipe {
     fn output_templates(&self, output: &Path) -> Result<Vec<(PathBuf, Arc<Template>)>> {
         ensure!(self.schema_version == 1, "Unbekannte Rezeptversion");
         ensure!(!self.outputs.is_empty(), "Rezept enthält keine Ausgaben");
+        if let Some(edit) = &self.copyright {
+            edit.validate()?;
+        }
         if let MissingTitle::Text { text } = &self.missing_title {
             ensure!(
                 !text.trim().is_empty(),
@@ -302,6 +307,7 @@ pub(crate) struct Target<'a> {
     pub allow_replacement: bool,
     pub naming: Option<&'a PackName>,
     pub skip_if_larger: bool,
+    pub copyright: Option<&'a crate::CopyrightEdit>,
 }
 
 impl<'a> Target<'a> {
@@ -311,13 +317,32 @@ impl<'a> Target<'a> {
             allow_replacement: false,
             naming: None,
             skip_if_larger: false,
+            copyright: None,
         }
     }
     pub fn from_plan(plan: &'a crate::Plan) -> Self {
         Self {
             skip_if_larger: plan.skip_if_larger,
+            copyright: plan.copyright.as_ref().map(|notice| &notice.edit),
             ..Self::plain(&plan.destination)
         }
+    }
+    pub fn plan_copyright(&self, source: &Source) -> Result<Option<crate::PlannedCopyright>> {
+        let Some(edit) = self.copyright else {
+            return Ok(None);
+        };
+        ensure!(
+            matches!(
+                extension(self.path).as_str(),
+                "jpg" | "jpeg" | "jpe" | "png" | "webp"
+            ),
+            "Copyright-Bearbeitung unterstützt JPEG, statisches PNG und statisches WebP als Ziel"
+        );
+        let change = crate::copyright::inspect(&source.bytes, edit)?;
+        Ok(Some(crate::PlannedCopyright {
+            edit: edit.clone(),
+            change,
+        }))
     }
     pub fn needs_dimensions(&self) -> bool {
         self.naming.is_some_and(|n| {
@@ -874,6 +899,7 @@ fn plan_recipe_with_clock(
             });
             outputs.push((
                 Output {
+                    copyright: recipe.copyright.clone(),
                     skip_if_larger: variant.skip_if_larger.unwrap_or(recipe.skip_if_larger),
                     destination,
                     resize,
