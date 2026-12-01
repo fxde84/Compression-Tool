@@ -393,6 +393,10 @@ Der Stapelbericht enthält `schema_version`, `status` und eine flache Liste `out
 
 Ein erfolgreich verarbeitetes Größenziel hat den Status `resized`. `resize_result` nennt Ein- und Ausgabeformat, Ein- und Ausgabemaße, `output_bit_depth` in Bit pro Kanal sowie `dimensions_changed`. `compression` nennt unabhängig davon Codec und Kodiermodus. `plan.input_bytes` und `output_bytes` zeigen beide Dateigrößen. Bei diesen Aufträgen bleibt `saved_bytes` leer, weil sich die Bildmaße oder die Kodierung ändern können.
 
+Jede tatsächlich geschriebene Ausgabe enthält außerdem `size_change`. Darin ist `delta_bytes` die Ausgangsgröße minus Eingangsgröße. `delta_percent` bezieht diese Differenz auf die Eingangsgröße. Bei einer Ausgabe von 750 Byte aus 1.000 Byte sind die Werte −250 und −25. Übersprungene, fehlgeschlagene und abgebrochene Ausgaben haben kein `size_change`. Bei `larger_than_original` steht die Größe des verworfenen Kandidaten weiterhin in `output_bytes`.
+
+Im Bericht eines ausgeführten Stapels enthält `size_totals` die Felder `input_bytes`, `output_bytes`, `delta_bytes` und `delta_percent`. Nur Quellen mit mindestens einer geschriebenen Variante gehen in die Eingangsgröße ein. Jede dieser Quellen zählt einmal, bei ZIPs mit dem jeweiligen Archiveintrag und seiner entpackten Dateigröße. Die Ausgangsgröße ist die Summe aller geschriebenen Varianten. Sind alle Ausgaben übersprungen oder fehlgeschlagen, stehen die Bytewerte auf 0 und `delta_percent` auf `null`. [Referenztest](../tests/integration/output_options_cli.py)
+
 ### Fortschritt, Abbruch und Wiederaufnahme
 
 Mit einem gespeicherten Plan lässt sich ein unterbrochener Lauf mit denselben Quellen, Einstellungen und Zielpfaden fortsetzen.

@@ -76,9 +76,11 @@ Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordne
 
 Die Auftragsliste zeigt schon vor der Vorschau Dateiname und vollständigen Quellpfad jedes Bildes. Bei ZIP-Einträgen enthält der Quellpfad sowohl den Archivpfad als auch den Originalpfad im Archiv einschließlich eines gemeinsamen obersten Ordners. Beide Spalten lassen sich auf- und absteigend sortieren. Der Fenstertest sortiert unter anderem zwei gleichnamige Fotos aus verschiedenen Ordnern und vergleicht ihre Rezeptnummern, Zielpfade und exportierten Dateien mit der CLI.
 
-#### Geplanter Ausbau der Windows-Oberfläche
+#### Dateigrößen im Exportergebnis
 
-3. **Einsparung im Exportergebnis anzeigen.** Bei Kompression in Originalgröße und gleichem Format zeigt die App je Datei und für den Auftrag die Größe vorher und nachher sowie die Ersparnis in Bytes und Prozent. Bei Größen- oder Formatwechsel zeigt sie die Größenänderung zusammen mit der jeweiligen Variante. Für die Stapelsumme zählt jedes Original mit erfolgreicher Ausgabe einmal und jede tatsächlich geschriebene Variante einmal. Fehlgeschlagene und übersprungene Ausgaben behalten ihren Status. Zur Abnahme ergeben 1.000 Byte Eingabe und 750 Byte Ausgabe 250 Byte bzw. 25 % Ersparnis. Zwei Varianten derselben Quelle mit zusammen 1.200 Byte ergeben 200 Byte bzw. 20 % Zuwachs.
+Der Bericht zeigt je geschriebener Ausgabe und für den Auftrag die Größe vorher und nachher sowie die Differenz in Byte und Prozent. Bei Skalierung und Formatwechsel steht die ausgeführte Änderung bei der Variante. Für die Stapelsumme zählt jedes Original mit mindestens einer geschriebenen Ausgabe einmal. Bei ZIPs zählt jedes verwendete Bild mit seiner entpackten Dateigröße. Jede geschriebene Variante geht einmal in die Ausgangssumme ein. Übersprungene, fehlgeschlagene und abgebrochene Ausgaben behalten ihren Status.
+
+Die Abnahme verwendet echte PNGs mit je 1.000 Byte. Eine Ausgabe von 750 Byte ergibt 250 Byte bzw. 25 % Ersparnis. Zwei Varianten zu je 600 Byte ergeben insgesamt 200 Byte bzw. 20 % Zuwachs. Der Test vergleicht die Anzeigen mit den geschriebenen Dateien und dem CLI-Bericht. [Windows-Fenstertest](../tests/integration/desktop_windows.py) · [CLI-Abnahme](../tests/integration/output_options_cli.py)
 
 ### Geplante Stapelbearbeitung von Metadaten
 

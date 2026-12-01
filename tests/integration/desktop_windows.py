@@ -10,12 +10,14 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from PIL import Image
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
-from png_cli import chunk
+from png_cli import chunk, write_savings_example
 
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -147,8 +149,9 @@ def check_preview(page, plan, base):
         source = cells.nth(0).get_attribute("title").splitlines()[0]
         assert Path(source).samefile(row["source"])
         expect(cells.nth(0).locator(".dest")).to_have_text(str(path.relative_to(base)))
-        dims = row["resize"]
-        expect(cells.nth(1)).to_have_text(f'{dims["output_width"]} × {dims["output_height"]}')
+        resize = row.get("resize")
+        dims = (resize["output_width"], resize["output_height"]) if resize else (row["width"], row["height"])
+        expect(cells.nth(1)).to_have_text(f"{dims[0]} × {dims[1]}")
         assert not path.exists()
     return rows
 
@@ -157,6 +160,83 @@ def check_images(actual, reference):
     assert actual.read_bytes() == reference.read_bytes(), actual
     with Image.open(actual) as a, Image.open(reference) as b:
         assert a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+
+
+def byte_label(count):
+    return f"{count:,} Byte".replace(",", ".")
+
+
+def change_label(before, after):
+    difference = after - before
+    percent = Decimal(100 * abs(difference)) / before
+    rounded = percent.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    amount = f"{rounded:,.2f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
+    if 0 < percent < Decimal("0.01"):
+        amount = "< 0,01"
+    direction = " Ersparnis" if difference < 0 else " Zuwachs" if difference > 0 else ""
+    return f"{byte_label(abs(difference))} ({amount} %){direction}"
+
+
+def check_size_display(page, input_total, sizes):
+    expect(page.locator("#size-totals")).to_be_visible()
+    expect(page.locator("#total-input")).to_have_text(byte_label(input_total))
+    after_total = sum(after for _, after in sizes if after is not None)
+    expect(page.locator("#total-output")).to_have_text(byte_label(after_total))
+    if input_total:
+        expect(page.locator("#total-change")).to_have_text(change_label(input_total, after_total))
+    else:
+        expect(page.locator("#total-change")).to_have_text("—")
+        expect(page.locator("#size-count")).to_have_text("Keine Ausgabe geschrieben.")
+    rows = page.locator("#rows tr")
+    expect(rows).to_have_count(len(sizes))
+    for row, (before, after) in zip(rows.all(), sizes, strict=True):
+        expect(row.locator(".size-input")).to_have_text(byte_label(before))
+        if after is None:
+            expect(row.locator(".size-output")).to_have_count(0)
+            expect(row.locator(".size-change")).to_have_count(0)
+        else:
+            expect(row.locator(".size-output")).to_have_text(byte_label(after))
+            expect(row.locator(".size-change")).to_have_text(change_label(before, after))
+
+
+def exact_export_sizes(page, cli, root):
+    for case, variant_count in [(750, 1), (600, 2)]:
+        directory = root / str(case)
+        album = directory / "Original"
+        album.mkdir(parents=True)
+        photo = album / "Foto.png"
+        write_savings_example(photo, case)
+        before = photo.stat().st_size
+        assert before == 1000
+        recipe = directory / "Rezept.json"
+        write_json(recipe, {"schema_version": 1, "outputs": [{"folder": str(i)} for i in range(variant_count)]})
+        dest, ref = directory / "Fenster", directory / "CLI"
+        args = ["--recipe", recipe, "--input", album, "--output"]
+        page.locator("#source").fill(str(album))
+        choose(page, recipe, dest)
+        expect(page.locator("#size-totals")).to_be_hidden()
+        rows = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+        report = invoke(cli, "run", *args, ref)
+        sizes = []
+        for row in rows:
+            path = Path(row["destination"])
+            check_images(path, ref / path.relative_to(dest))
+            sizes.append((before, path.stat().st_size))
+        assert sizes == [(1000, case)] * variant_count
+        check_report_sizes(report, before, sizes)
+        check_size_display(page, before, sizes)
+        expect(page.locator(".variant-change")).to_have_count(0)
+
+        # A repeat encounters only occupied destinations. None are new output bytes.
+        preview(page)
+        expect(page.locator("#size-totals")).to_be_hidden()
+        page.locator("#run").click()
+        expect(page.get_by_text("Übersprungen", exact=True)).to_have_count(variant_count)
+        check_size_display(page, 0, [(before, None)] * variant_count)
+        page.locator("#reset").click()
+        expect(page.locator("#size-totals")).to_be_hidden()
 
 
 def selected_files(page, app, cli, root, test_clipboard):
@@ -276,8 +356,9 @@ def successful(page, app, cli, root, zipped):
                     archive.write(entry, entry.relative_to(root))
     recipe = root / "Varianten.json"
     write_json(recipe, {"schema_version": 1, "outputs": [
-        {"folder": folder, "resize": {"size": {"mode": mode, "length": 32}}}
-        for folder, mode in [("Kurz", "short_edge"), ("Lang", "long_edge")]]})
+        {"folder": "Kurz", "resize": {"size": {"mode": "short_edge", "length": 32}}},
+        {"folder": "Lang", "format": "webp", "resize": {"size": {"mode": "long_edge", "length": 32}}},
+        {"folder": "WebP", "format": "webp"}]})
     dest, ref = root / "Fenster", root / "CLI"
     args = ["--recipe", recipe, "--input", source, "--output"]
     plan = invoke(cli, "plan", *args, dest)
@@ -321,12 +402,31 @@ def successful(page, app, cli, root, zipped):
     page.locator("#run").click()
     expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
     report = invoke(cli, "run", "--plan", saved) if zipped else invoke(cli, "run", *args, ref)
-    assert len(rows) == len(report["outputs"]) == 4
+    assert len(rows) == len(report["outputs"]) == 6
+    sizes = []
+    if zipped:
+        with zipfile.ZipFile(source) as archive:
+            input_sizes = {m: len(archive.read(m)) for m in members}
+    else:
+        input_sizes = {p: p.stat().st_size for p in originals}
     for i, row in enumerate(rows):
         target = Path(row["destination"])
         assert report["outputs"][i]["verified"]
         check_images(target, ref / target.relative_to(dest))
-    expect(page.get_by_text("Geschrieben", exact=True)).to_have_count(4)
+        input_key = row["archive_member"] if zipped else Path(row["source"])
+        sizes.append((input_sizes[input_key], target.stat().st_size))
+        original = root / input_key if zipped else input_key
+        with Image.open(original) as a, Image.open(target) as b:
+            changes = []
+            if a.size != b.size:
+                changes.append(f"Skaliert {a.width} × {a.height} → {b.width} × {b.height} px")
+            if a.format != b.format:
+                assert (a.format, b.format) == ("PNG", "WEBP")
+                changes.append("Format PNG → WebP")
+        expect(page.locator("#rows tr").nth(i).locator(".variant-change")).to_have_text(" · ".join(changes))
+    check_report_sizes(report, sum(input_sizes.values()), sizes)
+    check_size_display(page, sum(input_sizes.values()), sizes)
+    expect(page.get_by_text("Geschrieben", exact=True)).to_have_count(6)
     # Removing the relative folders merges both DSC.png names into one target.
     write_json(recipe, {"schema_version": 1, "preserve_folders":False, "outputs":[{"folder":"Flach"}]})
     page.locator("#preview").click()
@@ -354,6 +454,13 @@ def partial(page, cli, root, screenshot):
     for name in ("CLI", "Fenster"):
         source, dest = root / name / "Fotos", root / name / "Ausgabe"
         photos(source)
+        mixed = source / "Teilweise/DSC.png"
+        mixed.parent.mkdir()
+        mixed.write_bytes((source / "Quer/DSC.png").read_bytes())
+        occupied = dest / "Klein/Teilweise/DSC.png"
+        occupied.parent.mkdir(parents=True)
+        occupied.write_bytes(b"bereits vorhanden")
+        original_sizes = {p.parent.name: p.stat().st_size for p in source.rglob("*.png")}
         args = ["--recipe", recipe, "--input", source, "--output", dest]
         if name == "CLI":
             saved = root / "plan.json"
@@ -370,7 +477,7 @@ def partial(page, cli, root, screenshot):
         if name == "CLI":
             reference = invoke(cli, "run", "--plan", saved, code=1)
             assert reference["status"] == "partial"
-            assert [r["status"] for r in reference["original_actions"]] == ["applied","retained"]
+            assert [r["status"] for r in reference["original_actions"]] == ["applied", "retained", "retained"]
         else:
             page.locator("#run").click()
             expect(page.locator("#summary")).to_contain_text("Teilweise abgeschlossen", timeout=30000)
@@ -381,12 +488,26 @@ def partial(page, cli, root, screenshot):
                 cell = page.locator("#rows tr").nth(i).locator("td").last
                 if result["status"] == "error":
                     expect(cell).to_contain_text(result["message"])
+                elif result["status"] == "skipped":
+                    expect(cell).to_contain_text("Übersprungen")
                 else:
                     expect(cell).to_contain_text("Geschrieben")
             if screenshot:
                 page.screenshot(path=screenshot)
         assert changed.read_bytes() == before and not (source / "Hoch/DSC.png").exists()
         assert not (dest / "Klein/Quer/DSC.png").exists() and not (dest / "Web/Quer/DSC.png").exists()
+        assert mixed.exists() and occupied.read_bytes() == b"bereits vorhanden"
+        sizes = []
+        for folder in ("Hoch", "Quer", "Teilweise"):
+            for variant in ("Klein", "Web"):
+                path = dest / variant / folder / "DSC.png"
+                counted = folder == "Hoch" or (folder == "Teilweise" and variant == "Web")
+                sizes.append((original_sizes[folder], path.stat().st_size if counted else None))
+        input_total = original_sizes["Hoch"] + original_sizes["Teilweise"]
+        if name == "CLI":
+            check_report_sizes(reference, input_total, sizes)
+        else:
+            check_size_display(page, input_total, sizes)
     for name in ("Web","Klein"):
         check_images(root / f"Fenster/Ausgabe/{name}/Hoch/DSC.png", root / f"CLI/Ausgabe/{name}/Hoch/DSC.png")
 
@@ -452,6 +573,7 @@ def main():
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
+            exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")
             selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)
             for name, zipped in [("Ordner", False), ("Archiv", True)]:
                 successful(page, process, args.cli.resolve(), root / name, zipped)

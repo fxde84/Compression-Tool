@@ -22,8 +22,8 @@ pub use xmp::report::{
 
 pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
-    PlanningFailures, plan_job, plan_job_cancellable, run_job, run_job_with_diagnostics,
-    run_job_with_progress,
+    PlanningFailures, SizeTotals, plan_job, plan_job_cancellable, run_job,
+    run_job_with_diagnostics, run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
@@ -505,6 +505,23 @@ fn verify_plan(expected: &Plan, actual: &Plan) -> Result<()> {
 }
 
 #[derive(Serialize)]
+pub struct SizeChange {
+    pub delta_bytes: i128,
+    pub delta_percent: Option<f64>,
+}
+
+impl SizeChange {
+    fn between(input_bytes: u64, output_bytes: u64) -> Self {
+        let delta_bytes = i128::from(output_bytes) - i128::from(input_bytes);
+        Self {
+            delta_bytes,
+            delta_percent: (input_bytes != 0)
+                .then(|| delta_bytes as f64 * 100.0 / input_bytes as f64),
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct Report {
     #[serde(skip)]
     output_digest: Option<[u8; 32]>,
@@ -514,6 +531,8 @@ pub struct Report {
     pub reason: &'static str,
     pub output_bytes: Option<usize>,
     pub saved_bytes: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size_change: Option<SizeChange>,
     pub verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jpeg_scan_mode: Option<&'static str>,
@@ -532,6 +551,7 @@ fn skipped(plan: Plan) -> Report {
         reason: "destination_exists",
         output_bytes: None,
         saved_bytes: None,
+        size_change: None,
         verified: false,
         jpeg_scan_mode: None,
         resize_result: None,
@@ -636,6 +656,10 @@ fn run_original(
             Some(plan.input_bytes - bytes.len())
         },
         verified: true,
+        size_change: Some(SizeChange::between(
+            plan.input_bytes as u64,
+            bytes.len() as u64,
+        )),
         jpeg_scan_mode,
         resize_result: None,
         compression: None,

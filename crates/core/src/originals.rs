@@ -324,6 +324,17 @@ mod tests {
         assert_eq!(report.status, "partial");
         assert_eq!(report.original_actions[0].status, "retained");
         assert!(matches!(&report.outputs[1], OutputReport::Error { .. }));
+        assert!(
+            matches!(&report.outputs[0], OutputReport::Success(row) if row.size_change.is_none())
+        );
+        assert_eq!(
+            (
+                report.size_totals.input_bytes,
+                report.size_totals.output_bytes
+            ),
+            (0, 0)
+        );
+        assert!(report.size_totals.change.delta_percent.is_none());
         assert_eq!(fs::read(source)?, PHOTO);
         Ok(())
     }

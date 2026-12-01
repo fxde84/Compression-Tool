@@ -100,6 +100,17 @@
             </div>
             <p id="base" hidden></p>
             <div id="notice" role="status" aria-live="polite" hidden></div>
+            <section id="size-totals" aria-labelledby="size-title" hidden>
+              <div class="size-head">
+                <h3 id="size-title">Größenvergleich des Auftrags</h3>
+                <p id="size-count"></p>
+              </div>
+              <dl class="size-metrics">
+                <div><dt>Eingangsgröße</dt><dd id="total-input"></dd></div>
+                <div><dt>Ausgangsgröße</dt><dd id="total-output"></dd></div>
+                <div><dt>Differenz</dt><dd id="total-change"></dd></div>
+              </dl>
+            </section>
             <div id="empty">
               <div class="sheets" aria-hidden="true"><i></i><b></b></div>
               <h3>Keine Vorschau erstellt</h3>
@@ -110,8 +121,9 @@
                 <thead>
                   <tr>
                     <th>Quelle / Zieldatei</th>
-                    <th>Maße</th>
-                    <th>Status</th>
+                    <th class="measure-heading">Maße</th>
+                    <th id="size-column" hidden>Dateigröße<span>Eingang → Ausgabe</span></th>
+                    <th class="status-heading">Status</th>
                   </tr>
                 </thead>
                 <tbody id="rows"></tbody>

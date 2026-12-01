@@ -25,6 +25,21 @@ def chunk(kind, data):
             + struct.pack(">I", zlib.crc32(kind + data)))
 
 
+def write_savings_example(path, optimized_bytes):
+    """Write the same RGB pixel in a 1,000-byte PNG that optimizes to 750 or 600 bytes."""
+    header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    end = chunk(b"IEND", b"")
+    pixel = zlib.compress(bytes((0, 72, 48, 90)), level=0)
+    # Each empty stored DEFLATE block adds five bytes and decodes to zero pixels.
+    # The optimizer removes these blocks while preserving the original text chunk.
+    blocks, remainder = divmod(1000 - optimized_bytes, 5)
+    assert optimized_bytes in (750, 600) and remainder == 0
+    data = chunk(b"IDAT", pixel[:2] + b"\x00\x00\x00\xff\xff" * blocks + pixel[2:])
+    comment = b"Kommentar\x00"
+    padding = 1000 - len(header + chunk(b"tEXt", comment) + data + end)
+    path.write_bytes(header + chunk(b"tEXt", comment + b"x" * padding) + data + end)
+
+
 def check_transparent_icon(binary, root):
     icon = Image.new("P", (256, 256), 0)
     # Identical edge colors with distinct alpha, plus hidden magenta outside the icon.

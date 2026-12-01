@@ -924,6 +924,10 @@ impl ResizeSource {
             reason,
             output_bytes: Some(bytes.len()),
             saved_bytes: None,
+            size_change: Some(crate::SizeChange::between(
+                plan.input_bytes as u64,
+                bytes.len() as u64,
+            )),
             verified: true,
             jpeg_scan_mode: None,
             resize_result: Some(ResizeResult {

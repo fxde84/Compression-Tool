@@ -1,6 +1,7 @@
 use crate::{
-    OriginalAction, OriginalReport, Plan, Preset, Report, ResizeSettings, Source, Target,
-    XmpConflictDetail, XmpConflictError, XmpOrientationConflict, originals, prepare_original,
+    OriginalAction, OriginalReport, Plan, Preset, Report, ResizeSettings, SizeChange, Source,
+    Target, XmpConflictDetail, XmpConflictError, XmpOrientationConflict, originals,
+    prepare_original,
     recipe::{PackName, SourceReader},
     resize::ResizeSource,
     run_original, verify_plan,
@@ -128,6 +129,43 @@ pub struct JobReport {
     pub schema_version: u32,
     pub status: &'static str,
     pub outputs: Vec<OutputReport>,
+    pub size_totals: SizeTotals,
+}
+
+#[derive(Serialize)]
+pub struct SizeTotals {
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    #[serde(flatten)]
+    pub change: SizeChange,
+}
+
+impl SizeTotals {
+    fn from_outputs(outputs: &[OutputReport], source_keys: &HashMap<&Path, PathBuf>) -> Self {
+        let mut counted_sources = HashSet::new();
+        let mut input_bytes = 0;
+        let mut output_bytes = 0;
+        for output in outputs {
+            if let OutputReport::Success(report) = output
+                && report.verified
+                && let Some(bytes) = report.output_bytes
+            {
+                let key = (
+                    &source_keys[report.plan.source.as_path()],
+                    report.plan.archive_member.as_deref(),
+                );
+                if counted_sources.insert(key) {
+                    input_bytes += report.plan.input_bytes as u64;
+                }
+                output_bytes += bytes as u64;
+            }
+        }
+        Self {
+            input_bytes,
+            output_bytes,
+            change: SizeChange::between(input_bytes, output_bytes),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -190,17 +228,19 @@ pub(crate) fn path_key(path: &Path) -> Result<PathBuf> {
 fn check_paths<'a>(
     entries: impl IntoIterator<Item = (&'a Path, Option<&'a str>, &'a Path, OriginalAction)>,
     output_root: Option<&Path>,
-) -> Result<()> {
+) -> Result<HashMap<&'a Path, PathBuf>> {
     if let Some(root) = output_root {
         ensure!(
             path_key(root)? == root,
             "Ausgabeordner wurde umgeleitet. Auftrag neu planen"
         );
     }
-    let mut sources = HashSet::new();
+    let mut source_keys = HashMap::new();
     let mut targets = HashMap::new();
     for (source, member, destination, action) in entries {
-        sources.insert(path_key(source)?);
+        if let std::collections::hash_map::Entry::Vacant(slot) = source_keys.entry(source) {
+            slot.insert(path_key(source)?);
+        }
         let key = path_key(destination)?;
         if let Some(root) = output_root {
             ensure!(
@@ -248,6 +288,7 @@ fn check_paths<'a>(
             );
         }
     }
+    let sources: HashSet<_> = source_keys.values().collect();
     for (key, (_, _, replaces_self)) in &targets {
         ensure!(
             *replaces_self || !sources.contains(key),
@@ -262,7 +303,7 @@ fn check_paths<'a>(
             key.display()
         );
     }
-    Ok(())
+    Ok(source_keys)
 }
 
 pub fn plan_job(job: Job, base: &Path) -> Result<JobPlan> {
@@ -440,7 +481,7 @@ pub(crate) fn plan_inputs(
     Ok(Some(plan))
 }
 
-fn check_plan_paths(plan: &JobPlan) -> Result<()> {
+fn check_plan_paths(plan: &JobPlan) -> Result<HashMap<&Path, PathBuf>> {
     originals::validate_inputs(&plan.inputs)?;
     check_paths(
         plan.inputs.iter().flat_map(|input| {
@@ -542,7 +583,7 @@ pub fn run_job_with_diagnostics(
             "Ausgaben einer Quelle haben widersprüchliche Plandaten"
         );
     }
-    check_plan_paths(&plan)?;
+    let source_keys = check_plan_paths(&plan)?;
     let mut reader = SourceReader::default();
     let total: usize = plan.inputs.iter().map(|input| input.outputs.len()).sum();
     let mut notify = |index, plan: &Plan, status, message| {
@@ -669,17 +710,43 @@ pub fn run_job_with_diagnostics(
     } else {
         "error"
     };
+    // Original actions finalize staged replacements and can revise earlier success rows.
+    let size_totals = SizeTotals::from_outputs(&outputs, &source_keys);
     Ok(JobReport {
         original_actions,
         schema_version: 1,
         status,
         outputs,
+        size_totals,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_source_across_job_groups_counts_once_in_size_totals() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path();
+        fs::create_dir(folder.join("Bilder"))?;
+        let image = include_bytes!("../../../tests/fixtures/avif-astronaut.png");
+        fs::write(folder.join("Foto.png"), image)?;
+        let job = serde_json::from_value(serde_json::json!({"schema_version":1,"inputs":[
+            {"source":"Foto.png","outputs":[{"destination":"a.png"}]},
+            {"source":"Bilder/../Foto.png","outputs":[{"destination":"b.png"}]}
+        ]}))?;
+        let result = run_job(plan_job(job, folder)?)?;
+        let written =
+            fs::metadata(folder.join("a.png"))?.len() + fs::metadata(folder.join("b.png"))?.len();
+        assert_eq!(result.size_totals.input_bytes, image.len() as u64);
+        assert_eq!(result.size_totals.output_bytes, written);
+        assert_eq!(
+            result.size_totals.change.delta_bytes,
+            i128::from(written) - image.len() as i128
+        );
+        Ok(())
+    }
 
     #[test]
     fn cancelled_preflight_needs_no_source_and_creates_no_output() -> Result<()> {

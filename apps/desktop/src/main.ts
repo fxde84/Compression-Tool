@@ -6,6 +6,8 @@ import "./style.css";
 
 type Action = "keep" | "replace" | "trash" | "delete";
 interface PlanRow {
+  operation: string;
+  input_bytes: number;
   source: string;
   archive_member?: string;
   destination: string;
@@ -24,11 +26,31 @@ interface SourceRow {
   archive_member?: string | null;
 }
 type SortColumn = "name" | "path";
+interface SizeChange {
+  delta_bytes: number;
+  delta_percent: number | null;
+}
+interface SizeTotals extends SizeChange {
+  input_bytes: number;
+  output_bytes: number;
+}
+interface ResizeResult {
+  input_width: number;
+  input_height: number;
+  output_width: number;
+  output_height: number;
+  input_format: string;
+  output_format: string;
+  dimensions_changed: boolean;
+}
 interface ResultRow {
   plan: PlanRow;
   status: string;
   reason?: string;
   message?: string;
+  output_bytes?: number | null;
+  size_change?: SizeChange;
+  resize_result?: ResizeResult;
 }
 interface Original {
   source: string;
@@ -38,6 +60,7 @@ interface Original {
 }
 interface Report {
   status: string;
+  size_totals: SizeTotals;
   outputs: ResultRow[];
   original_actions?: Original[];
 }
@@ -57,6 +80,8 @@ const button = (id: string) => el<HTMLButtonElement>(id);
 const recipe = el<HTMLSelectElement>("recipe");
 const table = el<HTMLTableSectionElement>("rows");
 const meter = el<HTMLProgressElement>("progress");
+const integers = new Intl.NumberFormat("de-DE");
+const percentages = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const actionNames: Record<Action, string> = {
   keep: "Behalten",
   replace: "Ersetzen",
@@ -142,7 +167,8 @@ function resetView() {
   el("view-title").textContent = "Exportvorschau";
   el("summary").textContent = "Vorschau ausstehend";
   el("count").textContent = "";
-  for (const id of ["content", "actions", "base", "progress"]) el(id).hidden = true;
+  for (const id of ["content", "actions", "base", "progress", "size-column", "size-totals"]) el(id).hidden = true;
+  el("content").classList.remove("reported");
   el("empty").hidden = false;
   notice();
   controls();
@@ -440,14 +466,88 @@ async function preview() {
     controls();
   }
 }
+function bytes(value: number) {
+  return integers.format(value) + " Byte";
+}
+
+function sizeDifference(change: SizeChange) {
+  const difference = bytes(Math.abs(change.delta_bytes));
+  const percent = change.delta_percent === null ? null : Math.abs(change.delta_percent);
+  const amount = percent !== null && percent > 0 && percent < 0.01 ? "< 0,01" :
+    percent === null ? null : percentages.format(percent);
+  const comparison = amount === null ? difference : difference + " (" + amount + " %)";
+  if (change.delta_bytes < 0) return comparison + " Ersparnis";
+  if (change.delta_bytes > 0) return comparison + " Zuwachs";
+  return comparison;
+}
+
+function formatName(format: string) {
+  if (format === "webp") return "WebP";
+  if (format === "jpg") return "JPEG";
+  return format.toUpperCase();
+}
+
+function variantChange(row: ResultRow) {
+  const resize = row.resize_result;
+  if (resize) {
+    const changes: string[] = [];
+    if (resize.dimensions_changed) {
+      changes.push(`Skaliert ${resize.input_width} × ${resize.input_height} → ${resize.output_width} × ${resize.output_height} px`);
+    }
+    const from = formatName(resize.input_format);
+    const to = formatName(resize.output_format);
+    if (from !== to) changes.push("Format " + from + " → " + to);
+    return changes.join(" · ");
+  }
+  switch (row.plan.operation) {
+    case "convert_png_to_webp_lossless":
+    case "convert_png_to_webp_lossy": return "Format PNG → WebP";
+    case "archive_jpeg_to_jxl": return "Format JPEG → JXL";
+    case "restore_jpeg_from_jxl": return "Format JXL → JPEG";
+    default: return "";
+  }
+}
+
+function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
+  const cell = tr.insertCell(2);
+  cell.className = "size-cell";
+  const line = part("div", "", "size-flow");
+  const original = part("span", bytes(row.plan.input_bytes), "size-input");
+  cell.append(line);
+  if (row.size_change && row.output_bytes != null) {
+    line.append(original, " → ", part("span", bytes(row.output_bytes), "size-output"));
+    cell.append(part("div", sizeDifference(row.size_change), "size-change"));
+    const change = variantChange(row);
+    if (change) tr.cells[0].append(part("div", change, "variant-change"));
+  } else {
+    line.append("Laut Plan ", original);
+    if (row.reason === "larger_than_original" && row.output_bytes != null) {
+      cell.append(part("div", "Verworfen · " + bytes(row.output_bytes), "size-candidate"));
+    }
+  }
+}
+
+function showSizeTotals(totals: SizeTotals, written: number) {
+  el("total-input").textContent = bytes(totals.input_bytes);
+  el("total-output").textContent = bytes(totals.output_bytes);
+  el("total-change").textContent = written ? sizeDifference(totals) : "—";
+  el("size-count").textContent = written
+    ? (written === 1 ? "1 geschriebene Ausgabe" : written + " geschriebene Ausgaben") + " · jede Quelle einmal"
+    : "Keine Ausgabe geschrieben.";
+  el("size-totals").hidden = false;
+}
+
 function showReport(report: Report) {
   el("view-title").textContent = "Exportergebnis";
+  el("content").classList.add("reported");
+  el("size-column").hidden = false;
   let written = 0,
     skipped = 0,
     failed = 0,
     cancelled = 0;
   for (const [i, row] of report.outputs.entries()) {
-    const cell = table.rows[i].cells[2];
+    const tr = table.rows[i];
+    const cell = tr.cells[2];
     if (row.status === "skipped") {
       skipped++;
       flag(cell, "Übersprungen", "warn", reasons[row.reason ?? ""] ?? row.reason);
@@ -461,7 +561,9 @@ function showReport(report: Report) {
       written++;
       flag(cell, "Geschrieben", "ok");
     }
+    showOutputSizes(tr, row);
   }
+  showSizeTotals(report.size_totals, written);
   const titles: Record<string, string> = {
     completed: "Export abgeschlossen",
     partial: "Teilweise abgeschlossen",
