@@ -1,5 +1,6 @@
 """Compare the Windows WebView's native file inputs, preview and export with the CLI."""
 import argparse
+import ctypes
 import json
 import os
 import re
@@ -16,6 +17,7 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 import copyright_cli
+import desktop_completion as completion
 from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
 from png_cli import chunk, write_savings_example
@@ -755,7 +757,7 @@ def successful(page, app, cli, root, zipped):
     expect(page.locator("#source-list")).to_be_hidden()
 
 
-def partial(page, cli, root, screenshot):
+def partial(page, cli, root, screenshot, log_file):
     recipe = root / "Originale.json"
     write_json(recipe, {"schema_version": 1, "original_action": "delete", "outputs": [
         {"folder": name, "resize": {"size": {"mode": "width", "width": w}}}
@@ -778,6 +780,7 @@ def partial(page, cli, root, screenshot):
             page.locator("#source").fill(str(source))
             choose(page, recipe, dest)
             expect(page.locator("#notice")).to_contain_text("Dauerhaft löschen")
+            completion.select_actions(page, sound=True, folder=True, clear=True, quit_after=True)
         # One planned source changes before export; the other source still succeeds.
         changed = source / "Quer/DSC.png"
         with Image.open(PHOTO) as original:
@@ -793,6 +796,9 @@ def partial(page, cli, root, screenshot):
             expect(page.locator("#rows .bad")).to_have_count(2)
             expect(page.locator("#actions")).to_contain_text("Original behalten")
             expect(page.locator("#actions")).to_contain_text("Dauerhaft gelöscht")
+            saved_report = completion.blocked_actions(page, log_file, "partial", source)
+            assert [r["status"] for r in saved_report["outputs"]] == [r["status"] for r in reference["outputs"]]
+            expect(page.locator("#source-rows tr")).to_have_count(3)
             for i, result in enumerate(reference["outputs"]):
                 cell = page.locator("#rows tr").nth(i).locator("td").last
                 if result["status"] == "error":
@@ -859,11 +865,134 @@ def check_live_log(page, log_file, root):
     assert entries()[-1]["job"] != blocked[0]["job"]
 
 
+def completion_exports(page, app, cli, root, log_file, test_sound, test_explorer):
+    page.locator("#reset").click()
+    album, dest = root / "Originale", root / f"Gemeinsames Ziel {root.parent.name}"
+    album.mkdir(parents=True)
+    original = album / "Studio.png"
+    original_bytes = PHOTO.read_bytes()
+    original.write_bytes(original_bytes)
+    recipe = root / "Abmessungen.json"
+    write_json(recipe, {"schema_version": 1, "outputs": [
+        {"folder": label, "resize": {"size": {"mode": "width", "width": width}}}
+        for label, width in [("Online", 256), ("Vorschau", 128)]]})
+    page.locator("#source").fill(str(album))
+    choose(page, recipe, dest)
+    completion.default_actions(page)
+    completion.select_actions(page, folder=True, clear=True)
+    reference = root / "CLI"
+    cli_report = invoke(cli, "run", "--recipe", recipe, "--input", album, "--output", reference)
+    window = completion.native_window(app)
+    previous_windows = completion.explorer_probe("-Snapshot", *(["-RequireMatch"] if test_explorer else []))
+    try:
+        completion.show_minimized(window, True)
+        # A CDP DOM click reaches the same export handler while leaving WebView2 minimized.
+        page.locator("#run").dispatch_event("click")
+        # Background WebView2 can throttle animation frames. The native worker must
+        # persist its report and finish all actions while its window remains minimized.
+        deadline = time.monotonic() + 40
+        found = False
+        while time.monotonic() < deadline:
+            found = any(e["event"] == "completion.clear_list" for e in completion.job_events(log_file))
+            if found:
+                break
+            time.sleep(.15)
+        assert found, completion.job_events(log_file)
+        assert ctypes.windll.user32.IsIconic(window)
+    finally:
+        completion.show_minimized(window, False)
+        if dest.exists():
+            completion.close_test_explorer(dest, previous_windows, test_explorer)
+    expect(page.locator("#summary")).to_contain_text("2 geschrieben")
+    events = completion.check_events(log_file, ["report.saved", "completion.open_folder", "completion.clear_list"])
+    assert Path(events["completion.open_folder"]["path"]).samefile(dest)
+    report = completion.saved_report(log_file, events, "completed", page)
+    expect(page.locator("#source-list")).to_be_hidden()
+    expect(page.locator("#source")).to_have_value("")
+    expect(page.locator("#output")).to_have_value(str(dest))
+    expect(page.locator("#file")).to_have_value(str(recipe))
+    expect(page.locator("#completion-status")).to_contain_text("Eingabeliste geleert")
+    expect(page.locator("#completion-status")).to_contain_text("Ausgabeordner geöffnet")
+    assert original.read_bytes() == original_bytes
+    sizes = []
+    for i, (row, cli_row) in enumerate(zip(report["outputs"], cli_report["outputs"], strict=True)):
+        target = Path(row["plan"]["destination"])
+        relative = target.relative_to(dest)
+        assert Path(row["plan"]["source"]).samefile(original)
+        assert row["verified"] and row["status"] == cli_row["status"]
+        check_images(target, reference / relative)
+        view = page.locator("#rows tr").nth(i)
+        expect(view.locator(".dest")).to_have_text(str(relative))
+        expect(view.locator("td").last).to_contain_text("Geschrieben")
+        sizes.append((len(original_bytes), target.stat().st_size))
+    assert len(sizes) == 2 and report["size_totals"] == cli_report["size_totals"]
+    check_report_sizes(report, len(original_bytes), sizes)
+    check_size_display(page, len(original_bytes), sizes)
+
+    # Submit the next export without touching any completion setting.
+    completion.default_actions(page)
+    previous_reports = set((log_file.parent / "reports").glob("*.json"))
+    page.locator("#source").fill(str(album))
+    page.locator("#output").fill(str(root / "Folgeauftrag"))
+    preview(page)
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("2 geschrieben")
+    completion.check_events(log_file, [])
+    assert set((log_file.parent / "reports").glob("*.json")) == previous_reports
+    expect(page.locator("#report-path")).to_be_hidden()
+    expect(page.locator("#source-list")).to_be_visible()
+    expect(page.locator("#source")).to_have_value(str(album))
+
+    # Cancel only after the backend has published a real output. Further sources
+    # leave enough work even on fast machines without sleeps in the application.
+    for index in range(1, 10):
+        (album / f"Foto-{index}.png").write_bytes(original_bytes)
+    cancelled_dest = root / "Abbruch"
+    page.locator("#output").fill(str(cancelled_dest))
+    preview(page)
+    expect(page.locator("#rows tr")).to_have_count(20)
+    completion.select_actions(page, sound=True, folder=True, clear=True, quit_after=True)
+    page.locator("#run").click()
+    expect(page.locator("#progress")).to_have_attribute("value", re.compile(r"^[1-9]\d*$"), timeout=30000)
+    page.locator("#cancel").click()
+    expect(page.locator("#summary")).to_contain_text("Export abgebrochen", timeout=30000)
+    report = completion.blocked_actions(page, log_file, "cancelled", album)
+    expect(page.locator("#source-rows tr")).to_have_count(10)
+    written = [r for r in report["outputs"] if r.get("verified")]
+    stopped = [r for r in report["outputs"] if r["status"] == "cancelled"]
+    assert written and stopped and len(written) + len(stopped) == 20
+    for row in written:
+        target = Path(row["plan"]["destination"])
+        check_images(target, reference / target.relative_to(cancelled_dest).parent / original.name)
+    assert all(not Path(r["plan"]["destination"]).exists() for r in stopped)
+    originals = [original, *(album / f"Foto-{index}.png" for index in range(1, 10))]
+    assert all(p.read_bytes() == original_bytes for p in originals)
+
+    # Auto-quit must be the final case in this real test process.
+    quit_dest = root / "Automatisch beenden"
+    page.locator("#source").fill(str(album))
+    page.locator("#output").fill(str(quit_dest))
+    preview(page)
+    completion.select_actions(page, sound=test_sound, quit_after=True)
+    completion.show_minimized(window, True)
+    page.locator("#run").dispatch_event("click")
+    assert ctypes.windll.user32.IsIconic(window)
+    assert app.wait(timeout=90) == 0
+    expected = ["report.saved", *(["completion.sound"] if test_sound else []), "completion.quit"]
+    events = completion.check_events(log_file, expected)
+    report = completion.saved_report(log_file, events, "completed")
+    assert len(report["outputs"]) == 20
+    assert all(row["verified"] and Path(row["plan"]["destination"]).stat().st_size == row["output_bytes"]
+               for row in report["outputs"])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("desktop", type=Path)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--screenshot", type=Path)
+    parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
+    parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
     parser.add_argument("--test-clipboard", action="store_true",
                         help="Also test Ctrl+V. Replaces the Windows clipboard; use an isolated test session.")
     args = parser.parse_args()
@@ -890,25 +1019,26 @@ def main():
                 successful(page, process, args.cli.resolve(), root / name, zipped)
             partial_root = root / "Teilfehler"
             partial_root.mkdir()
-            partial(page, args.cli.resolve(), partial_root, args.screenshot)
+            log_file, = (root / "Protokolle").glob("*.jsonl")
+            partial(page, args.cli.resolve(), partial_root, args.screenshot, log_file)
             page.locator("details.diagnostics summary").click()
             expect(page.locator("#log-path")).to_contain_text(".jsonl")
             log_file = Path(page.locator("#log-path").inner_text())
             assert log_file.parent == root / "Protokolle"
             check_live_log(page, log_file, root / "Pixeldichte")
-            browser.close()
+            completion_exports(page, process, args.cli.resolve(), root / "Abschlussaktionen", log_file,
+                               args.test_sound, args.test_explorer or args.test_sound)
         except Exception:
             if 'page' in locals() and not page.is_closed():
                 print(page.locator("body").inner_text()[:2500], flush=True)
             raise
         finally:
-            process.terminate()
-            process.wait(timeout=15)
-        final_entry = json.loads(log_file.read_text(encoding="utf-8").splitlines()[-1])
-        assert final_entry["event"] == "export.finished" and final_entry["detail"]["status"] == "completed"
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=15)
     methods = "Dialog, Drag-and-drop und Strg+V" if args.test_clipboard else "Dialog und Drag-and-drop"
     print(f"Windows-Fenster: Rezepteditor, Einzeldateien ({methods}), sortierbare Quellenliste, "
-          "Ordner und ZIP, Vorschau, Export, Teilfehler, Originalaktionen und Live-Protokoll geprüft.")
+          "Ordner und ZIP, Vorschau, Export, Teilfehler, Abbruch, Abschlussaktionen und Live-Protokoll geprüft.")
 
 
 if __name__ == "__main__":

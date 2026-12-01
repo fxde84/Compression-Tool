@@ -74,6 +74,20 @@
               Ohne Auswahl wird „Export“ bei der Quelle verwendet. Rezepte mit „Eingabeordner verwenden“
               schreiben direkt dort.
             </p>
+            <details id="completion-options">
+              <summary>Nach dem Export<span id="completion-selection">Keine Aktion</span></summary>
+              <p class="hint">Die Auswahl gilt einmal, wenn alle Ausgaben erfolgreich geschrieben wurden.</p>
+              <label class="completion-check"><input id="completion-sound" type="checkbox" />Abschlusston abspielen</label>
+              <label class="completion-check"><input id="completion-open-folder" type="checkbox" />Ausgabeordner öffnen</label>
+              <label class="completion-check"><input id="completion-clear-list" type="checkbox" />Eingabeliste leeren</label>
+              <label for="completion-end">Danach</label>
+              <select id="completion-end" aria-describedby="completion-end-hint">
+                <option value="none">App geöffnet lassen</option>
+                <option value="quit">App beenden</option>
+                <option value="shutdown">PC herunterfahren</option>
+              </select>
+              <p id="completion-end-hint" class="hint" hidden></p>
+            </details>
           </fieldset>
           <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
         </section>
@@ -172,6 +186,10 @@
             </div>
             <p id="base" hidden></p>
             <div id="notice" role="status" aria-live="polite" hidden></div>
+            <div id="completion-result" hidden>
+              <p id="completion-status" role="status" hidden></p>
+              <p id="report-location" hidden>Gespeicherter Abschlussbericht · <span id="report-path"></span></p>
+            </div>
             <section id="size-totals" aria-labelledby="size-title" hidden>
               <div class="size-head">
                 <h3 id="size-title">Größenvergleich des Auftrags</h3>

@@ -34,6 +34,17 @@ Im Rezeptmenü „Rezepteditor“ wählen und für jede gewünschte Ausgabe eine
 
 Unterstützt werden JPEG, statisches PNG und statisches WebP. Die Einstellung lässt sich auch als Teil eines Größenrezepts speichern. Bei einer Skalierung oder einem Formatwechsel gelten für die weiteren Metadaten die Übernahmeregeln der jeweiligen Variante. [CLI-Rezept für Copyright](docs/cli.md#copyright-im-fotostapel)
 
+### Nach dem Export
+
+Vor „Export starten“ kannst du festlegen, was nach diesem Stapel passieren soll. In der Voreinstellung „Keine Aktion“ bleibt das Ergebnis im Fenster stehen.
+
+- **Abschlusston.** Ein kurzer Ton meldet den erfolgreichen Export auch bei minimiertem Fenster.
+- **Ausgabeordner öffnen.** Der Explorer öffnet den gemeinsamen Zielordner des Auftrags. Bei mehreren Größen liegen dort die einzelnen Variantenordner.
+- **Eingabeliste leeren.** Die App entfernt die verarbeiteten Einträge aus der Auswahl. Der Bericht bleibt sichtbar und Rezept und Zielordner stehen für den nächsten Stapel bereit.
+- **App beenden oder PC herunterfahren.** Für einen unbeaufsichtigten Auftrag kannst du eine dieser beiden Aktionen wählen. Zuerst speichert die App den Abschlussbericht und spielt einen gewählten Ton vollständig ab. „PC herunterfahren“ fordert anschließend das reguläre Herunterfahren von Windows an.
+
+Die Auswahl gilt für einen Export. Für die Abschlussaktionen muss jede geplante Ausgabe erfolgreich geschrieben und geprüft sein. Bei einem Fehler, einem Abbruch oder einer übersprungenen Datei bleibt das Fenster mit Eingabeliste und Ergebnis geöffnet. Bei gewählter Abschlussaktion findest du den vollständigen JSON-Bericht im Unterordner `reports` des Sitzungsprotokolls.
+
 ### Sitzungsprotokoll
 
 Unter **Protokoll** steht die Datei der laufenden Sitzung. „Protokollordner öffnen“ zeigt sie im Explorer. Jeder App-Start legt eine eigene UTF-8-Datei unter `%LOCALAPPDATA%\de.fxde84.compressiontool\logs\desktop-*.jsonl` an. Die Einträge bleiben nach dem Schließen verfügbar. Sie enthalten UTC-Zeit, Auftragsnummer, Rezeptwahl, lokale Quell- und Zielpfade, Verarbeitungsstatus und konkrete Fehler. Blockierte Ausgaben und Exportfehler werden beim Auftreten geschrieben. Die Dateien bleiben auf dem Rechner.
@@ -67,6 +78,8 @@ python tests/integration/desktop_windows.py target/release/compression-desktop.e
 ```
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
+
+Mit `--test-sound` spielt der Fenstertest den Abschlusston über die Windows-Audioausgabe ab und prüft, dass sich die Test-App anschließend beendet. Die Anforderung zum Herunterfahren wird im Rust-Test von einer Testfunktion aufgezeichnet. [Fenstertest](tests/integration/desktop_windows.py) · [Native Abschlussaktionen und Tests](apps/desktop/src-tauri/src/completion.rs)
 
 ## CLI bauen und verwenden
 

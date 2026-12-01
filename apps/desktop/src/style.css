@@ -193,7 +193,8 @@ h1 {
 #editor-copyright-fields {
   padding: 4px 0 12px;
 }
-.editor-check input {
+.editor-check input,
+.completion-check input {
   flex: none;
   width: 16px;
   height: 16px;
@@ -415,6 +416,51 @@ input::placeholder {
   width: 100%;
   margin-top: 19px;
   background: #edf4ee;
+}
+#completion-options {
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 1px solid var(--rule);
+}
+#completion-options summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  color: #234437;
+}
+#completion-selection {
+  display: block;
+  margin: 3px 0 0 14px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 450;
+}
+.completion-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-weight: 550;
+  cursor: pointer;
+}
+#completion-options label[for="completion-end"] {
+  margin-top: 13px;
+}
+#completion-result {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#completion-status {
+  white-space: pre-line;
+}
+#report-location {
+  color: var(--muted);
+}
+#report-path {
+  user-select: all;
 }
 .results {
   min-height: clamp(460px, 68vh, 850px);

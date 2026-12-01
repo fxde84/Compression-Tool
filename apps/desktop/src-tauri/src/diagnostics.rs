@@ -1,3 +1,5 @@
+use anyhow::{Context, Result};
+use compression_core::JobReport;
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions, create_dir_all};
 use std::io::{self, Write};
@@ -48,6 +50,38 @@ impl Log {
     pub fn status(&self) -> Value {
         let writer = self.writer.lock().unwrap();
         json!({"path":writer.path, "error":writer.error})
+    }
+
+    pub fn save_report(&self, id: u64, report: &JobReport) -> Result<PathBuf> {
+        let session = self
+            .writer
+            .lock()
+            .unwrap()
+            .path
+            .clone()
+            .context("Berichtsordner ist nicht verfügbar")?;
+        let folder = session
+            .parent()
+            .context("Protokollordner fehlt")?
+            .join("reports");
+        create_dir_all(&folder)
+            .with_context(|| format!("Berichtsordner anlegen: {}", folder.display()))?;
+        let name = session
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .context("Sitzungsname fehlt")?;
+        let path = folder.join(format!("{name}-auftrag-{id}.json"));
+        let mut file = tempfile::NamedTempFile::new_in(&folder)?;
+        {
+            let mut writer = io::BufWriter::new(file.as_file_mut());
+            serde_json::to_writer_pretty(&mut writer, report)?;
+            writer.write_all(b"\n")?;
+            writer.flush()?;
+        }
+        file.as_file().sync_all()?;
+        file.persist_noclobber(&path)
+            .with_context(|| format!("Abschlussbericht speichern: {}", path.display()))?;
+        Ok(path)
     }
 
     pub fn record(

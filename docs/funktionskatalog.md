@@ -102,21 +102,21 @@ Der Abnahmetest erzeugt 1.000 JPEGs in zehn Ordnern, darunter Fotos mit fehlende
 
 **Regel für unvollständige Exporte.** Erst wenn alle gewünschten Varianten einer Quelle geschrieben und geprüft sind, wird die gewählte Aktion am Original ausgeführt. Bei Abbruch, übersprungenen Zielen oder Fehlern bleibt die betroffene Quelle erhalten.
 
-### Geplante Aktionen nach der Konvertierung
+### Aktionen nach dem Export
 
-In der Voreinstellung „Keine Aktion“ sind alle Abschlussaktionen ausgeschaltet. Der Anwender wählt selbst, was die Desktop-App nach Abschluss des gesamten Stapels tun soll.
+In der Voreinstellung „Keine Aktion“ sind alle Abschlussaktionen ausgeschaltet. Vor dem Start kann der Anwender Ton, Ausgabeordner und Leeren der Eingabeliste kombinieren. Dazu kann er entweder die App beenden oder den PC herunterfahren lassen. Die Auswahl gilt für den aktuellen Export.
 
-- **Abschlusston abspielen.** Ein kurzer, weich klingender Ton meldet den Abschluss genau einmal, auch bei minimiertem Fenster. Der Klang wird später anhand von Hörproben ausgewählt.
+- **Abschlusston abspielen.** Ein kurzer Ton meldet den Abschluss genau einmal, auch bei minimiertem Fenster. Der endgültige Klang kann später anhand von Hörproben ausgewählt werden.
 - **Ausgabeordner öffnen.** Die App öffnet den Zielordner im Dateimanager, unter Windows im Explorer. Bei einem Pack mit mehreren Größenordnern unter derselben gewählten Zielbasis öffnet sie diese Basis einmal.
 - **Eingabeliste leeren.** Die App entfernt die Einträge des abgeschlossenen Auftrags aus der Liste. Die Aktion betrifft ausschließlich die Liste in der Oberfläche.
 - **App automatisch beenden.** Die App schließt sich, sobald die Verarbeitung und der Abschlussbericht fertig sind. Ein gewählter Ton soll vorher vollständig zu hören sein.
 - **PC nach erfolgreichem Abschluss herunterfahren.** Für einen unbeaufsichtigten Nachtlauf kann der Anwender diese Aktion vor dem Start wählen. Sobald alle Ausgaben abgeschlossen sind und der Abschlussbericht gespeichert ist, fordert die App beim Betriebssystem das reguläre Herunterfahren des lokalen Rechners an. Bei Abbruch oder Teilfehler bleibt der Rechner eingeschaltet.
 
-**Geplante Abnahme.** Einen Stapel mit mehreren Zielgrößen bei minimiertem Fenster ausführen. Für die jeweilige Auswahl prüfen, dass der Ton einmal erklingt, der Dateimanager den richtigen Ordner zeigt, das Leeren der Liste die Dateien auf dem Datenträger erhält und das automatische Beenden erst nach dem letzten Ergebnis erfolgt.
+**Windows-Abnahme.** Der Fenstertest exportiert bei minimierter App ein Foto in zwei Größen. Er vergleicht die Dateien, das angezeigte Ergebnis und den gespeicherten Bericht mit der CLI. Lokal prüft `--test-explorer` die geöffnete Explorer-Ansicht anhand ihres Pfads. Mit `--test-sound` prüft der Lauf außerdem die Windows-Tonausgabe vor dem automatischen Beenden. Ein Folgeauftrag startet wieder mit „Keine Aktion“. [Fenstertest](../tests/integration/desktop_windows.py)
 
-Für den Nachtlauf erfasst ein Test die Anforderung an das Betriebssystem. Bei gewähltem Herunterfahren muss sie nach dem gespeicherten Abschlussbericht genau einmal erfolgen. Bei der Voreinstellung „Keine Aktion“, bei Abbruch und bei einem fehlgeschlagenen Export muss sie ausbleiben.
+Für den Nachtlauf zeichnet ein nativer Test die Anforderung zum Herunterfahren auf. Dabei liest er den gespeicherten Bericht zurück und prüft die einmalige Anforderung nach dem letzten Ergebnis. Weitere Fälle prüfen verweigerte Aktionen, Fehler beim Speichern und einen Abbruch während der Abschlussaktionen. [Native Abnahme](../apps/desktop/src-tauri/src/completion.rs)
 
-**Vorschlag für Teilfehler und Abbruch.** Die App bleibt in diesem Fall mit Eingabeliste und Ergebnisbericht geöffnet, damit der Anwender die betroffenen Bilder prüfen und den Auftrag fortsetzen kann.
+**Unvollständige Exporte.** Bei einem Abbruch, einem Fehler oder einer übersprungenen Ausgabe bleiben Eingabeliste und Ergebnis im Fenster verfügbar. Ist eine Abschlussaktion gewählt, speichert die App den vollständigen Exportbericht im Unterordner `reports` des lokalen Sitzungsprotokolls. Kann sie den Bericht nicht speichern, zeigt sie den Grund an und lässt die Abschlussaktionen aus.
 
 ### Größenmodi „Kurze Kante“ und „Lange Kante“
 

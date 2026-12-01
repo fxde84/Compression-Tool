@@ -6,6 +6,8 @@ compile_error!("Dieses Desktop-Ziel erfordert Windows.");
 #[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
+mod completion;
+#[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
 mod diagnostics;

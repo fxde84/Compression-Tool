@@ -65,11 +65,24 @@ interface Original {
   status: string;
   reason: string;
 }
+interface CompletionActions {
+  sound: boolean;
+  open_folder: boolean;
+  clear_list: boolean;
+  end: "none" | "quit" | "shutdown";
+}
+interface CompletionResult {
+  report_path: string | null;
+  eligible: boolean;
+  clear_list: boolean;
+  error: string | null;
+}
 interface Report {
   status: string;
   size_totals: SizeTotals;
   outputs: ResultRow[];
   original_actions?: Original[];
+  completion: CompletionResult;
 }
 interface Progress {
   index: number;
@@ -85,6 +98,7 @@ const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElem
 const input = (id: string) => el<HTMLInputElement>(id);
 const button = (id: string) => el<HTMLButtonElement>(id);
 const recipe = el<HTMLSelectElement>("recipe");
+const completionEnd = el<HTMLSelectElement>("completion-end");
 const table = el<HTMLTableSectionElement>("rows");
 const meter = el<HTMLProgressElement>("progress");
 const integers = new Intl.NumberFormat("de-DE");
@@ -145,6 +159,37 @@ button("open-log").onclick = async () => {
 function usesEditor() {
   return recipe.value === "editor" || recipe.value === "copyright";
 }
+function selectedCompletion(): CompletionActions {
+  return {
+    sound: input("completion-sound").checked,
+    open_folder: input("completion-open-folder").checked,
+    clear_list: input("completion-clear-list").checked,
+    end: completionEnd.value as CompletionActions["end"],
+  };
+}
+function completionLabels(actions: CompletionActions) {
+  const labels = [];
+  if (actions.sound) labels.push("Ton");
+  if (actions.open_folder) labels.push("Ordner öffnen");
+  if (actions.clear_list) labels.push("Liste leeren");
+  if (actions.end === "quit") labels.push("App beenden");
+  if (actions.end === "shutdown") labels.push("PC herunterfahren");
+  return labels;
+}
+function showCompletionSelection() {
+  const actions = selectedCompletion();
+  el("completion-selection").textContent = completionLabels(actions).join(" · ") || "Keine Aktion";
+  const hint = el("completion-end-hint");
+  hint.hidden = actions.end === "none";
+  hint.textContent = actions.end === "shutdown"
+    ? "Nach dem Speichern des Abschlussberichts fordert die App Windows zum Herunterfahren auf."
+    : actions.end === "quit" ? "Die App schließt sich nach dem Speichern des Abschlussberichts." : "";
+}
+function resetCompletionSelection() {
+  for (const id of ["completion-sound", "completion-open-folder", "completion-clear-list"]) input(id).checked = false;
+  completionEnd.value = "none";
+  showCompletionSelection();
+}
 function controls() {
   const busy = phase !== "idle" || picking;
   el<HTMLFieldSetElement>("settings").disabled = busy;
@@ -155,7 +200,8 @@ function controls() {
     (usesEditor() && !editor.valid);
   button("run").disabled = busy || !reviewed;
   button("reset").disabled =
-    busy || !(selectedFiles.size || input("source").value || input("output").value || recipe.value !== "original");
+    busy || !(selectedFiles.size || input("source").value || input("output").value || recipe.value !== "original" ||
+      el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length);
   button("cancel").hidden = phase === "idle";
 }
 
@@ -179,7 +225,9 @@ function resetView() {
   el("view-title").textContent = "Exportvorschau";
   el("summary").textContent = "Vorschau ausstehend";
   el("count").textContent = "";
-  for (const id of ["content", "actions", "base", "progress", "size-column", "size-totals"]) el(id).hidden = true;
+  for (const id of ["content", "actions", "base", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
+  el("report-path").textContent = "";
+  el("completion-status").textContent = "";
   el("content").classList.remove("reported");
   el("empty").hidden = false;
   notice();
@@ -655,9 +703,36 @@ function showReport(report: Report) {
         }),
   );
 }
+function showCompletion(result: CompletionResult, actions: CompletionActions) {
+  const messages = [];
+  if (result.clear_list) {
+    selectedFiles.clear();
+    input("source").value = "";
+    showSources();
+    messages.push("Eingabeliste geleert.");
+  }
+  if (result.error) {
+    messages.push(result.error);
+  } else if (result.eligible) {
+    if (actions.sound) messages.push("Abschlusston abgespielt.");
+    if (actions.open_folder) messages.push("Ausgabeordner geöffnet.");
+    if (actions.end === "shutdown") messages.push("Herunterfahren angefordert.");
+    if (actions.end === "quit") messages.push("Beenden der App angefordert.");
+  } else if (completionLabels(actions).length) {
+    messages.push("Abschlussaktionen ausgelassen. Die Eingabeliste bleibt erhalten.");
+  }
+  const status = el("completion-status");
+  status.textContent = messages.join(" ");
+  status.hidden = !messages.length;
+  status.classList.toggle("bad", !!result.error);
+  el("report-path").textContent = result.report_path ? displayPath(result.report_path) : "";
+  el("report-location").hidden = !result.report_path;
+  el("completion-result").hidden = !messages.length && !result.report_path;
+}
 async function run() {
   if (!reviewed || phase !== "idle") return;
   const id = reviewed.id;
+  const actions = selectedCompletion();
   reviewed = undefined;
   phase = "export";
   button("cancel").disabled = false;
@@ -684,19 +759,26 @@ async function run() {
     el("summary").textContent = "Ausgabe " + event.index + " von " + event.total;
   };
   try {
-    showReport(await invoke<Report>("export", { id, progress }));
+    const report = await invoke<Report>("export", { id, progress, actions });
+    showReport(report);
+    showCompletion(report.completion, actions);
   } catch (error) {
     showError(error);
     el("summary").textContent = "Export fehlgeschlagen";
   } finally {
     phase = "idle";
     meter.hidden = true;
+    resetCompletionSelection();
     controls();
   }
 }
 
 const editor = createRecipeEditor(() => recipeSettingsChanged(250), pick);
 
+el("completion-options").addEventListener("change", () => {
+  showCompletionSelection();
+  controls();
+});
 for (const id of ["source", "file", "output"]) {
   input(id).addEventListener("input", () => recipeSettingsChanged(250));
 }
@@ -718,6 +800,7 @@ for (const kind of ["folder", "zip", "file", "output"] as const) {
 button("add-files").onclick = () => browse("images");
 button("clear-files").onclick = () => setSource("");
 button("reset").onclick = () => {
+  resetCompletionSelection();
   selectedFiles.clear();
   sortOrder = undefined;
   for (const id of ["source", "output", "file"]) input(id).value = "";
@@ -772,4 +855,5 @@ getCurrentWebview()
     void pick(() => selectPaths(payload.paths, true));
   })
   .catch(showError);
+resetCompletionSelection();
 controls();

@@ -1,3 +1,4 @@
+use crate::completion::{Actions, Completion};
 use crate::diagnostics::Log;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
@@ -23,6 +24,24 @@ struct Session {
 }
 
 type SharedSession = Mutex<Session>;
+
+impl Session {
+    fn begin_export(&mut self, id: u64, cancel: Arc<AtomicBool>) -> Option<JobPlan> {
+        if self.active.is_some() || self.id != id {
+            return None;
+        }
+        let plan = self.preview.take()?;
+        self.active = Some(cancel);
+        Some(plan)
+    }
+}
+
+#[derive(serde::Serialize)]
+struct ExportResult {
+    #[serde(flatten)]
+    report: JobReport,
+    completion: Completion,
+}
 
 fn failure(error: anyhow::Error) -> Value {
     if let Some(failed) = error.downcast_ref::<PlanningFailures>() {
@@ -300,20 +319,20 @@ async fn preview(
 async fn export(
     id: u64,
     progress: Channel<Value>,
+    actions: Option<Actions>,
     state: State<'_, SharedSession>,
     app: AppHandle,
-) -> Result<JobReport, Value> {
+) -> Result<ExportResult, Value> {
     let cancel = Arc::new(AtomicBool::new(false));
     let plan = {
         let mut session = state.lock().unwrap();
-        if session.active.is_some() || session.id != id || session.preview.is_none() {
+        let Some(plan) = session.begin_export(id, cancel.clone()) else {
             let detail = json!({"message":"Bitte die Vorschau neu erstellen."});
             app.state::<Log>()
                 .record(&app, Some(id), "export.rejected", "warning", detail.clone());
             return Err(detail);
-        }
-        session.active = Some(cancel.clone());
-        session.preview.take().unwrap()
+        };
+        plan
     };
     let log = app.state::<Log>();
     log.record(
@@ -324,9 +343,11 @@ async fn export(
         json!({"output":plan.output_root}),
     );
     let worker = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<ExportResult> {
         let log = worker.state::<Log>();
-        run_job_with_diagnostics(
+        let output_root = plan.output_root.clone();
+        let expected = plan.inputs.iter().map(|input| input.outputs.len()).sum();
+        let report = run_job_with_diagnostics(
             plan,
             &cancel,
             |event| {
@@ -352,11 +373,32 @@ async fn export(
                     json!(action),
                 );
             },
-        )
+        )?;
+        log.record(
+            &worker,
+            Some(id),
+            "export.finished",
+            match report.status {
+                "error" => "error",
+                "partial" => "warning",
+                _ => "info",
+            },
+            json!({"status":report.status, "outputs":report.outputs.len()}),
+        );
+        let completion = crate::completion::finish(
+            &worker,
+            id,
+            actions.unwrap_or_default(),
+            output_root.as_deref(),
+            expected,
+            &report,
+            &cancel,
+        );
+        Ok(ExportResult { report, completion })
     })
     .await;
     state.lock().unwrap().active = None;
-    let report = result
+    result
         .context("Stapelexport ausführen")
         .and_then(|v| v)
         .map_err(|error| {
@@ -368,19 +410,7 @@ async fn export(
                 json!({"message":format!("{error:#}")}),
             );
             failure(error)
-        })?;
-    log.record(
-        &app,
-        Some(id),
-        "export.finished",
-        match report.status {
-            "error" => "error",
-            "partial" => "warning",
-            _ => "info",
-        },
-        json!({"status":report.status, "outputs":report.outputs.len()}),
-    );
-    Ok(report)
+        })
 }
 
 #[tauri::command]
@@ -431,4 +461,28 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![list_sources, preview, export, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
+}
+
+#[cfg(test)]
+mod completion_session_tests {
+    use super::*;
+
+    #[test]
+    fn export_id_can_only_consume_the_preview_once() {
+        let mut session = Session {
+            id: 42,
+            preview: Some(JobPlan {
+                schema_version: 1,
+                output_root: None,
+                inputs: vec![],
+            }),
+            ..Default::default()
+        };
+        let token = || Arc::new(AtomicBool::new(false));
+        assert!(session.begin_export(41, token()).is_none());
+        assert!(session.begin_export(42, token()).is_some());
+        assert!(session.begin_export(42, token()).is_none());
+        session.active = None;
+        assert!(session.begin_export(42, token()).is_none());
+    }
 }
