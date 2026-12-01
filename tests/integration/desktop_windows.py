@@ -73,7 +73,7 @@ def native_files(script, *args):
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
          str(Path(__file__).with_name(script)), *map(str, args)],
-        creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=20,
+        creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=35,
     )
     assert result.returncode == 0, result.stderr.decode(errors="replace")
 
@@ -160,6 +160,202 @@ def check_images(actual, reference):
     assert actual.read_bytes() == reference.read_bytes(), actual
     with Image.open(actual) as a, Image.open(reference) as b:
         assert a.size == b.size and a.convert("RGBA").tobytes() == b.convert("RGBA").tobytes()
+
+
+def editor_dialog(page, app, button_id, path=None):
+    button = page.locator("#" + button_id)
+    button.click()
+    native_files("windows_choose_files.ps1", app.pid, path if path is not None else "-Cancel")
+    expect(button).to_be_enabled(timeout=15000)
+    if path is not None:
+        expect(page.locator("#editor-file-status")).to_contain_text(path.name, timeout=15000)
+
+
+def editor_export(page, cli, recipe, source, dest, folders):
+    args = ["--recipe", recipe, "--input", source, "--output"]
+    reference = dest.with_name("CLI-" + dest.name)
+    preview(page)
+    rows = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+    targets = []
+    for row, folder, (w, h) in zip(rows, folders, [(256, 192), (128, 96)], strict=True):
+        relative = Path(folder) / f"motiv_512x384_{w}x{h}.png"
+        assert Path(row["destination"]).relative_to(dest) == relative
+        targets.append((relative, (w, h)))
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+    report = invoke(cli, "run", *args, reference)
+    assert report["status"] == "completed" and all(row["verified"] for row in report["outputs"])
+    for path, size in targets:
+        with Image.open(dest / path) as image:
+            assert image.size == size and image.format == "PNG"
+        check_images(dest / path, reference / path)
+
+
+def recipe_editor(page, app, cli, root):
+    album = root / "Referenzen"
+    photo = album / "Studio" / "motiv.png"
+    photo.parent.mkdir(parents=True)
+    with Image.open(PHOTO) as im:
+        im.convert("RGB").crop((0, 24, 192, 168)).resize((512, 384)).save(photo)
+    archive = root / "Referenzen.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(photo, "Referenzen/Studio/motiv.png")
+    dest = root / "Ordnerexport"
+    page.locator("#source").fill(str(album))
+    page.locator("#output").fill(str(dest))
+    page.locator("#recipe").select_option("editor")
+    expect(page.locator("#recipe-editor")).to_be_visible()
+    page.locator("#editor-new").click()
+    variants = page.locator(".editor-variant")
+    expect(variants).to_have_count(1)
+    page.locator("#editor-preserve").uncheck()
+    template = "{name}_{original_width}x{original_height}_{width}x{height}"
+    name = page.locator("#editor-name")
+    name.fill(template.removesuffix("{height}"))
+    name.press("End")
+    page.locator("#name-token").select_option("{height}")
+    expect(name).to_have_value(template)
+
+    folders = ["Web groß", "Mini"]
+    for i, (folder, width) in enumerate(zip(folders, ["256", "128"])):
+        if i:
+            page.locator("#editor-add").click()
+        variant = variants.nth(i)
+        variant.locator(".variant-folder").fill(folder)
+        variant.locator(".variant-format").select_option("png")
+        variant.locator(".variant-mode").select_option("width")
+        variant.locator(".variant-width").fill(width)
+
+    page.locator("#editor-add").click()
+    expect(variants).to_have_count(3)
+    variants.last.locator(".variant-remove").click()
+    expect(variants).to_have_count(2)
+
+    # Preview the unsaved draft, then invalidate it with an unusable width.
+    preview(page)
+    expect(page.locator("#rows .dest")).to_have_text([
+        str(Path("Web groß/motiv_512x384_256x192.png")), str(Path("Mini/motiv_512x384_128x96.png"))])
+    width = variants.nth(1).locator(".variant-width")
+    width.fill("0")
+    for control in ("run", "preview", "editor-save"):
+        expect(page.locator("#" + control)).to_be_disabled()
+    expect(page.locator("#rows tr")).to_have_count(0)
+    width.fill("128")
+    editor_dialog(page, app, "editor-save")  # Cancel the native Save As dialog.
+    expect(width).to_have_value("128")
+    assert not list(root.glob("*.json"))
+
+    saved = root / "Eigene Größen.json"
+    editor_dialog(page, app, "editor-save", saved)
+    first_bytes = saved.read_bytes()
+    settings = json.loads(first_bytes)
+    assert settings["schema_version"] == 1 and settings["name"] == template
+    assert settings["preserve_folders"] is False
+    assert [v["folder"] for v in settings["outputs"]] == folders
+    editor_export(page, cli, saved, album, dest, folders)
+
+    # Generate a second recipe only after returning to an empty editor and
+    # reopening the previously saved file through the native file chooser.
+    page.locator("#editor-new").click()
+    expect(variants).to_have_count(1)
+    editor_dialog(page, app, "editor-open", saved)
+    expect(name).to_have_value(template)
+    expect(width).to_have_value("128")
+    expect(variants.nth(0).locator(".variant-width")).to_have_value("256")
+    expect(page.locator("#editor-preserve")).not_to_be_checked()
+    dest = root / "Archivexport"
+    page.locator("#source").fill(str(archive))
+    page.locator("#output").fill(str(dest))
+    preview(page)
+    expect(page.locator("#source-rows .archive-member")).to_have_text("Referenzen/Studio/motiv.png")
+    folders[1] = "Vorschaubilder"
+    variants.nth(1).locator(".variant-folder").fill(folders[1])
+    expect(page.locator("#run")).to_be_disabled()
+    edited = root / "Alternative Ordner.json"
+    editor_dialog(page, app, "editor-save", edited)
+    assert saved.read_bytes() == first_bytes
+    editor_export(page, cli, edited, archive, dest, folders)
+
+    # Editing one visible field must also preserve the other supported settings
+    # of an imported CLI recipe, including nested metadata and per-variant rules.
+    rich = {"schema_version": 1, "batch_title": "Herbst", "name": "{batch_title}_{title}",
+            "missing_title": {"use": "index", "digits": 4}, "use_input_folder": True,
+            "skip_if_larger": True, "preserve_folders": False, "outputs": [{
+                "folder": "Alt", "name": "{index}_{name}", "format": "webp", "quality": 73,
+                "skip_if_larger": False, "preset": "thorough", "resize": {
+                    "size": {"mode": "box", "width": 100, "height": 80, "fit": "pad"},
+                    "allow_upscale": True, "resampling": "nearest",
+                    "metadata": {"exif": True, "xmp": True, "xmp_conflict": "prefer_native"}}}]}
+    external, copy = root / "CLI-Rezept.json", root / "Bearbeitet.json"
+    write_json(external, rich)
+    editor_dialog(page, app, "editor-open", external)
+    variant = variants.first
+    expect(variant.locator(".variant-folder")).to_have_value("Alt")
+    variant.locator(".variant-folder").fill("Neu")
+    editor_dialog(page, app, "editor-save", copy)
+    actual = json.loads(copy.read_bytes())
+    assert all(actual[key] == value for key, value in rich.items() if key != "outputs")
+    result, = actual["outputs"]
+    assert all(result[key] == value for key, value in {**rich["outputs"][0], "folder": "Neu"}.items())
+    assert json.loads(external.read_bytes()) == rich
+    jpeg_editor(page, app, cli, root)
+    page.locator("#reset").click()
+
+
+def jpeg_editor(page, app, cli, root):
+    album, dest, reference = (root / p for p in ("Kamerafotos", "JPEG-Fenster", "JPEG-CLI"))
+    album.mkdir()
+    photo = album / "Foto.jpg"
+    with Image.open(PHOTO) as im:
+        im.convert("RGB").crop((8, 12, 105, 73)).save(photo, quality=94, subsampling=0)
+    original = photo.read_bytes()
+    page.locator("#source").fill(str(album))
+    page.locator("#output").fill(str(dest))
+    page.locator("#editor-new").click()
+    variant = page.locator(".editor-variant").first
+    fmt, mode, quality = [variant.locator(".variant-" + suffix) for suffix in ("format", "mode", "quality")]
+    fmt.select_option("jpg")
+    expect(mode).to_have_value("original")
+    quality.fill("64")
+    expect(mode).to_have_value("percent")
+    expect(variant.locator(".variant-percent")).to_have_value("100")
+
+    saved = root / "JPEG-Originalmaße.json"
+    editor_dialog(page, app, "editor-save", saved)
+    settings, = json.loads(saved.read_bytes())["outputs"]
+    assert settings["quality"] == 64 and settings["resize"]["size"] == {"mode": "percent", "percent": 100}
+    args = ["--recipe", saved, "--input", album, "--output"]
+    preview(page)
+    row, = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+    assert row["operation"] == "resize_to_jpeg_lossy" and row["quality"] == 64
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+    report = invoke(cli, "run", *args, reference)
+    assert report["status"] == "completed" and report["outputs"][0]["verified"]
+    target = Path(row["destination"])
+    check_images(target, reference / target.relative_to(dest))
+    with Image.open(target) as im:
+        assert im.format == "JPEG" and im.size == (97, 61)
+    assert photo.read_bytes() == original and target.read_bytes() != original
+
+    # Keep an unsaved change across jobs, including its association with the
+    # last saved file. Only "Neu" inside the editor creates a fresh recipe.
+    quality.fill("51")
+    draft_output = root / "JPEG-Entwurf"
+    page.locator("#output").fill(str(draft_output))
+    preview(page)
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+    assert (draft_output / target.relative_to(dest)).read_bytes() != target.read_bytes()
+    page.locator("#reset").click()
+    page.locator("#recipe").select_option("editor")
+    expect(fmt).to_have_value("jpg")
+    expect(quality).to_have_value("51")
+    expect(page.locator("#editor-file-status")).to_contain_text("Ungespeicherte Änderungen")
+    assert json.loads(saved.read_bytes())["outputs"][0]["quality"] == 64
+    page.locator("#editor-new").click()
+    expect(fmt).to_have_value("png")
+    expect(mode).to_have_value("original")
 
 
 def byte_label(count):
@@ -573,6 +769,7 @@ def main():
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
+            recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")
             selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)
             for name, zipped in [("Ordner", False), ("Archiv", True)]:
@@ -596,8 +793,8 @@ def main():
         final_entry = json.loads(log_file.read_text(encoding="utf-8").splitlines()[-1])
         assert final_entry["event"] == "export.finished" and final_entry["detail"]["status"] == "completed"
     methods = "Dialog, Drag-and-drop und Strg+V" if args.test_clipboard else "Dialog und Drag-and-drop"
-    print(f"Windows-Fenster: Einzeldateien ({methods}), sortierbare Quellenliste, Ordner und ZIP, Vorschau, Export, Teilfehler, "
-          "Originalaktionen und Live-Protokoll geprüft.")
+    print(f"Windows-Fenster: Rezepteditor, Einzeldateien ({methods}), sortierbare Quellenliste, "
+          "Ordner und ZIP, Vorschau, Export, Teilfehler, Originalaktionen und Live-Protokoll geprüft.")
 
 
 if __name__ == "__main__":

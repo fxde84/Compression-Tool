@@ -32,11 +32,12 @@ fn failure(error: anyhow::Error) -> Value {
     }
 }
 
-fn load_recipe(selection: &str, file: Option<&Path>) -> Result<Recipe> {
+fn load_recipe(selection: &str, file: Option<&Path>, draft: Option<Value>) -> Result<Recipe> {
     let data = match selection {
         "original" => r#"{"schema_version":1,"outputs":[{}]}"#,
         "sizes" => include_str!("../../../../examples/mehrgroessen.json"),
         "edges" => include_str!("../../../../examples/fotokanten.json"),
+        "editor" => return crate::editor::parse_draft(draft.context("Rezeptentwurf fehlt")?),
         "custom" => {
             let path = file.context("Bitte eine Rezeptdatei auswählen.")?;
             return serde_json::from_reader(
@@ -79,11 +80,12 @@ fn prepare(
     files: Option<Vec<PathBuf>>,
     selection: String,
     file: Option<PathBuf>,
+    draft: Option<Value>,
     output: Option<PathBuf>,
     cancel: &AtomicBool,
     on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
-    let recipe = load_recipe(&selection, file.as_deref())?;
+    let recipe = load_recipe(&selection, file.as_deref(), draft)?;
     if let Some(paths) = files {
         ensure!(
             output.as_deref().is_none_or(Path::is_absolute),
@@ -123,6 +125,7 @@ async fn list_sources(
     input: PathBuf,
     selection: String,
     file: Option<PathBuf>,
+    draft: Option<Value>,
     output: Option<PathBuf>,
     state: State<'_, SharedSession>,
 ) -> Result<Vec<RecipeSourceRow>, String> {
@@ -150,7 +153,7 @@ async fn list_sources(
             } else {
                 &selection
             };
-        let recipe = load_recipe(selection, file.as_deref())?;
+        let recipe = load_recipe(selection, file.as_deref(), draft)?;
         let output = container_output_directory(&recipe, &input, output.as_deref())?;
         Ok(list_recipe_sources(&recipe, &input, &output, &cancel)?.unwrap_or_default())
     })
@@ -225,6 +228,7 @@ async fn preview(
     files: Option<Vec<PathBuf>>,
     selection: String,
     file: Option<PathBuf>,
+    draft: Option<Value>,
     output: Option<PathBuf>,
     state: State<'_, SharedSession>,
     app: AppHandle,
@@ -254,12 +258,12 @@ async fn preview(
         Some(id),
         "preview.start",
         "info",
-        json!({"input":input,"files":files,"recipe":selection,"recipe_file":file,"output":output}),
+        json!({"input":input,"files":files,"recipe":selection,"recipe_file":file,"draft_outputs":draft.as_ref().and_then(|v| v["outputs"].as_array()).map(Vec::len),"output":output}),
     );
     let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let log = worker.state::<Log>();
-        prepare(input, files, selection, file, output, &cancel, |row| {
+        prepare(input, files, selection, file, draft, output, &cancel, |row| {
             log.record(&worker, Some(id), "preview.blocked", "error",
                 json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
         })
@@ -424,7 +428,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, export, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, export, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

@@ -47,6 +47,7 @@
               <option value="original">Originalgröße optimieren</option>
               <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
               <option value="edges">Fotokanten · 1200 px</option>
+              <option value="editor">Rezepteditor</option>
               <option value="custom">Eigenes JSON-Rezept</option>
             </select>
             <div id="custom" class="input-group" hidden>
@@ -76,6 +77,63 @@
           <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
         </section>
         <div class="job-view">
+          <section class="card" id="recipe-editor" aria-labelledby="editor-title" hidden>
+            <fieldset id="editor-settings">
+              <header class="editor-header">
+                <h2 id="editor-title">Rezepteditor</h2>
+                <div class="editor-tools">
+                  <button type="button" id="editor-new">Neu</button>
+                  <button type="button" id="editor-open">Öffnen …</button>
+                  <button type="button" id="editor-save">Speichern unter …</button>
+                </div>
+              </header>
+              <p id="editor-file-status" class="hint" role="status"></p>
+              <div class="editor-fields editor-global">
+                <label>Namensvorlage<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
+                <select id="name-token" aria-label="Namensbaustein einfügen"></select>
+                <label id="editor-batch-label" hidden>Stapeltitel (optional)<input id="editor-batch-title" /></label>
+                <label class="editor-check"><input type="checkbox" id="editor-preserve" />Unterordner der Quellen erhalten</label>
+              </div>
+              <div id="editor-variants"></div>
+              <button type="button" id="editor-add">Variante hinzufügen</button>
+              <p id="editor-issue" class="hint" role="status" hidden></p>
+            </fieldset>
+          </section>
+          <template id="variant-template">
+            <section class="editor-variant">
+              <div class="variant-head">
+                <h3></h3>
+                <button type="button" class="variant-remove">Entfernen</button>
+              </div>
+              <div class="editor-fields">
+                <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
+                <label>Ausgabeformat<select class="variant-format">
+                  <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
+                  <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
+                  <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
+                </select></label>
+                <label>Größenmodus<select class="variant-mode">
+                  <option value="original">Originalgröße</option><option value="width">Breite</option>
+                  <option value="height">Höhe</option><option value="percent">Prozent</option>
+                  <option value="short_edge">Kurze Kante</option><option value="long_edge">Lange Kante</option><option value="box">Begrenzungsbox</option>
+                </select></label>
+                <label>Breite (px)<input class="variant-width" type="number" min="1" max="65535" step="1" required /></label>
+                <label>Höhe (px)<input class="variant-height" type="number" min="1" max="65535" step="1" required /></label>
+                <label>Kantenlänge (px)<input class="variant-length" type="number" min="1" max="65535" step="1" required /></label>
+                <label>Größe (%)<input class="variant-percent" type="number" min="0" step="any" required /></label>
+                <label>Einpassung<select class="variant-fit">
+                  <option value="contain">Proportional einpassen</option><option value="pad">Mit Rand auffüllen</option>
+                  <option value="crop">Zuschneiden</option><option value="stretch">Strecken</option>
+                </select></label>
+                <label>Skalierungsfilter<select class="variant-filter">
+                  <option value="smooth">Geglättet</option><option value="nearest">Nächster Nachbar</option>
+                </select></label>
+                <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
+                <label>Qualität (verlustbehaftet)<input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
+              </div>
+              <p class="variant-hint hint" hidden></p>
+            </section>
+          </template>
           <section class="card" id="source-list" aria-labelledby="source-title" hidden>
             <header class="source-head">
               <h2 id="source-title">Auftragsliste</h2>

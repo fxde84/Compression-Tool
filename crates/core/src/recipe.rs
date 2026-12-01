@@ -18,7 +18,7 @@ use std::{
 use time::OffsetDateTime;
 use zip::ZipArchive;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     pub schema_version: u32,
@@ -38,6 +38,54 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    fn output_templates(&self, output: &Path) -> Result<Vec<(PathBuf, Arc<Template>)>> {
+        ensure!(self.schema_version == 1, "Unbekannte Rezeptversion");
+        ensure!(!self.outputs.is_empty(), "Rezept enthält keine Ausgaben");
+        if let MissingTitle::Text { text } = &self.missing_title {
+            ensure!(
+                !text.trim().is_empty(),
+                "Ersatztext für fehlende Bildtitel ist leer"
+            );
+        }
+        self.outputs
+            .iter()
+            .map(|variant| {
+                let folder = variant.directory(output)?;
+                if let Some(ext) = &variant.format {
+                    ensure!(
+                        image_extension(ext) || ext == "avif",
+                        "Unbekanntes Zielformat: {ext}"
+                    );
+                }
+                let pattern = variant
+                    .name
+                    .as_deref()
+                    .or(self.name.as_deref())
+                    .unwrap_or("{name}");
+                Ok((folder, Arc::new(Template::parse(pattern)?)))
+            })
+            .collect()
+    }
+
+    /// Validate source-independent settings before persisting a reusable recipe.
+    pub fn validate_settings(&self) -> Result<()> {
+        self.output_templates(Path::new(""))?;
+        for (index, variant) in self.outputs.iter().enumerate() {
+            if let Some(resize) = variant.resize {
+                resize
+                    .size
+                    .validate()
+                    .with_context(|| format!("Ausgabe {}: Größenangabe prüfen", index + 1))?;
+            }
+            ensure!(
+                variant.quality.is_none_or(|value| value <= 100),
+                "Ausgabe {}: Qualität muss zwischen 0 und 100 liegen",
+                index + 1
+            );
+        }
+        Ok(())
+    }
+
     pub fn files_output_directory(
         &self,
         files: &[PathBuf],
@@ -84,7 +132,7 @@ impl Recipe {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Serialize)]
 #[serde(tag = "use", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MissingTitle {
     #[default]
@@ -157,7 +205,7 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
     pub skip_if_larger: Option<bool>,
@@ -738,38 +786,13 @@ fn plan_recipe_with_clock(
     export_clock: impl FnOnce() -> OffsetDateTime,
     on_blocked: impl FnMut(&job::BlockedOutput),
 ) -> Result<Option<JobPlan>> {
-    ensure!(recipe.schema_version == 1, "Unbekannte Rezeptversion");
-    ensure!(!recipe.outputs.is_empty(), "Rezept enthält keine Ausgaben");
     let output = std::path::absolute(output)?;
+    let folders = recipe.output_templates(&output)?;
     let root = job::path_key(&output)?;
-    let mut folders = Vec::new();
     let photo = Arc::new(PhotoNaming {
         batch_title: recipe.batch_title,
         missing_title: recipe.missing_title,
     });
-    if let MissingTitle::Text { text } = &photo.missing_title {
-        ensure!(
-            !text.trim().is_empty(),
-            "Ersatztext für fehlende Bildtitel ist leer"
-        );
-    }
-    for variant in &recipe.outputs {
-        let folder = variant.directory(&output)?;
-        if let Some(ext) = &variant.format {
-            ensure!(
-                image_extension(ext) || ext == "avif",
-                "Unbekanntes Zielformat: {ext}"
-            );
-        }
-        let template = Template::parse(
-            variant
-                .name
-                .as_deref()
-                .or(recipe.name.as_deref())
-                .unwrap_or("{name}"),
-        )?;
-        folders.push((folder, Arc::new(template)));
-    }
     let need_dates = folders
         .iter()
         .any(|(_, t)| t.uses(&["created_date", "accessed_date"]));
@@ -874,6 +897,24 @@ fn plan_recipe_with_clock(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn reusable_recipe_validates_sizes_and_variants_without_images() -> Result<()> {
+        for variant in [
+            serde_json::json!({"resize":{"size":{"mode":"box","width":0,"height":3}}}),
+            serde_json::json!({"resize":{"size":{"mode":"percent","percent":-5}}}),
+            serde_json::json!({"resize":{"size":{"mode":"long_edge","length":65536}}}),
+            serde_json::json!({"folder":"../anderer Ordner"}),
+            serde_json::json!({"format":"pdf"}),
+            serde_json::json!({"quality":101}),
+        ] {
+            let recipe: Recipe = serde_json::from_value(
+                serde_json::json!({"schema_version":1,"outputs":[variant]}),
+            )?;
+            assert!(recipe.validate_settings().is_err(), "{variant}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn folder_source_list_excludes_output_paths_without_decoding_images() -> Result<()> {

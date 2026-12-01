@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import { createRecipeEditor } from "./editor";
 import "./style.css";
 
 type Action = "keep" | "replace" | "trash" | "delete";
@@ -138,9 +139,11 @@ button("open-log").onclick = async () => {
 function controls() {
   const busy = phase !== "idle" || picking;
   el<HTMLFieldSetElement>("settings").disabled = busy;
+  el<HTMLFieldSetElement>("editor-settings").disabled = busy;
   button("preview").disabled =
     busy || (!selectedFiles.size && !input("source").value.trim()) ||
-    (recipe.value === "custom" && !input("file").value.trim());
+    (recipe.value === "custom" && !input("file").value.trim()) ||
+    (recipe.value === "editor" && !editor.valid);
   button("run").disabled = busy || !reviewed;
   button("reset").disabled =
     busy || !(selectedFiles.size || input("source").value || input("output").value || recipe.value !== "original");
@@ -342,19 +345,31 @@ function cancelSourceScan(request: number) {
     .catch(logUiError);
 }
 
+function recipeOptions() {
+  return {
+    selection: recipe.value,
+    file: recipe.value === "custom" ? input("file").value.trim() || null : null,
+    draft: recipe.value === "editor" ? editor.draft : null,
+  };
+}
+
 function refreshSourceList(delay = 0) {
   const request = ++listRequest;
   window.clearTimeout(listTimer);
   const path = input("source").value.trim();
   const options = {
-    request, input: path, selection: recipe.value,
-    file: recipe.value === "custom" ? input("file").value.trim() || null : null,
+    request, input: path, ...recipeOptions(),
     output: input("output").value.trim() || null,
   };
   el("source-list").hidden = !path && !selectedFiles.size;
   if (!path || selectedFiles.size) {
     cancelSourceScan(request);
     setSourceRows(Array.from(selectedFiles.values(), raw => sourceRow(raw)));
+    return;
+  }
+  if (recipe.value === "editor" && !editor.valid) {
+    cancelSourceScan(request);
+    setSourceRows([], "Zum Lesen der Quellen bitte die Rezeptangaben vervollständigen.");
     return;
   }
   setSourceRows([], "Quellen werden gelesen …");
@@ -452,8 +467,7 @@ async function preview() {
     const view = await invoke<Preview>("preview", {
       input: input("source").value.trim(),
       files: selectedFiles.size ? [...selectedFiles.values()] : null,
-      selection: recipe.value,
-      file: recipe.value === "custom" ? input("file").value.trim() : null,
+      ...recipeOptions(),
       output: input("output").value.trim() || null,
     });
     showPlan(view);
@@ -646,6 +660,8 @@ async function run() {
   }
 }
 
+const editor = createRecipeEditor(() => recipeSettingsChanged(250), pick);
+
 for (const id of ["source", "file", "output"]) {
   input(id).addEventListener("input", () => recipeSettingsChanged(250));
 }
@@ -657,6 +673,7 @@ for (const column of ["name", "path"] as const) {
 }
 recipe.addEventListener("change", () => {
   el("custom").hidden = recipe.value !== "custom";
+  el("recipe-editor").hidden = recipe.value !== "editor";
   recipeSettingsChanged();
 });
 for (const kind of ["folder", "zip", "file", "output"] as const) {
@@ -668,9 +685,10 @@ button("reset").onclick = () => {
   selectedFiles.clear();
   sortOrder = undefined;
   for (const id of ["source", "output", "file"]) input(id).value = "";
-  showSources();
   recipe.value = "original";
   el("custom").hidden = true;
+  el("recipe-editor").hidden = true;
+  showSources();
   resetView();
   input("source").focus();
 };

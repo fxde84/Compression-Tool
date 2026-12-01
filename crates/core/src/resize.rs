@@ -56,6 +56,25 @@ pub enum Size {
     },
 }
 
+impl Size {
+    pub(crate) fn validate(self) -> Result<()> {
+        match self {
+            Self::Percent { percent } => ensure!(
+                percent.is_finite() && percent > 0.0,
+                "Prozentwert muss größer als null sein"
+            ),
+            Self::Width { width } => check_axis(width)?,
+            Self::Height { height } => check_axis(height)?,
+            Self::ShortEdge { length } | Self::LongEdge { length } => check_axis(length)?,
+            Self::Box { width, height, .. } => {
+                check_axis(width)?;
+                check_axis(height)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResizeSettings {
@@ -203,6 +222,7 @@ impl ResizeSettings {
         pixel_type: PixelType,
         profiled: bool,
     ) -> Result<Geometry> {
+        self.size.validate()?;
         let ratio_x = |target| f64::from(target) / f64::from(width);
         let ratio_y = |target| f64::from(target) / f64::from(height);
         let scale = |ratio: f64| {
@@ -219,25 +239,15 @@ impl ResizeSettings {
             content,
             crop: false,
         };
-        let by_edge = |target: u32, original: u32| -> Result<Geometry> {
-            check_axis(target)?;
-            Ok(make(scale(f64::from(target) / f64::from(original))))
-        };
+        let by_edge =
+            |target: u32, original: u32| make(scale(f64::from(target) / f64::from(original)));
         let geometry = match self.size {
-            Size::Percent { percent } => {
-                ensure!(
-                    percent.is_finite() && percent > 0.0,
-                    "Prozentwert muss größer als null sein"
-                );
-                make(scale(percent / 100.0))
-            }
-            Size::Width { width: target } => by_edge(target, width)?,
-            Size::Height { height: target } => by_edge(target, height)?,
-            Size::ShortEdge { length } => by_edge(length, width.min(height))?,
-            Size::LongEdge { length } => by_edge(length, width.max(height))?,
+            Size::Percent { percent } => make(scale(percent / 100.0)),
+            Size::Width { width: target } => by_edge(target, width),
+            Size::Height { height: target } => by_edge(target, height),
+            Size::ShortEdge { length } => by_edge(length, width.min(height)),
+            Size::LongEdge { length } => by_edge(length, width.max(height)),
             Size::Box { width, height, fit } => {
-                check_axis(width)?;
-                check_axis(height)?;
                 let output = (width, height);
                 let content = scale(ratio_x(width).min(ratio_y(height)));
                 match fit {

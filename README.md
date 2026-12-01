@@ -12,11 +12,21 @@ Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpa
 
 1. Ein oder mehrere Bilder aus dem Explorer ins Fenster ziehen, über „Dateien hinzufügen“ auswählen oder im Explorer kopieren und im Fenster mit Strg+V einfügen. Alle drei Wege ergänzen dieselbe Bildauswahl, auch aus verschiedenen Ordnern. Ein vollständiger Ordner oder ein ZIP lässt sich weiterhin ablegen oder über die eigene Schaltfläche wählen. Der Wechsel zwischen Dateiauswahl und Ordner/ZIP ersetzt die bisherige Quelle.
 2. In der Auftragsliste stehen Dateiname und vollständiger Quellpfad jedes Bildes. Bei ZIP-Dateien siehst du den Archivpfad und den vollständigen Pfad des Bildes im Archiv. Auf „Dateiname“ oder „Quellpfad“ klicken, um die Liste zu sortieren. Ein zweiter Klick kehrt die Richtung um. Rezeptnummern und Zielpfade bleiben beim Sortieren den jeweiligen Bildern zugeordnet.
-3. Ein mitgeliefertes Rezept oder „Eigenes JSON-Rezept“ wählen. Ohne Zielauswahl legt die App `Export` neben dem ersten ausgewählten Bild, im Quellordner oder neben dem ZIP an. Rezepte mit `use_input_folder` verwenden den Quellordner unmittelbar. Liegen die ausgewählten Bilder dafür in verschiedenen Ordnern, einen gemeinsamen Zielordner wählen.
+3. Ein mitgeliefertes Rezept wählen, ein eigenes JSON-Rezept laden oder die Ausgabevarianten im grafischen Rezepteditor festlegen. Ohne Zielauswahl legt die App `Export` neben dem ersten ausgewählten Bild, im Quellordner oder neben dem ZIP an. Rezepte mit `use_input_folder` verwenden den Quellordner unmittelbar. Liegen die ausgewählten Bilder dafür in verschiedenen Ordnern, einen gemeinsamen Zielordner wählen.
 4. „Vorschau erstellen“ zeigt Quelldatei, Zielpfad, Maße und den Umgang mit Originaldateien. Doppelte Zielpfade blockieren den Export. Änderungen an der Auswahl erfordern eine neue Vorschau.
 5. „Export starten“ führt genau diesen Plan aus. Im Ergebnis siehst du für jede geschriebene Variante die ursprüngliche und die fertige Dateigröße sowie die Differenz in Byte und Prozent. Bei Skalierung oder Formatwechsel steht die ausgeführte Änderung dabei. Übersprungene und fehlgeschlagene Ausgaben behalten ihren Status. Der Bericht zeigt auch, welche angeforderten Aktionen an Originaldateien ausgeführt wurden. „Abbrechen“ beendet den Lauf nach der aktiven Ausgabe.
 
 Für den gesamten Auftrag zählt jedes Original, von dem mindestens eine Ausgabe geschrieben wurde, genau einmal. Bei ZIPs zählt die unkomprimierte Dateigröße des jeweiligen Bildes im Archiv. Werden aus einem Original von 1.000 Byte zwei Varianten mit je 600 Byte, ist jede Variante 40 % kleiner als das Original. Zusammen belegen sie 1.200 Byte, also 200 Byte bzw. 20 % mehr.
+
+### Eigene Ausgabegrößen im Rezepteditor
+
+Im Rezeptmenü „Rezepteditor“ wählen und für jede gewünschte Ausgabe eine Variante anlegen. Für zwei Webgrößen zum Beispiel PNG mit 256 Pixeln Breite im Unterordner `Gross` und PNG mit 128 Pixeln Breite in `Klein` einstellen. Mit der Namensvorlage `{name}_{width}x{height}` zeigt die Vorschau für ein 512 × 384 Pixel großes Bild namens `motiv.png` die Ziele `Gross/motiv_256x192.png` und `Klein/motiv_128x96.png`. Die Bausteine für die Maße lassen sich direkt im Editor in die Vorlage einfügen.
+
+„Speichern unter …“ schreibt das Rezept als JSON, auch schon vor der Bildauswahl. Mit „Öffnen …“ lässt es sich für einen weiteren Stapel bearbeiten. Einstellungen aus einem vorhandenen Rezept wie Metadatenregeln oder eine eigene Namensvorlage je Variante werden beim Bearbeiten mitgeführt. Dieselbe Datei funktioniert in der CLI mit `plan --recipe` und `run --recipe`. [CLI-Beispiele für Rezepte](docs/cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
+
+„Neuer Auftrag“ leert die Bildauswahl. Wenn du danach wieder „Rezepteditor“ wählst, steht dein letzter Entwurf in derselben Sitzung zur Verfügung. „Neu“ im Editor beginnt ein leeres Rezept mit einer PNG-Ausgabe.
+
+### Sitzungsprotokoll
 
 Unter **Protokoll** steht die Datei der laufenden Sitzung. „Protokollordner öffnen“ zeigt sie im Explorer. Jeder App-Start legt eine eigene UTF-8-Datei unter `%LOCALAPPDATA%\de.fxde84.compressiontool\logs\desktop-*.jsonl` an. Die Einträge bleiben nach dem Schließen verfügbar. Sie enthalten UTC-Zeit, Auftragsnummer, Rezeptwahl, lokale Quell- und Zielpfade, Verarbeitungsstatus und konkrete Fehler. Blockierte Ausgaben und Exportfehler werden beim Auftreten geschrieben. Die Dateien bleiben auf dem Rechner.
 
@@ -27,6 +37,8 @@ $ordner = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'de.f
 $sitzung = Get-ChildItem -LiteralPath $ordner -Filter 'desktop-*.jsonl' | Sort-Object Name -Descending | Select-Object -First 1
 Get-Content -LiteralPath $sitzung.FullName -Encoding utf8 -Tail 20 -Wait
 ```
+
+### Windows-App bauen und prüfen
 
 Zum Bauen im Projektordner zusätzlich zu den unten genannten Rust- und Codec-Werkzeugen Node.js 24 verwenden.
 

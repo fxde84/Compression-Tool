@@ -10,12 +10,13 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [features]
-desktop = ["dep:tauri", "tauri/custom-protocol", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:compression-core", "dep:serde_json", "dep:anyhow", "dep:time", "dep:windows-sys"]
+desktop = ["dep:tauri", "tauri/custom-protocol", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:compression-core", "dep:serde_json", "dep:anyhow", "dep:tempfile", "dep:time", "dep:windows-sys"]
 
 [target.'cfg(windows)'.dependencies]
 anyhow = { version = "1", optional = true }
 compression-core = { path = "../../../crates/core", optional = true }
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1", features = ["float_roundtrip"], optional = true }
+tempfile = { version = "3", optional = true }
 time = { version = "0.3", features = ["formatting"], optional = true }
 tauri = { version = "2", optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }

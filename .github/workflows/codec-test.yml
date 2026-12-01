@@ -191,6 +191,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm.cmd run build --prefix apps/desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --release --locked -p compression-desktop --features desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --release --locked -p compression-desktop --features desktop
       - name: Windows-EXE mit Lizenzhinweisen zusammenstellen
         if: runner.os == 'Windows'
@@ -235,7 +237,7 @@ jobs:
             $setup = Start-Process -FilePath $installer -ArgumentList '/silent','/install' -WindowStyle Hidden -PassThru -Wait
             if ($setup.ExitCode) { throw "WebView2-Installation fehlgeschlagen: $($setup.ExitCode)" }
           }
-      - name: Dateiauswahl, Quellensortierung, Ordner, ZIP und Export im Windows-Fenster prüfen
+      - name: Rezepteditor, Dateiauswahl, Ordner, ZIP und Export im Windows-Fenster prüfen
         run: |
           python -m pip install Pillow==13.0.0 playwright==1.58.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

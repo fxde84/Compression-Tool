@@ -9,6 +9,8 @@ mod clipboard;
 mod desktop;
 #[cfg(windows)]
 mod diagnostics;
+#[cfg(windows)]
+mod editor;
 
 fn main() {
     #[cfg(windows)]

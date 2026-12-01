@@ -132,6 +132,88 @@ h1 {
   min-width: 0;
   gap: 14px;
 }
+#recipe-editor {
+  padding: 18px 20px;
+}
+.editor-header,
+.editor-tools,
+.variant-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.editor-header,
+.variant-head {
+  justify-content: space-between;
+}
+.editor-tools button,
+.variant-remove,
+#editor-add {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+#editor-file-status {
+  overflow-wrap: anywhere;
+}
+.editor-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  align-items: end;
+  gap: 9px 12px;
+}
+.editor-fields label {
+  margin: 0;
+  min-width: 0;
+}
+.editor-fields label input:not([type="checkbox"]),
+.editor-fields label select {
+  display: block;
+  margin-top: 4px;
+}
+.editor-global {
+  margin: 16px 0;
+}
+.editor-fields .editor-check {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.editor-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--green);
+}
+#editor-variants {
+  max-height: clamp(265px, 48vh, 550px);
+  overflow: auto;
+  border-block: 1px solid var(--rule);
+}
+.editor-variant {
+  padding: 12px 4px;
+}
+.editor-variant + .editor-variant {
+  border-top: 1px solid var(--rule);
+}
+.variant-head {
+  margin-bottom: 10px;
+}
+.variant-head h3 {
+  font-size: 14px;
+}
+.variant-remove {
+  color: var(--muted);
+}
+#editor-add {
+  margin-top: 12px;
+}
+#editor-issue,
+#editor-file-status.editor-file-error {
+  color: #983f34;
+}
 .source-head {
   display: flex;
   align-items: baseline;

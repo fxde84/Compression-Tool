@@ -1,0 +1,322 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { bindNameTokens } from "./name-tokens";
+
+type SizeMode = "original" | "width" | "height" | "percent" | "short_edge" | "long_edge" | "box";
+type Measure = "width" | "height" | "percent" | "length";
+interface Size extends Partial<Record<Measure, number | null>> {
+  mode: Exclude<SizeMode, "original">;
+  fit?: string;
+}
+interface Resize {
+  size: Size;
+  resampling?: string;
+  allow_upscale?: boolean;
+  metadata?: object;
+}
+interface Variant {
+  format?: string | null;
+  folder?: string;
+  name?: string | null;
+  resize?: Resize | null;
+  quality?: number | null;
+}
+interface RecipeDraft {
+  schema_version: number;
+  name?: string | null;
+  batch_title?: string | null;
+  preserve_folders?: boolean;
+  outputs: Variant[];
+}
+
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const fresh = (): RecipeDraft => ({ schema_version: 1, outputs: [{ format: "png" }] });
+const measures: Record<SizeMode, Measure[]> = {
+  original: [], width: ["width"], height: ["height"], percent: ["percent"],
+  short_edge: ["length"], long_edge: ["length"], box: ["width", "height"],
+};
+const captions: Record<Measure, string> = { width: "Breite", height: "Höhe", length: "Kantenlänge", percent: "Prozentangabe" };
+const lossyFormats = ["", "jpg", "jpeg", "jpe", "webp", "heic", "heif", "avif", "gif"];
+function isJpeg(format?: string | null) {
+  return ["jpg", "jpeg", "jpe"].includes(format ?? "");
+}
+
+export function createRecipeEditor(
+  onChange: () => void,
+  withDialog: (action: () => Promise<void>) => Promise<void>,
+) {
+  const name = byId<HTMLInputElement>("editor-name");
+  const batchTitle = byId<HTMLInputElement>("editor-batch-title");
+  const batchLabel = byId("editor-batch-label");
+  const preserve = byId<HTMLInputElement>("editor-preserve");
+  const variants = byId("editor-variants");
+  const template = byId<HTMLTemplateElement>("variant-template");
+  const save = byId<HTMLButtonElement>("editor-save");
+  const fileStatus = byId("editor-file-status");
+  const issue = byId("editor-issue");
+  let draft = fresh();
+  let filePath = "";
+  let dirty = false;
+  const pausedResize = new WeakMap<Variant, { resize: Resize; quality?: number; format?: string | null }>();
+
+  function showBatchTitle() {
+    const usesTitle = (pattern?: string | null) => pattern?.match(/{{|}}|{[^{}]*}/g)?.includes("{batch_title}");
+    batchLabel.hidden = draft.batch_title == null && document.activeElement !== batchTitle &&
+      !usesTitle(draft.name) && !draft.outputs.some(variant => usesTitle(variant.name));
+  }
+
+  function showFileStatus() {
+    fileStatus.textContent = filePath ? filePath + (dirty ? " · Ungespeicherte Änderungen" : "") : "Ungespeichertes Rezept";
+    fileStatus.classList.remove("editor-file-error");
+  }
+
+  function fileDialog(action: () => Promise<void>) {
+    return withDialog(async () => {
+      try {
+        await action();
+      } catch (error) {
+        showFileStatus();
+        fileStatus.textContent += " · " + (error instanceof Error ? error.message : String(error));
+        fileStatus.classList.add("editor-file-error");
+        throw error;
+      }
+    });
+  }
+
+  function validate() {
+    let message = "";
+    for (const [i, variant] of draft.outputs.entries()) {
+      const size = variant.resize?.size;
+      const mode = size?.mode ?? "original";
+      for (const key of measures[mode]) {
+        const n = size?.[key];
+        if (n == null || !Number.isFinite(n) || n <= 0 ||
+            (key !== "percent" && (!Number.isInteger(n) || n > 65535))) {
+          message = captions[key] + (key === "percent" ? " muss größer als null sein." : " benötigt eine ganze Zahl von 1 bis 65.535 Pixeln.");
+          break;
+        }
+      }
+      if (!message && variant.quality != null) {
+        const min = isJpeg(variant.format) ? 1 : 0;
+        const field = variants.children[i].querySelector<HTMLInputElement>(".variant-quality")!;
+        if (!lossyFormats.includes(variant.format ?? ""))
+          message = "Das gewählte Format wird verlustfrei geschrieben. Bitte den Qualitätswert leeren.";
+        else if (field.validity.badInput || !Number.isInteger(variant.quality) || variant.quality < min || variant.quality > 100)
+          message = "Bitte eine ganzzahlige Qualität von " + min + " bis 100 eingeben.";
+      } else if (!message && isJpeg(variant.format) && size) {
+        message = "Die JPEG-Neukodierung benötigt eine ausdrücklich gewählte Qualität von 1 bis 100.";
+      }
+      if (message) {
+        message = "Variante " + (i + 1) + " · " + message;
+        break;
+      }
+    }
+    issue.textContent = message;
+    issue.hidden = !message;
+    save.disabled = !!message;
+  }
+
+  function edited() {
+    dirty = true;
+    showFileStatus();
+    showBatchTitle();
+    validate();
+    onChange();
+  }
+
+  function renderVariant(variant: Variant, index: number) {
+    const section = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const field = <T extends HTMLElement>(cls: string) => section.querySelector<T>(".variant-" + cls)!;
+    const folder = field<HTMLInputElement>("folder");
+    const format = field<HTMLSelectElement>("format");
+    const mode = field<HTMLSelectElement>("mode");
+    const fit = field<HTMLSelectElement>("fit");
+    const filter = field<HTMLSelectElement>("filter");
+    const upscale = field<HTMLInputElement>("upscale");
+    const quality = field<HTMLInputElement>("quality");
+    const hint = field("hint");
+    const heading = "Variante " + (index + 1);
+    section.querySelector("h3")!.textContent = heading;
+    section.setAttribute("aria-label", heading);
+    const remove = field<HTMLButtonElement>("remove");
+    remove.setAttribute("aria-label", heading + " entfernen");
+    remove.disabled = draft.outputs.length === 1;
+    remove.onclick = () => {
+      draft.outputs.splice(index, 1);
+      render();
+      edited();
+    };
+
+    // Imported aliases keep their exact recipe spelling until the user chooses a different format.
+    if (variant.format && !Array.from(format.options).some(option => option.value === variant.format))
+      format.add(new Option(variant.format.toUpperCase(), variant.format));
+    format.value = variant.format ?? "";
+    folder.value = variant.folder ?? "";
+    folder.oninput = () => {
+      if (folder.value) variant.folder = folder.value;
+      else delete variant.folder;
+      edited();
+    };
+    function qualityNeedsResize() {
+      return lossyFormats.includes(variant.format ?? "") && variant.format !== "webp";
+    }
+
+    function applyQualityAtOriginalSize() {
+      if (variant.resize || !qualityNeedsResize() || variant.quality == null ||
+          !Number.isInteger(variant.quality) || variant.quality < (isJpeg(variant.format) ? 1 : 0) || variant.quality > 100)
+        return false;
+      variant.resize = { ...pausedResize.get(variant)?.resize, size: { mode: "percent", percent: 100 } };
+      pausedResize.delete(variant);
+      return true;
+    }
+
+    function syncSizeFields() {
+      const resize = variant.resize;
+      const current = resize?.size.mode ?? "original";
+      mode.value = current;
+      for (const key of ["width", "height", "percent", "length"] as const) {
+        const control = field<HTMLInputElement>(key);
+        control.parentElement!.hidden = !measures[current].includes(key);
+        const number = resize?.size[key];
+        control.value = number == null ? "" : String(number);
+        control.oninput = () => {
+          variant.resize!.size[key] = Number.isFinite(control.valueAsNumber) ? control.valueAsNumber : null;
+          syncHint();
+          edited();
+        };
+      }
+      fit.parentElement!.hidden = current !== "box";
+      fit.value = resize?.size.fit ?? "contain";
+      filter.parentElement!.hidden = !resize;
+      filter.value = resize?.resampling ?? "smooth";
+      upscale.parentElement!.hidden = !resize;
+      upscale.checked = resize?.allow_upscale ?? false;
+      quality.parentElement!.hidden = !lossyFormats.includes(variant.format ?? "") && variant.quality == null;
+      quality.min = isJpeg(variant.format) ? "1" : "0";
+      quality.placeholder = isJpeg(variant.format) && resize ? "1–100 erforderlich" : "Ohne Qualitätswert";
+      quality.value = variant.quality == null ? "" : String(variant.quality);
+      syncHint();
+    }
+
+    function syncHint() {
+      const resize = variant.resize;
+      const notes = [];
+      if (isJpeg(variant.format) && !resize)
+        notes.push("JPEG-Originale lassen sich ohne Qualitätswert optimieren. Eine Qualität von 1 bis 100 wählt die Neukodierung bei 100 %.");
+      if (resize?.size.mode === "percent" && resize.size.percent === 100 && variant.quality != null)
+        notes.push("Die gewählte Qualität kodiert das Bild in Originalmaßen neu.");
+      if (resize?.metadata && Object.keys(resize.metadata).length)
+        notes.push("„Originalgröße“ schaltet die Skalierungs- und Metadatenregeln aus. Mit 100 % bleiben sie aktiv.");
+      const paused = pausedResize.get(variant);
+      if (paused?.resize.metadata && Object.keys(paused.resize.metadata).length)
+        notes.push("Die Metadatenregeln der Skalierung sind ausgeschaltet. Ein Wechsel zu einem Größenmodus übernimmt sie wieder.");
+      if (paused?.quality != null && paused.format === variant.format)
+        notes.push("Für die Originaloptimierung ist die verlustbehaftete Qualität ausgeschaltet.");
+      if (variant.name) notes.push("Eigene Namensvorlage dieser Variante · " + variant.name);
+      hint.textContent = notes.join(" ");
+      hint.hidden = !notes.length;
+    }
+    format.onchange = () => {
+      if (format.value) variant.format = format.value;
+      else delete variant.format;
+      applyQualityAtOriginalSize();
+      syncSizeFields();
+      edited();
+    };
+    mode.onchange = () => {
+      const next = mode.value as SizeMode;
+      if (next === "original") {
+        if (variant.resize) {
+          const quality = qualityNeedsResize() ? variant.quality ?? undefined : undefined;
+          pausedResize.set(variant, { resize: variant.resize, quality, format: variant.format });
+          if (quality != null) delete variant.quality;
+          delete variant.resize;
+        }
+      } else {
+        const paused = pausedResize.get(variant);
+        const previous = variant.resize ?? paused?.resize;
+        const size: Size = previous?.size.mode === next ? previous.size : { mode: next };
+        for (const key of measures[next]) size[key] ??= previous?.size[key] ?? (key === "percent" ? 100 : 512);
+        variant.resize = { ...previous, size };
+        if (paused?.quality != null && paused.format === variant.format && variant.quality == null)
+          variant.quality = paused.quality;
+        pausedResize.delete(variant);
+      }
+      syncSizeFields();
+      edited();
+    };
+    fit.onchange = () => { variant.resize!.size.fit = fit.value; edited(); };
+    filter.onchange = () => { variant.resize!.resampling = filter.value; edited(); };
+    upscale.onchange = () => { variant.resize!.allow_upscale = upscale.checked; edited(); };
+    quality.oninput = () => {
+      if (!quality.value && !quality.validity.badInput) delete variant.quality;
+      else variant.quality = quality.valueAsNumber;
+      if (applyQualityAtOriginalSize()) syncSizeFields();
+      else syncHint();
+      edited();
+    };
+    syncSizeFields();
+    return section;
+  }
+
+  function render() {
+    name.value = draft.name ?? "";
+    batchTitle.value = draft.batch_title ?? "";
+    showBatchTitle();
+    preserve.checked = draft.preserve_folders ?? true;
+    variants.replaceChildren(...draft.outputs.map(renderVariant));
+    showFileStatus();
+    validate();
+  }
+
+  function reset() {
+    draft = fresh();
+    filePath = "";
+    dirty = false;
+    render();
+  }
+
+  name.oninput = () => {
+    if (name.value) draft.name = name.value;
+    else delete draft.name;
+    edited();
+  };
+  batchTitle.oninput = () => {
+    if (batchTitle.value) draft.batch_title = batchTitle.value;
+    else delete draft.batch_title;
+    edited();
+  };
+  batchTitle.onblur = showBatchTitle;
+  bindNameTokens(name, byId<HTMLSelectElement>("name-token"));
+  preserve.onchange = () => { draft.preserve_folders = preserve.checked; edited(); };
+  byId("editor-new").onclick = () => { reset(); onChange(); };
+  byId("editor-add").onclick = () => {
+    let number = draft.outputs.length + 1;
+    const folders = new Set(draft.outputs.map(v => v.folder?.toLowerCase()));
+    while (folders.has("variante-" + number)) number++;
+    draft.outputs.push({ format: "png", folder: "Variante-" + number });
+    render();
+    edited();
+    variants.lastElementChild!.querySelector<HTMLInputElement>(".variant-folder")!.focus();
+  };
+  byId("editor-open").onclick = () => fileDialog(async () => {
+    const path = await open({ title: "Rezept zum Bearbeiten öffnen", multiple: false,
+      filters: [{ name: "JSON-Rezept", extensions: ["json"] }] });
+    if (!path) return;
+    const loaded = await invoke<RecipeDraft>("read_editor_recipe", { path });
+    draft = loaded;
+    filePath = path;
+    dirty = false;
+    render();
+    onChange();
+  });
+  save.onclick = () => fileDialog(async () => {
+    const path = await invoke<string | null>("save_editor_recipe", { draft });
+    if (!path) return;
+    filePath = path;
+    dirty = false;
+    showFileStatus();
+  });
+  render();
+  return { get draft() { return draft; }, get valid() { return issue.hidden; } };
+}
