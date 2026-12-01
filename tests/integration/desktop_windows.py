@@ -573,6 +573,157 @@ def byte_label(count):
     return f"{count:,} Byte".replace(",", ".")
 
 
+def editor_output_options(page, app, cli, root):
+    root.mkdir()
+    # A small photo produces a genuinely larger 160px variant. Only these private
+    # fixture copies may be affected by the recipe's original action.
+    raw = root / "Ausschnitt.png"
+    with Image.open(PHOTO) as photo:
+        photo.crop((48, 64, 80, 88)).save(raw, compress_level=0)
+    album = root / "Quellordner"
+    album.mkdir()
+    original = album / "Foto.png"
+    invoke(cli, "run", raw, original)
+    data = original.read_bytes()
+    archive = root / "ZIP" / "Album.zip"
+    archive.parent.mkdir()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Album/Foto.png", data)
+        z.comment = b"x" * 60000  # Compare against a member's size, independently of the ZIP size.
+    archive_bytes = archive.read_bytes()
+
+    page.locator("#source").fill(str(album))
+    page.locator("#recipe").select_option("editor")
+    page.locator("#editor-new").click()
+    use_input = page.locator("#editor-use-input-folder")
+    skip = page.locator("#editor-skip-if-larger")
+    action = page.locator("#editor-original-action")
+    variants = page.locator(".editor-variant")
+    expect(use_input).not_to_be_checked()
+    expect(skip).not_to_be_checked()
+    expect(action).to_have_value("keep")
+    expect(variants.first.locator(".variant-skip-if-larger")).to_have_value("")
+    preview(page)
+    default_recipe = root / "Standard.json"
+    write_json(default_recipe, {"schema_version": 1, "outputs": [{"format": "png"}]})
+    default_dest = album / "Export"
+    check_preview(page, invoke(cli, "plan", "--recipe", default_recipe, "--input", album, "--output", default_dest), default_dest)
+    assert Path(page.locator("#base").inner_text().split(" · ", 1)[1]) == default_dest
+    use_input.check()
+    expect(page.locator("#run")).to_be_disabled()
+    skip.check()
+    action.select_option("delete")
+    folders = ["Wie im Rezept", "Immer schreiben", "Groessere auslassen"]
+    for i, (name, override) in enumerate(zip(folders, ["", "false", "true"], strict=True)):
+        if i:
+            page.locator("#editor-add").click()
+        variant = variants.nth(i)
+        variant.locator(".variant-folder").fill(name)
+        variant.locator(".variant-mode").select_option("width")
+        variant.locator(".variant-width").fill("160")
+        variant.locator(".variant-upscale").check()
+        variant.locator(".variant-skip-if-larger").select_option(override)
+    saved = root / "Ausgaberegeln.json"
+    editor_dialog(page, app, "editor-save", saved)
+    settings = json.loads(saved.read_bytes())
+    assert settings["use_input_folder"] is True and settings["skip_if_larger"] is True
+    assert settings["original_action"] == "delete"
+    assert [v.get("skip_if_larger") for v in settings["outputs"]] == [None, False, True]
+    assert "skip_if_larger" not in settings["outputs"][0]
+    page.locator("#editor-new").click()
+    editor_dialog(page, app, "editor-open", saved)
+    expect(use_input).to_be_checked()
+    expect(skip).to_be_checked()
+    expect(action).to_have_value("delete")
+    expect(variants).to_have_count(3)
+    for variant, value in zip(variants.all(), ["", "false", "true"], strict=True):
+        expect(variant.locator(".variant-skip-if-larger")).to_have_value(value)
+
+    def compare(source, base, automatic, config):
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill("" if automatic else str(base))
+        recipe = root / "CLI-Vergleich.json"
+        write_json(recipe, config)
+        args = ["--recipe", recipe, "--input", source]
+        plan = invoke(cli, "plan", *args, *([] if automatic else ["--output", base]))
+        preview(page)
+        rows = check_preview(page, plan, base)
+        assert Path(page.locator("#base").inner_text().split(" · ", 1)[1]) == base
+        rendered = page.locator("#rows tr")
+        flags = [v.get("skip_if_larger", config["skip_if_larger"]) for v in config["outputs"]]
+        assert [p.get("skip_if_larger", False) for p in rows] == flags
+        for i, enabled in enumerate(flags):
+            expect(rendered.nth(i).locator(".size-rule")).to_have_count(int(enabled))
+        reference = root / ("CLI-" + base.name)
+        if source.is_dir():
+            ref_source = reference / "Original"
+            ref_source.mkdir(parents=True)
+            (ref_source / original.name).write_bytes(data)
+        else:
+            ref_source = source
+        reference_dest = reference / "Ausgabe"
+        retained = config["original_action"] == "delete" and any(flags)
+        report = invoke(cli, "run", "--recipe", recipe, "--input", ref_source, "--output", reference_dest,
+                        code=1 if retained else 0)
+        assert report["status"] == ("partial" if retained else "completed")
+        page.locator("#run").click()
+        expect(page.locator("#view-title")).to_have_text("Exportergebnis", timeout=30000)
+        expect(page.locator("#summary")).to_contain_text("Teilweise abgeschlossen" if retained else "Export abgeschlossen")
+        sizes = []
+        for i, (row, name, blocked) in enumerate(zip(report["outputs"], folders, flags, strict=True)):
+            path = base / name / original.name
+            assert row["output_bytes"] > len(data), row
+            if blocked:
+                assert row["status"] == "skipped" and row["reason"] == "larger_than_original"
+                assert not path.exists()
+                expect(rendered.nth(i).locator(".flag")).to_have_text("Übersprungen")
+                expect(rendered.nth(i).locator(".size-candidate")).to_contain_text(byte_label(row["output_bytes"]))
+                sizes.append((len(data), None))
+            else:
+                assert row["verified"] and row["output_bytes"] == path.stat().st_size
+                check_images(path, reference_dest / name / original.name)
+                sizes.append((len(data), path.stat().st_size))
+        check_size_display(page, len(data), sizes)
+        if config["original_action"] == "delete":
+            result, = report["original_actions"]
+            if any(flags):
+                assert result["status"] == "retained" and (source / original.name).read_bytes() == data
+                expect(page.locator("#actions")).to_contain_text("Original behalten")
+            else:
+                assert result["status"] == "applied" and not (source / original.name).exists()
+                expect(page.locator("#actions")).to_contain_text("Dauerhaft gelöscht")
+        assert archive.read_bytes() == archive_bytes
+
+    compare(album, album, True, settings)
+    page.locator("#source").fill(str(archive))
+    for invalid in ("delete", "replace", "trash"):
+        action.select_option(invalid)
+        write_json(default_recipe, {**settings, "original_action": invalid})
+        error = invoke(cli, "plan", "--recipe", default_recipe, "--input", archive, code=1)
+        assert "nur Behalten" in json.dumps(error, ensure_ascii=False), error
+        page.locator("#preview").click()
+        expect(page.locator("#notice")).to_contain_text("nur Behalten")
+        expect(page.locator("#run")).to_be_disabled()
+        assert not any((archive.parent / folder).exists() for folder in folders)
+    action.select_option("keep")
+    compare(archive, archive.parent, True, {**settings, "original_action": "keep"})
+    skip.uncheck()
+    compare(archive, root / "Anderes ZIP-Ziel", False,
+            {**settings, "original_action": "keep", "skip_if_larger": False})
+
+    second_album = root / "Wegwerfkopie"
+    second_album.mkdir()
+    (second_album / original.name).write_bytes(data)
+    action.select_option("delete")
+    variants.last.locator(".variant-skip-if-larger").select_option("")
+    final = json.loads(saved.read_bytes())
+    final["skip_if_larger"] = False
+    del final["outputs"][-1]["skip_if_larger"]
+    compare(second_album, root / "Anderes Ordnerziel", False, final)
+    assert original.read_bytes() == data
+    page.locator("#reset").click()
+
+
 def change_label(before, after):
     difference = after - before
     percent = Decimal(100 * abs(difference)) / before
@@ -1109,6 +1260,7 @@ def main():
             expect(page.locator("#preview")).to_be_disabled()
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")
+            editor_output_options(page, process, args.cli.resolve(), root / "Ausgabeoptionen")
             copyright_editor(page, process, args.cli.resolve(), root / "Copyright", args.test_clipboard)
             exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")
             selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)

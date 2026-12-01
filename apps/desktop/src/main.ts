@@ -2,10 +2,9 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { createRecipeEditor, pngPresets } from "./editor";
+import { createRecipeEditor, pngPresets, type OriginalAction } from "./editor";
 import "./style.css";
 
-type Action = "keep" | "replace" | "trash" | "delete";
 interface CopyrightChange {
   before: string | null;
   after: string;
@@ -19,6 +18,7 @@ interface PlanRow {
   archive_member?: string;
   destination: string;
   destination_exists: boolean;
+  skip_if_larger?: boolean;
   width: number;
   height: number;
   resize?: { output_width: number; output_height: number };
@@ -26,7 +26,7 @@ interface PlanRow {
 }
 interface Preview {
   id: number;
-  plan: { output_root: string; inputs: { original_action: Action; outputs: PlanRow[] }[] };
+  plan: { output_root: string; inputs: { original_action: OriginalAction; outputs: PlanRow[] }[] };
 }
 interface SourceRow {
   name: string;
@@ -63,7 +63,7 @@ interface ResultRow {
 }
 interface Original {
   source: string;
-  action: Action;
+  action: OriginalAction;
   status: string;
   reason: string;
 }
@@ -108,7 +108,7 @@ const percentages = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 })
 const pngColorNames: Record<string, string> = {
   Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
 };
-const actionNames: Record<Action, string> = {
+const actionNames: Record<OriginalAction, string> = {
   keep: "Behalten",
   replace: "Ersetzen",
   trash: "Papierkorb",
@@ -524,6 +524,7 @@ function showPlan(view: Preview) {
         flag(status, "Ersetzt Original", "warn");
       else if (p.destination_exists) flag(status, "Ziel belegt", "warn");
       else flag(status, "Geplant");
+      if (p.skip_if_larger) status.append(part("span", "Größere Ausgabe überspringen", "detail size-rule"));
       rows.append(tr);
     }
   }

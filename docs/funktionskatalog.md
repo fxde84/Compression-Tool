@@ -100,6 +100,8 @@ Der Abnahmetest erzeugt 1.000 JPEGs in zehn Ordnern, darunter Fotos mit fehlende
 
 **Abnahme der Originalaktionen.** Entbehrliche Fotokopien prüfen die drei Aktionen, die Pixelwerte aller Varianten und den Rückweg aus dem Systempapierkorb bis zum bytegleichen Foto. Weitere Tests entfernen eine fertige Ausgabe, verändern sie bei gleicher Dateigröße oder ändern die Quelle vor der Abschlussprüfung. [CLI-Referenztest](../tests/integration/original_actions_cli.py) · [Prüfungen am Dateisystem](../crates/core/src/originals.rs)
 
+**Windows-Rezepteditor.** Zielbasis, Größenregel und Originalaktion lassen sich im Fenster einstellen, als CLI-Rezept speichern und wieder öffnen. Eine Variante kann die Größenregel des Rezepts übernehmen oder ausdrücklich überschreiben. Die Vorschau zeigt die Zielbasis, die wirksame Größenregel je Ausgabe und die gewählte Originalaktion. [Bedienung](../README.md#ausgabeordner-dateigröße-und-originale-im-rezept) · [Vergleich von Fenster und CLI](../tests/integration/desktop_windows.py)
+
 **Regel für unvollständige Exporte.** Erst wenn alle gewünschten Varianten einer Quelle geschrieben und geprüft sind, wird die gewählte Aktion am Original ausgeführt. Bei Abbruch, übersprungenen Zielen oder Fehlern bleibt die betroffene Quelle erhalten.
 
 ### Aktionen nach dem Export

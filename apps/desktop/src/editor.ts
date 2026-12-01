@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { bindNameTokens } from "./name-tokens";
 
 type SizeMode = "original" | "width" | "height" | "percent" | "short_edge" | "long_edge" | "box";
+export type OriginalAction = "keep" | "replace" | "trash" | "delete";
 type Measure = "width" | "height" | "percent" | "length";
 export const pngPresets = new Map([
   ["smallest_pixel_exact", "Kleinste pixelgleiche PNG"],
@@ -19,6 +20,7 @@ interface Resize {
   metadata?: object;
 }
 interface Variant {
+  skip_if_larger?: boolean | null;
   format?: string | null;
   preset?: string | null;
   folder?: string;
@@ -28,6 +30,9 @@ interface Variant {
 }
 interface RecipeDraft {
   schema_version: number;
+  use_input_folder?: boolean;
+  skip_if_larger?: boolean;
+  original_action?: OriginalAction;
   name?: string | null;
   batch_title?: string | null;
   preserve_folders?: boolean;
@@ -55,6 +60,11 @@ export function createRecipeEditor(
   const batchTitle = byId<HTMLInputElement>("editor-batch-title");
   const batchLabel = byId("editor-batch-label");
   const preserve = byId<HTMLInputElement>("editor-preserve");
+  const useInputFolder = byId<HTMLInputElement>("editor-use-input-folder");
+  const skipIfLarger = byId<HTMLInputElement>("editor-skip-if-larger");
+  const originalAction = byId<HTMLSelectElement>("editor-original-action");
+  const originalHint = byId("editor-original-hint");
+  const replaceHint = byId("editor-replace-hint");
   const variants = byId("editor-variants");
   const template = byId<HTMLTemplateElement>("variant-template");
   const save = byId<HTMLButtonElement>("editor-save");
@@ -81,6 +91,12 @@ export function createRecipeEditor(
   function showFileStatus() {
     fileStatus.textContent = filePath ? filePath + (dirty ? " · Ungespeicherte Änderungen" : "") : "Ungespeichertes Rezept";
     fileStatus.classList.remove("editor-file-error");
+  }
+
+  function showOriginalAction() {
+    originalAction.value = draft.original_action ?? "keep";
+    originalHint.hidden = originalAction.value === "keep";
+    replaceHint.hidden = originalAction.value !== "replace";
   }
 
   function fileDialog(action: () => Promise<void>) {
@@ -154,6 +170,7 @@ export function createRecipeEditor(
     const filter = field<HTMLSelectElement>("filter");
     const upscale = field<HTMLInputElement>("upscale");
     const quality = field<HTMLInputElement>("quality");
+    const skip = field<HTMLSelectElement>("skip-if-larger");
     const hint = field("hint");
     const heading = "Variante " + (index + 1);
     section.querySelector("h3")!.textContent = heading;
@@ -172,6 +189,12 @@ export function createRecipeEditor(
       format.add(new Option(variant.format.toUpperCase(), variant.format));
     format.value = variant.format ?? "";
     folder.value = variant.folder ?? "";
+    skip.value = variant.skip_if_larger == null ? "" : String(variant.skip_if_larger);
+    skip.onchange = () => {
+      if (skip.value === "") delete variant.skip_if_larger;
+      else variant.skip_if_larger = skip.value === "true";
+      edited();
+    };
     folder.oninput = () => {
       if (folder.value) variant.folder = folder.value;
       else delete variant.folder;
@@ -301,6 +324,9 @@ export function createRecipeEditor(
     batchTitle.value = draft.batch_title ?? "";
     showBatchTitle();
     preserve.checked = draft.preserve_folders ?? true;
+    useInputFolder.checked = draft.use_input_folder ?? false;
+    skipIfLarger.checked = draft.skip_if_larger ?? false;
+    showOriginalAction();
     byId("editor-title").textContent = editorMode === "copyright" ? "Copyright in Fotos eintragen" : "Rezepteditor";
     copyrightEnabled.checked = !!draft.copyright;
     copyrightFields.hidden = !draft.copyright;
@@ -358,6 +384,13 @@ export function createRecipeEditor(
   batchTitle.onblur = showBatchTitle;
   bindNameTokens(name, byId<HTMLSelectElement>("name-token"));
   preserve.onchange = () => { draft.preserve_folders = preserve.checked; edited(); };
+  useInputFolder.onchange = () => { draft.use_input_folder = useInputFolder.checked; edited(); };
+  skipIfLarger.onchange = () => { draft.skip_if_larger = skipIfLarger.checked; edited(); };
+  originalAction.onchange = () => {
+    draft.original_action = originalAction.value as OriginalAction;
+    showOriginalAction();
+    edited();
+  };
   byId("editor-new").onclick = () => { reset(); onChange(); };
   byId("editor-add").onclick = () => {
     let number = draft.outputs.length + 1;

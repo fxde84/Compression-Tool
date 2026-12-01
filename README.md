@@ -28,6 +28,12 @@ Im Rezeptmenü „Rezepteditor“ wählen und für jede gewünschte Ausgabe eine
 
 „Neuer Auftrag“ leert die Bildauswahl. Wenn du danach wieder „Rezepteditor“ wählst, steht dein letzter Entwurf in derselben Sitzung zur Verfügung. „Neu“ im Editor beginnt ein leeres Rezept mit einer PNG-Ausgabe.
 
+### Ausgabeordner, Dateigröße und Originale im Rezept
+
+- **Eingabeordner als Ziel.** Lass das Feld „Zielordner“ leer und aktiviere die Option im Rezepteditor. Beim Ordnerimport landen die Varianten im gewählten Quellordner, beim ZIP neben dem Archiv. Ein ausdrücklich gewählter Zielordner hat Vorrang.
+- **Größere Ausgaben überspringen.** Die Einstellung gilt für das ganze Rezept und lässt sich je Variante ändern. Gleich große und kleinere Ausgaben werden gespeichert. Beim ZIP vergleicht die App mit der Größe des entpackten Bildes. Die Vorschau kennzeichnet die betroffenen Varianten. Bei einer übersprungenen Ausgabe nennt das Ergebnis die Größe der verworfenen Datei.
+- **Originaldateien.** Neue Rezepte behalten die Quellen. Bei „Ersetzen“ muss genau eine Variante auf den ursprünglichen Dateipfad zeigen. „Papierkorb“ und „Dauerhaft löschen“ setzen voraus, dass alle Varianten der jeweiligen Quelle erfolgreich geschrieben und geprüft wurden. ZIP-Einträge unterstützen ausschließlich „Behalten“. [Regeln für Originaldateien](docs/cli.md#umgang-mit-originaldateien)
+
 ### Kleinste pixelgleiche PNG
 
 Wähle im Rezeptmenü **Kleinste pixelgleiche PNG**, um statische PNGs in Originalgröße zu optimieren. Die App probiert mehrere Kodierungen und übernimmt die kleinste geprüfte Datei. Auch die Farbwerte vollständig transparenter Pixel bleiben erhalten. Bei Logos mit wenigen Farben kann eine exakte Palette besonders viel Platz sparen.

@@ -122,7 +122,19 @@
                 <select id="name-token" aria-label="Namensbaustein einfügen"></select>
                 <label id="editor-batch-label" hidden>Stapeltitel (optional)<input id="editor-batch-title" /></label>
                 <label class="editor-check"><input type="checkbox" id="editor-preserve" />Unterordner der Quellen erhalten</label>
+                <label class="editor-check"><input type="checkbox" id="editor-use-input-folder" />Eingabeordner als Standardziel verwenden</label>
+                <label class="editor-check"><input type="checkbox" id="editor-skip-if-larger" />Ausgaben größer als die Quelldatei überspringen</label>
+                <label>Originaldateien nach dem Export<select id="editor-original-action" aria-describedby="editor-original-hint">
+                  <option value="keep">Behalten</option>
+                  <option value="replace">Durch eine Ausgabe ersetzen</option>
+                  <option value="trash">In den Papierkorb verschieben</option>
+                  <option value="delete">Dauerhaft löschen</option>
+                </select></label>
               </div>
+              <p id="editor-original-hint" class="hint" hidden>
+                <span id="editor-replace-hint" hidden>Zum Ersetzen muss genau eine Variante denselben Zielpfad wie das Original haben.</span>
+                Die Aktion erfolgt pro Original, sobald alle zugehörigen Ausgaben erfolgreich geprüft sind. Bei ZIP-Quellen ist nur „Behalten“ möglich.
+              </p>
               <div id="editor-variants"></div>
               <button type="button" id="editor-add">Variante hinzufügen</button>
               <p id="editor-issue" class="hint" role="status" hidden></p>
@@ -163,6 +175,11 @@
                 </select></label>
                 <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
                 <label>Qualität (verlustbehaftet)<input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
+                <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
+                  <option value="">Rezeptregel übernehmen</option>
+                  <option value="true">Überspringen</option>
+                  <option value="false">Trotzdem ausgeben</option>
+                </select></label>
               </div>
               <p class="variant-hint hint" hidden></p>
             </section>
