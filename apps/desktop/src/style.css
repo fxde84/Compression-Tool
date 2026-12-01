@@ -230,13 +230,23 @@ h1 {
 }
 .source-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 12px;
   padding: 15px 20px;
 }
+.source-filter {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 0 auto;
+}
+.source-filter select {
+  width: auto;
+}
 #source-status {
+  flex-basis: 100%;
   color: var(--muted);
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -274,6 +284,23 @@ h1 {
 #source-list td {
   padding-block: 8px;
   line-height: 1.45;
+}
+.source-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font: inherit;
+  margin: 0;
+  cursor: pointer;
+}
+.source-choice input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  align-self: flex-start;
+  flex: none;
+  accent-color: var(--green);
 }
 .archive-path,
 .archive-member {

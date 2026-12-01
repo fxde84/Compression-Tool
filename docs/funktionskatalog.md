@@ -68,6 +68,8 @@ Beim 192 × 192 Pixel großen Referenzfoto ergab der lokale Lauf mit dem schnell
 
 ### Windows-Oberfläche für den Stapel-Export
 
+Die Auftragsliste unterstützt die Abwahl einzelner Quellen und einen Dateiformatfilter. Für den Export zählen die Häkchen im aktuellen Filter. Der Quellpfad bzw. der vollständige ZIP-Eintragsname unterscheidet gleichnamige Bilder. Änderungen an der Auswahl erfordern eine neue Vorschau. Die CLI kann dieselbe Auswahl für Ordner und ZIP übernehmen. [CLI-Aufrufe](cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
+
 Die Tauri-Oberfläche nimmt einzelne Bilder, einen Ordner oder ein ZIP per Drag-and-drop und Dateiauswahl an. Im Explorer kopierte Bilder lassen sich mit Strg+V zum selben Auftrag hinzufügen. Weitere Bilder ergänzen die Auswahl in der Reihenfolge des Hinzufügens. Nach jeder Ergänzung ist eine neue Vorschau erforderlich. Mitgelieferte und eigene JSON-Rezepte nutzen für Vorschau und Export den CLI-Bildkern. Der native Teil hält den geprüften Plan bis zum Start fest. Bei einem Teilfehler nennt der Bericht die betroffenen Dateien und den Ausgang der Originalaktion.
 
 Das lokale Sitzungsprotokoll ist bereits während der Vorschau lesbar. Jede blockierte Variante erhält einen Eintrag mit Quelle, Ziel und Ursache. Beim Export werden die einzelnen Ausgaben, Originalaktionen und das Gesamtergebnis mit derselben Auftragsnummer protokolliert. Die Windows-Abnahme liest die Datei bei geöffnetem Fenster, nach einer blockierten Vier-Breiten-Vorschau, nach einem Teilfehler und nach dem Beenden der App.

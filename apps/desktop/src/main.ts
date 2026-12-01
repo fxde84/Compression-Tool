@@ -26,9 +26,11 @@ interface PlanRow {
 }
 interface Preview {
   id: number;
+  source_keys: string[] | null;
   plan: { output_root: string; inputs: { original_action: OriginalAction; outputs: PlanRow[] }[] };
 }
 interface SourceRow {
+  selection_key: string;
   name: string;
   source: string;
   archive_member?: string | null;
@@ -100,6 +102,7 @@ const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElem
 const input = (id: string) => el<HTMLInputElement>(id);
 const button = (id: string) => el<HTMLButtonElement>(id);
 const recipe = el<HTMLSelectElement>("recipe");
+const sourceFormat = el<HTMLSelectElement>("source-format");
 const completionEnd = el<HTMLSelectElement>("completion-end");
 const table = el<HTMLTableSectionElement>("rows");
 const meter = el<HTMLProgressElement>("progress");
@@ -128,8 +131,11 @@ let logAvailable = false;
 const selectedFiles = new Map<string, string>();
 let readingClipboard = false;
 let sourceRows: SourceRow[] = [];
+const uncheckedSources = new Set<string>();
+let sourceMessage: string | undefined;
 let sortOrder: { column: SortColumn; ascending: boolean } | undefined;
 const collator = new Intl.Collator("de", { numeric: true });
+const formatAliases: Record<string, string> = { jpg: "jpeg", jpe: "jpeg", tif: "tiff", heif: "heic" };
 let listRequest = Date.now();
 let activeListRequest: number | undefined;
 let listTimer: number | undefined;
@@ -199,8 +205,9 @@ function controls() {
   const busy = phase !== "idle" || picking;
   el<HTMLFieldSetElement>("settings").disabled = busy;
   el<HTMLFieldSetElement>("editor-settings").disabled = busy;
+  el<HTMLFieldSetElement>("source-settings").disabled = busy;
   button("preview").disabled =
-    busy || (!selectedFiles.size && !input("source").value.trim()) ||
+    busy || !sourceRows.some(isIncluded) ||
     (recipe.value === "custom" && !input("file").value.trim()) ||
     (usesEditor() && !editor.valid);
   button("run").disabled = busy || !reviewed;
@@ -242,7 +249,6 @@ function showSources() {
   const count = selectedFiles.size;
   input("source").hidden = count > 0;
   el("file-selection").hidden = count === 0;
-  el("selected-files").textContent = count === 1 ? "1 Bild ausgewählt" : count + " Bilder ausgewählt";
   el("output-hint").textContent = count > 0
     ? "Ohne Zielauswahl liegt „Export“ neben dem ersten Bild. Rezepte mit „Eingabeordner verwenden“ benötigen bei Bildern aus verschiedenen Ordnern einen Zielordner."
     : "Ohne Auswahl wird „Export“ bei der Quelle verwendet. Rezepte mit „Eingabeordner verwenden“ schreiben direkt dort.";
@@ -251,6 +257,7 @@ function showSources() {
 function setSource(path: string) {
   const replaced = selectedFiles.size > 0;
   selectedFiles.clear();
+  resetSourceSelection();
   input("source").value = path;
   showSources();
   resetView();
@@ -265,6 +272,7 @@ async function selectPaths(paths: string[], allowContainer: boolean) {
     return;
   }
   const count = selectedFiles.size;
+  if (!count) resetSourceSelection();
   for (const [i, key] of keys.entries()) {
     if (!selectedFiles.has(key)) selectedFiles.set(key, paths[i]);
   }
@@ -347,11 +355,48 @@ function part(tag: string, text: string, css = "") {
   return node;
 }
 
+function resetSourceSelection() {
+  uncheckedSources.clear();
+  sourceFormat.value = "";
+}
+
+function isVisible(row: SourceRow) {
+  if (!sourceFormat.value) return true;
+  const extension = row.name.slice(row.name.lastIndexOf(".") + 1).toLowerCase();
+  return (formatAliases[extension] ?? extension) === sourceFormat.value;
+}
+
+function isIncluded(row: SourceRow) {
+  return !uncheckedSources.has(row.selection_key) && isVisible(row);
+}
+
+function updateSourceCounts() {
+  const total = sourceRows.length;
+  let visible = 0;
+  let included = 0;
+  for (const row of sourceRows) {
+    if (isVisible(row)) {
+      visible++;
+      if (!uncheckedSources.has(row.selection_key)) included++;
+    }
+  }
+  const count = included + " von " + total + (total === 1 ? " Quelle" : " Quellen") + " ausgewählt";
+  el("source-status").textContent = sourceMessage ?? (total
+    ? count + (sourceFormat.value ? " · " + visible + " sichtbar" : "")
+    : "Keine Bilddateien gefunden.");
+  el("source-table").hidden = !visible;
+  if (selectedFiles.size) {
+    el("selected-files").textContent = included === total
+      ? included + (included === 1 ? " Bild ausgewählt" : " Bilder ausgewählt")
+      : included + " von " + total + (total === 1 ? " Bild" : " Bildern") + " ausgewählt";
+  }
+}
+
 function renderSourceRows() {
-  let ordered = sourceRows;
+  const ordered = sourceRows.filter(isVisible);
   if (sortOrder) {
     const { column, ascending } = sortOrder;
-    ordered = [...sourceRows].sort((a, b) => {
+    ordered.sort((a, b) => {
       const byName = column === "name" ? collator.compare(a.name, b.name) : 0;
       const order = byName || collator.compare(a.source, b.source) ||
         collator.compare(a.archive_member ?? "", b.archive_member ?? "");
@@ -361,7 +406,15 @@ function renderSourceRows() {
   const rows = document.createDocumentFragment();
   for (const entry of ordered) {
     const row = document.createElement("tr");
-    row.insertCell().textContent = entry.name;
+    const choice = document.createElement("input");
+    choice.type = "checkbox";
+    choice.value = entry.selection_key;
+    choice.checked = !uncheckedSources.has(entry.selection_key);
+    choice.setAttribute("aria-label", entry.archive_member ?? entry.source);
+    const label = document.createElement("label");
+    label.className = "source-choice";
+    label.append(choice, entry.name);
+    row.insertCell().append(label);
     const path = row.insertCell();
     if (entry.archive_member) {
       path.append(part("span", entry.source, "archive-path"), part("span", entry.archive_member, "archive-member"));
@@ -386,18 +439,17 @@ function renderSourceRows() {
 
 function setSourceRows(rows: SourceRow[], message?: string, error = false) {
   sourceRows = rows;
-  const count = rows.length;
-  el("source-status").textContent = message ?? (count === 0 ? "Keine Bilddateien gefunden." :
-    count === 1 ? "1 Quelle" : count + " Quellen");
+  sourceMessage = message;
   el("source-status").classList.toggle("error", error);
-  el("source-table").hidden = !count;
+  updateSourceCounts();
   renderSourceRows();
+  controls();
 }
 
-function sourceRow(path: string, archive_member?: string): SourceRow {
+function sourceRow(path: string, selection_key: string, archive_member?: string): SourceRow {
   const source = displayPath(path);
   const fullName = archive_member ?? source;
-  return { name: fullName.split(/[\\/]/).pop() || fullName, source, archive_member };
+  return { name: fullName.split(/[\\/]/).pop() || fullName, source, selection_key, archive_member };
 }
 
 function cancelSourceScan(request: number) {
@@ -426,7 +478,7 @@ function refreshSourceList(delay = 0) {
   el("source-list").hidden = !path && !selectedFiles.size;
   if (!path || selectedFiles.size) {
     cancelSourceScan(request);
-    setSourceRows(Array.from(selectedFiles.values(), raw => sourceRow(raw)));
+    setSourceRows(Array.from(selectedFiles, ([key, raw]) => sourceRow(raw, key)));
     return;
   }
   if (usesEditor() && !editor.valid) {
@@ -493,7 +545,7 @@ function showCopyright(cell: HTMLElement, change: CopyrightChange | undefined, s
   if (previous) previous.replaceWith(block);
   else cell.append(block);
 }
-function showPlan(view: Preview) {
+function showPlan(view: Preview, restrictedContainer: boolean) {
   const base = view.plan.output_root;
   el("base").textContent = "Zielordner · " + displayPath(base);
   el("base").hidden = false;
@@ -502,9 +554,11 @@ function showPlan(view: Preview) {
   const rows = document.createDocumentFragment();
   const actions = new Set<string>();
   const plannedSources: SourceRow[] = [];
-  for (const group of view.plan.inputs) {
+  for (const [index, group] of view.plan.inputs.entries()) {
     const first = group.outputs[0];
-    if (!selectedFiles.size && first) plannedSources.push(sourceRow(first.source, first.archive_member));
+    if (!restrictedContainer && view.source_keys && first) {
+      plannedSources.push(sourceRow(first.source, view.source_keys[index], first.archive_member));
+    }
     actions.add(actionNames[group.original_action]);
     for (const p of group.outputs) {
       const tr = document.createElement("tr");
@@ -532,7 +586,7 @@ function showPlan(view: Preview) {
   if (!selectedFiles.size) {
     window.clearTimeout(listTimer);
     cancelSourceScan(++listRequest);
-    setSourceRows(plannedSources);
+    if (!restrictedContainer) setSourceRows(plannedSources);
   }
   const sources = view.plan.inputs.length;
   el("count").textContent =
@@ -548,6 +602,8 @@ function showPlan(view: Preview) {
 
 async function preview() {
   if (button("preview").disabled) return;
+  const active = sourceRows.filter(isIncluded);
+  const restrictedContainer = !selectedFiles.size && (sourceFormat.value !== "" || uncheckedSources.size > 0);
   resetView();
   phase = "preview";
   button("cancel").disabled = false;
@@ -556,14 +612,16 @@ async function preview() {
   try {
     const view = await invoke<Preview>("preview", {
       input: input("source").value.trim(),
-      files: selectedFiles.size ? [...selectedFiles.values()] : null,
+      files: selectedFiles.size ? active.map(row => selectedFiles.get(row.selection_key)!) : null,
+      includedSources: restrictedContainer ? active.map(row => row.selection_key) : null,
       ...recipeOptions(),
       output: input("output").value.trim() || null,
     });
-    showPlan(view);
+    showPlan(view, restrictedContainer);
     reviewed = view;
   } catch (error) {
     showError(error);
+    if (restrictedContainer) refreshSourceList();
     el("summary").textContent = "Keine ausführbare Vorschau";
   } finally {
     phase = "idle";
@@ -720,6 +778,7 @@ function showCompletion(result: CompletionResult, actions: CompletionActions) {
   const messages = [];
   if (result.clear_list) {
     selectedFiles.clear();
+    resetSourceSelection();
     input("source").value = "";
     showSources();
     messages.push("Eingabeliste geleert.");
@@ -793,8 +852,24 @@ el("completion-options").addEventListener("change", () => {
   controls();
 });
 for (const id of ["source", "file", "output"]) {
-  input(id).addEventListener("input", () => recipeSettingsChanged(250));
+  input(id).addEventListener("input", () => {
+    if (id === "source") resetSourceSelection();
+    recipeSettingsChanged(250);
+  });
 }
+sourceFormat.addEventListener("change", () => {
+  updateSourceCounts();
+  renderSourceRows();
+  resetView();
+});
+el("source-rows").addEventListener("change", event => {
+  const checkbox = event.target;
+  if (!(checkbox instanceof HTMLInputElement) || checkbox.type !== "checkbox") return;
+  if (checkbox.checked) uncheckedSources.delete(checkbox.value);
+  else uncheckedSources.add(checkbox.value);
+  updateSourceCounts();
+  resetView();
+});
 for (const column of ["name", "path"] as const) {
   button("sort-" + column).onclick = () => {
     sortOrder = { column, ascending: sortOrder?.column !== column || !sortOrder.ascending };
@@ -815,6 +890,7 @@ button("clear-files").onclick = () => setSource("");
 button("reset").onclick = () => {
   resetCompletionSelection();
   selectedFiles.clear();
+  resetSourceSelection();
   sortOrder = undefined;
   for (const id of ["source", "output", "file"]) input(id).value = "";
   recipe.value = "original";

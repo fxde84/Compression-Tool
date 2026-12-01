@@ -3,8 +3,8 @@ use crate::diagnostics::Log;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
     BlockedOutput, JobPlan, JobReport, PlanningFailures, Recipe, RecipeSourceRow, is_recipe_image,
-    list_recipe_sources, plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics,
-    run_job_with_diagnostics,
+    list_recipe_sources, plan_recipe_files_with_diagnostics,
+    plan_recipe_selection_with_diagnostics, recipe_source_selection_key, run_job_with_diagnostics,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -100,6 +100,7 @@ fn container_output_directory(
 fn prepare(
     input: PathBuf,
     files: Option<Vec<PathBuf>>,
+    included_sources: Option<Vec<String>>,
     selection: String,
     file: Option<PathBuf>,
     draft: Option<Value>,
@@ -114,7 +115,7 @@ fn prepare(
             "Bitte einen vollständigen Zielpfad wählen."
         );
         ensure!(
-            input.as_os_str().is_empty(),
+            input.as_os_str().is_empty() && included_sources.is_none(),
             "Bitte eine eindeutige Quellauswahl treffen."
         );
         let first = paths
@@ -138,7 +139,14 @@ fn prepare(
         );
     }
     let output = container_output_directory(&recipe, &input, output.as_deref())?;
-    plan_recipe_with_diagnostics(recipe, &input, &output, cancel, on_blocked)
+    plan_recipe_selection_with_diagnostics(
+        recipe,
+        &input,
+        &output,
+        included_sources.as_deref(),
+        cancel,
+        on_blocked,
+    )
 }
 
 #[tauri::command]
@@ -248,6 +256,7 @@ fn log_ui_error(app: AppHandle, log: State<'_, Log>, message: String) {
 async fn preview(
     input: PathBuf,
     files: Option<Vec<PathBuf>>,
+    included_sources: Option<Vec<String>>,
     selection: String,
     file: Option<PathBuf>,
     draft: Option<Value>,
@@ -280,12 +289,13 @@ async fn preview(
         Some(id),
         "preview.start",
         "info",
-        json!({"input":input,"files":files,"recipe":selection,"recipe_file":file,"draft_outputs":draft.as_ref().and_then(|v| v["outputs"].as_array()).map(Vec::len),"output":output}),
+        json!({"input":input,"files":files,"included_sources":included_sources.as_deref(),"recipe":selection,"recipe_file":file,"draft_outputs":draft.as_ref().and_then(|v| v["outputs"].as_array()).map(Vec::len),"output":output}),
     );
+    let container = files.is_none().then(|| input.clone());
     let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let log = worker.state::<Log>();
-        prepare(input, files, selection, file, draft, output, &cancel, |row| {
+        prepare(input, files, included_sources, selection, file, draft, output, &cancel, |row| {
             log.record(&worker, Some(id), "preview.blocked", "error",
                 json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
         })
@@ -311,9 +321,28 @@ async fn preview(
         log.record(&app, Some(id), "preview.cancelled", "info", detail.clone());
         return Err(detail);
     };
+    let source_keys = container
+        .map(|root| {
+            plan.inputs
+                .iter()
+                .map(|group| {
+                    let first = group
+                        .outputs
+                        .first()
+                        .context("Ausgabe im Quellenplan fehlt")?;
+                    recipe_source_selection_key(
+                        &root,
+                        &first.source,
+                        first.archive_member.as_deref(),
+                    )
+                })
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()
+        .map_err(failure)?;
     log.record(&app, Some(id), "preview.ready", "info",
         json!({"sources":plan.inputs.len(),"outputs":plan.inputs.iter().map(|i|i.outputs.len()).sum::<usize>(), "output":plan.output_root}));
-    let view = json!({"id":id, "plan":&plan});
+    let view = json!({"id":id, "plan":&plan, "source_keys":source_keys});
     session.preview = Some(plan);
     Ok(view)
 }

@@ -35,7 +35,8 @@ pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
 pub use recipe::{
     Recipe, RecipeSourceRow, is_recipe_image, list_recipe_sources, plan_recipe,
-    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics,
+    plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
+    plan_recipe_with_diagnostics, recipe_source_selection_key,
 };
 pub use resize::{
     Compression, Fit, IccAction, MetadataOutput, MetadataSettings, Resampling, Resize,

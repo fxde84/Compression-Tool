@@ -901,6 +901,148 @@ def selected_files(page, app, cli, root, test_clipboard):
     page.locator("#reset").click()
 
 
+def filtered_sources(page, app, cli, root):
+    album = root / "Reise"
+    photos(album)
+    north, south = album / "Hoch/DSC.png", album / "Quer/DSC.png"
+    third, broken = album / "Weitere.png", album / "Kaputt.png"
+    jpeg, other_jpeg = album / "Hoch/Licht.JPG", album / "Quer/Abend.jpeg"
+    with Image.open(north) as image:
+        image.convert("RGB").save(jpeg)
+        image.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(third)
+    with Image.open(south) as image:
+        image.convert("RGB").save(other_jpeg)
+    broken.write_bytes(b"Defektes Foto")
+    pngs = [north, south, third, broken]
+    jpegs = [jpeg, other_jpeg]
+    originals = [*pngs, *jpegs]
+    archive = root / "Reise.zip"
+
+    def member(path):
+        return path.relative_to(root).as_posix()
+
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in reversed(sorted(originals)):
+            z.write(path, member(path))
+    recipe = root / "Auswahl.json"
+    write_json(recipe, {"schema_version": 1, "preserve_folders": True, "name": "{index}_{name}",
+                        "outputs": [{"folder": "Web", "format": "png",
+                                     "resize": {"size": {"mode": "width", "width": 24}}}]})
+    format_filter = page.locator("#source-format")
+    run = page.locator("#run")
+
+    def choices(visible, checked, source=None):
+        archived = source == archive
+        identities = {member(p) if archived else p: p for p in visible}
+        order = source_rows(page, identities, archive if archived else None)
+        boxes = page.locator('#source-rows input[type="checkbox"]')
+        expect(boxes).to_have_count(len(visible))
+        controls = {identities[key]: boxes.nth(i) for i, key in enumerate(order)}
+        actual = {p for p, box in controls.items() if box.is_checked()}
+        assert actual == set(checked), (visible, actual, checked)
+        return controls
+
+    def compare_export(paths, dest, source=None):
+        args = ["--recipe", recipe]
+        if source:
+            args.extend(["--input", source])
+            # Reverse the include switches. Container paths keep their recipe order.
+            for path in reversed(paths):
+                key = member(path) if source == archive else path.relative_to(album).as_posix()
+                args.extend(["--include-source", key])
+        else:
+            for path in paths:
+                args.extend(["--file", path])
+        rows = check_preview(page, invoke(cli, "plan", *args, "--output", dest), dest)
+        assert len(rows) == len(paths)
+        expected = set()
+        for index, (row, path) in enumerate(zip(rows, paths), 1):
+            if source == archive:
+                assert row["archive_member"] == member(path)
+            else:
+                assert path.samefile(row["source"])
+            folder = path.relative_to(album).parent if source else Path()
+            target = Path("Web") / folder / f"{index}_{path.stem}.png"
+            assert Path(row["destination"]).relative_to(dest) == target
+            expected.add(target)
+        run.click()
+        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+        expect(page.get_by_text("Geschrieben", exact=True)).to_have_count(len(paths))
+        reference = root / ("CLI-" + dest.name)
+        report = invoke(cli, "run", *args, "--output", reference)
+        assert report["status"] == "completed" and len(report["outputs"]) == len(paths)
+        assert all(row["verified"] for row in report["outputs"])
+        for directory in (dest, reference):
+            assert {p.relative_to(directory) for p in directory.rglob("*") if p.is_file()} == expected
+        for target in expected:
+            check_images(dest / target, reference / target)
+
+    for name, source in [("Ordner", album), ("ZIP", archive)]:
+        dest = root / name
+        page.locator("#source").fill(str(source))
+        configure(page, recipe, dest)
+        expect(format_filter).to_have_value("")
+        boxes = choices(originals, originals, source)
+        boxes[broken].uncheck()
+        format_filter.select_option("png")
+        boxes = choices(pngs, [north, south, third], source)
+        boxes[north].uncheck()
+        boxes[third].uncheck()
+        format_filter.select_option("jpeg")
+        boxes = choices(jpegs, jpegs, source)
+        for box in boxes.values():
+            box.uncheck()
+        expect(page.locator("#preview")).to_be_disabled()
+        expect(page.locator("#source-status")).to_have_text("0 von 6 Quellen ausgewählt · 2 sichtbar")
+        boxes[jpeg].check()
+        preview(page)
+        expect(page.locator("#rows tr")).to_have_count(1)
+        expect(page.locator("#rows tr .dest")).to_have_text(str(Path("Web/Hoch/1_Licht.png")))
+        format_filter.select_option("png")
+        expect(run).to_be_disabled()
+        sort_sources(page, "path", "descending")
+        choices(pngs, [south], source)
+        preview(page)
+        expect(page.locator("#rows tr")).to_have_count(1)
+        # A reviewed plan must leave the other visible photos available for reselection.
+        choices(pngs, [south], source)[north].check()
+        expect(run).to_be_disabled()
+        if source == album:
+            # A new PNG appearing on disk was never part of this restricted selection.
+            (album / "Später hinzugefügt.png").write_bytes(third.read_bytes())
+        preview(page)
+        sort_sources(page, "name", "ascending")
+        choices(pngs, [north, south], source)
+        expect(run).to_be_enabled()
+        compare_export([north, south], dest, source)
+
+    page.locator("#reset").click()
+    dest = root / "Einzeldateien"
+
+    def add_files(*paths):
+        for path in paths:
+            page.locator("#add-files").click()
+            native_files("windows_choose_files.ps1", app.pid, path)
+
+    add_files(third, south, jpeg)
+    configure(page, recipe, dest)
+    choices([third, south, jpeg], [third, south, jpeg])
+    format_filter.select_option("png")
+    choices([third, south], [third, south])[third].uncheck()
+    preview(page)
+    add_files(north, other_jpeg)
+    expect(run).to_be_disabled()
+    expect(format_filter).to_have_value("png")
+    choices([third, south, north], [south, north])
+    format_filter.select_option("")
+    choices([third, south, jpeg, north, other_jpeg], [south, jpeg, north, other_jpeg])
+    format_filter.select_option("png")
+    sort_sources(page, "path", "ascending")
+    preview(page)
+    compare_export([south, north], dest)
+    page.locator("#reset").click()
+
+
 def successful(page, app, cli, root, zipped):
     album = root / "Reise"
     photos(album)
@@ -1264,6 +1406,7 @@ def main():
             copyright_editor(page, process, args.cli.resolve(), root / "Copyright", args.test_clipboard)
             exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")
             selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)
+            filtered_sources(page, process, args.cli.resolve(), root / "Quellenauswahl")
             for name, zipped in [("Ordner", False), ("Archiv", True)]:
                 successful(page, process, args.cli.resolve(), root / name, zipped)
             partial_root = root / "Teilfehler"
@@ -1287,7 +1430,8 @@ def main():
                 process.wait(timeout=15)
     methods = "Dialog, Drag-and-drop und Strg+V" if args.test_clipboard else "Dialog und Drag-and-drop"
     print(f"Windows-Fenster: Rezepteditor, Einzeldateien ({methods}), sortierbare Quellenliste, "
-          "Ordner und ZIP, Vorschau, Export, Teilfehler, Abbruch, Abschlussaktionen und Live-Protokoll geprüft.")
+          "Formatauswahl für Einzeldateien, Ordner und ZIP, Vorschau, Export, Teilfehler, Abbruch, "
+          "Abschlussaktionen und Live-Protokoll geprüft.")
 
 
 if __name__ == "__main__":

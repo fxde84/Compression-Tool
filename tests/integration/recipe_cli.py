@@ -123,6 +123,42 @@ def test_pack(binary, root):
         assert not conflict_dest.exists()
 
 
+def test_container_selection(binary, root):
+    pack = root / "Auswahl"
+    images = {"Audio/gleich.png": "red", "Video/gleich.png": "blue"}
+    for key, color in images.items():
+        path = pack / key
+        path.parent.mkdir(parents=True)
+        Image.new("RGB", (4, 3), color).save(path)
+    (pack / "00-defekt.png").write_bytes(b"not an image")
+    archive = root / "Auswahl.zip"
+    zip_pack(archive, pack, wrapper="Auswahl/")
+    settings = root / "Nummern.json"
+    write_json(settings, {"schema_version": 1, "name": "{index}_{name}", "outputs": [{}]})
+    for source, prefix in ((pack, ""), (archive, "Auswahl/")):
+        base = root / ("Teilarchiv" if prefix else "Teilordner")
+        args = ["--recipe", settings, "--input", source]
+        for key in reversed(images):
+            args.extend(["--include-source", prefix + key])
+        missing = prefix + "Fehlt.png"
+        error = invoke(binary, "run", *args, "--include-source", missing, "--output", base, code=1)
+        assert missing in error["message"] and not base.exists()
+        plan = invoke(binary, "plan", *args, "--output", base)
+        rows = [group["outputs"][0] for group in plan["inputs"]]
+        expected = [base / "Audio/1_gleich.png", base / "Video/2_gleich.png"]
+        assert [Path(row["destination"]) for row in rows] == expected
+        assert [row.get("archive_member") for row in rows] == [
+            prefix + key if prefix else None for key in images]
+        assert not base.exists()
+        report = invoke(binary, "run", *args, "--output", base)
+        assert report["status"] == "completed" and len(report["outputs"]) == 2
+        assert all(row["verified"] for row in report["outputs"])
+        assert set(base.rglob("*.png")) == set(expected)
+        for key, path in zip(images, expected, strict=True):
+            with Image.open(pack / key) as original, Image.open(path) as output:
+                assert output.convert("RGB").tobytes() == original.tobytes()
+
+
 def test_source_changes(binary, root):
     pack = root / "Päckchen"
     archive = root / "flach.zip"
@@ -265,6 +301,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         test_pack(binary, root)
+        test_container_selection(binary, root)
         test_source_changes(binary, root)
         test_selected_files(binary, root)
         test_names(binary, root)

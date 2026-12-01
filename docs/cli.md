@@ -137,6 +137,13 @@ compression-tool run --recipe examples/mehrgroessen.json --file "Reise/See.jpg" 
 
 Die Vorschau schreibt keine Bilder. Wer genau die angezeigten Namen verwenden oder den Lauf später fortsetzen möchte, speichert das JSON der Vorschau und startet `run --plan PLAN.json`. Ein gespeicherter Plan enthält die konkreten Zielpfade, Maße und Quellprüfsummen. Bei ZIPs nennt jedes Ergebnis Archiv und Eintrag. Eine Änderung an einem Eintrag wird beim Start an dessen Bilddaten erkannt. Bereits belegte Ziele werden übersprungen.
 
+Mit `--include-source` lässt sich ein Ordner- oder ZIP-Auftrag auf einzelne Bilder beschränken. Die Option ist für jedes gewünschte Bild wiederholbar und gilt für `plan` und `run`. Beim Ordner den Pfad relativ zum Quellordner mit `/` angeben. Beim ZIP den vollständigen Eintragsnamen aus dem Archiv übernehmen, einschließlich eines vorhandenen übergeordneten Packordners. Die Vorschau meldet fehlende ausgewählte Bilder. Die ausgewählten Quellen behalten ihre reguläre Rezeptreihenfolge und werden für `{index}` ab eins nummeriert.
+
+```sh
+compression-tool plan --recipe examples/mehrgroessen.json --input "Mein Pack" --include-source "Audio/mute.png" --include-source "Video/mute.png" --output "Website"
+compression-tool run --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --include-source "Mein Pack/Audio/mute.png" --output "Website"
+```
+
 Bei einzelnen Bildern gibt jedes `--file` genau eine Quelle an. Die Reihenfolge bestimmt die laufende Rezeptnummer. Ein wiederholter Pfad zählt einmal. Im Variantenordner steht jedes Bild unter seinem Dateinamen. Für gleichnamige Bilder aus verschiedenen Ordnern kann das Rezept etwa `"name": "{index}_{name}"` verwenden. `{folder}` liefert den unmittelbaren Quellordner des jeweiligen Bilds. Bei `use_input_folder` können Bilder aus demselben Ordner dessen Zielbasis übernehmen. Bei Bildern aus verschiedenen Ordnern ist `--output` erforderlich.
 
 Bei Ordnern und ZIPs bleiben relative Unterordner standardmäßig erhalten. Bei `"preserve_folders": false` liegen die Bilder direkt im jeweiligen Variantenordner. Verwenden zwei Quellen denselben Zielpfad, nennt die Vorschau beide Quellen und das gemeinsame Ziel. Ein im Quellordner liegender Ausgabeordner wird bei weiteren Läufen ausgelassen. Ist der Quellordner selbst als Ausgabeort gewählt, gilt das für die benannten Variantenordner.

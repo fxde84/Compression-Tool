@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, Plan, Preset, Recipe, plan_job, plan_job_cancellable, plan_recipe,
-    plan_recipe_files_with_diagnostics, prepare_with_quality, reopen, run, run_job_with_progress,
+    JobPlan, Plan, Preset, Recipe, plan_job, plan_job_cancellable,
+    plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
+    prepare_with_quality, reopen, run, run_job_with_progress,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -55,21 +56,41 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
         {
             let mut args = rest;
             let mut files = Vec::new();
+            let mut selected = Vec::new();
+            let mut output = None;
+            let mut progress = false;
             if source_flag == "--file" {
                 files.push(PathBuf::from(first));
-                while let [flag, file, rest @ ..] = args {
-                    if flag != "--file" {
-                        break;
-                    }
-                    files.push(PathBuf::from(file));
-                    args = rest;
-                }
             }
-            let (output, options) = match args {
-                [flag, dir, rest @ ..] if flag == "--output" => (Some(Path::new(dir)), rest),
-                _ => (None, args),
-            };
-            let progress = progress_option(options)?;
+            while !args.is_empty() {
+                args = match args {
+                    [flag, path, tail @ ..] if flag == "--file" && source_flag == "--file" => {
+                        files.push(PathBuf::from(path));
+                        tail
+                    }
+                    [flag, key, tail @ ..] if flag == "--include-source" => {
+                        ensure!(
+                            source_flag == "--input",
+                            "--include-source erfordert --input mit einem Ordner oder ZIP"
+                        );
+                        selected.push(
+                            key.to_str()
+                                .context("Quellenschlüssel ist kein Unicode-Text")?
+                                .to_owned(),
+                        );
+                        tail
+                    }
+                    [flag, dir, tail @ ..] if flag == "--output" && output.is_none() => {
+                        output = Some(Path::new(dir));
+                        tail
+                    }
+                    [flag, tail @ ..] if flag == "--progress" && !progress => {
+                        progress = true;
+                        tail
+                    }
+                    _ => bail!(USAGE),
+                };
+            }
             ensure!(cmd == "run" || !progress, "--progress erfordert run");
             let recipe: Recipe =
                 serde_json::from_reader(std::fs::File::open(path).context("Rezept öffnen")?)
@@ -78,7 +99,15 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
             let plan = if files.is_empty() {
                 let input = Path::new(first);
                 let output = recipe.output_directory(input, output)?;
-                plan_recipe(recipe, input, &output, &CANCELLED)?
+                let keys = (!selected.is_empty()).then_some(selected.as_slice());
+                plan_recipe_selection_with_diagnostics(
+                    recipe,
+                    input,
+                    &output,
+                    keys,
+                    &CANCELLED,
+                    |_| {},
+                )?
             } else {
                 let output = recipe.files_output_directory(&files, output)?;
                 plan_recipe_files_with_diagnostics(recipe, &files, &output, &CANCELLED, |_| {})?

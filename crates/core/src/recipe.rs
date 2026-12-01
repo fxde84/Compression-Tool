@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use file_info::FileDates;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{BTreeSet, HashMap, HashSet},
     fs::{self, File},
     io::{Read, Seek},
     num::NonZeroU8,
@@ -493,7 +494,14 @@ impl PackName {
 
 #[derive(Default)]
 pub(crate) struct SourceReader {
-    archive: Option<(PathBuf, ZipArchive<File>)>,
+    archive: Option<(PathBuf, MemberArchive)>,
+}
+
+struct MemberArchive {
+    zip: ZipArchive<File>,
+    // UTF-8 names already have a direct index in the library. Cache the
+    // additional decoded names so that a legacy alias never shadows a member.
+    legacy_names: HashMap<String, Option<usize>>,
 }
 
 fn open_archive<R: Read + Seek>(reader: R) -> Result<ZipArchive<R>> {
@@ -506,10 +514,26 @@ fn open_archive<R: Read + Seek>(reader: R) -> Result<ZipArchive<R>> {
 }
 
 impl SourceReader {
-    fn archive(&mut self, path: &Path) -> Result<&mut ZipArchive<File>> {
+    fn archive(&mut self, path: &Path) -> Result<&mut MemberArchive> {
         if self.archive.as_ref().is_none_or(|(p, _)| p != path) {
-            let archive = open_archive(File::open(path)?)?;
-            self.archive = Some((path.to_owned(), archive));
+            let zip = open_archive(File::open(path)?)?;
+            let mut legacy_names = HashMap::new();
+            for index in 0..zip.len() {
+                let entry = zip.by_index_data(index)?;
+                if let Ok(name) = entry.name()
+                    && name.as_bytes() != entry.name_raw()
+                {
+                    let unique = zip
+                        .index_for_name_raw(name.as_bytes())
+                        .is_none()
+                        .then_some(index);
+                    legacy_names
+                        .entry(name.into_owned())
+                        .and_modify(|slot| *slot = None)
+                        .or_insert(unique);
+                }
+            }
+            self.archive = Some((path.to_owned(), MemberArchive { zip, legacy_names }));
         }
         Ok(&mut self.archive.as_mut().unwrap().1)
     }
@@ -517,9 +541,18 @@ impl SourceReader {
         let Some(member) = member else {
             return read_source(path);
         };
-        let file = self
-            .archive(path)?
-            .by_name(member)
+        let archive = self.archive(path)?;
+        let index = if let Some(index) = archive.legacy_names.get(member) {
+            index.with_context(|| format!("Mehrdeutiger Eintragsname im ZIP: {member}"))?
+        } else {
+            archive
+                .zip
+                .index_for_name_raw(member.as_bytes())
+                .with_context(|| format!("ZIP-Eintrag fehlt: {member}"))?
+        };
+        let file = archive
+            .zip
+            .by_index(index)
             .with_context(|| format!("ZIP-Eintrag öffnen: {member}"))?;
         ensure!(
             file.is_file() && !file.is_symlink(),
@@ -543,10 +576,68 @@ struct Entry {
     member: Option<String>,
 }
 
+fn folder_key(relative: &Path) -> Option<String> {
+    let text = relative.to_str()?;
+    // On Unix a backslash can be a literal filename character.
+    Some(if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.to_owned()
+    })
+}
+
+/// Stable identifier shared by source discovery and the rows of a container plan.
+pub fn recipe_source_selection_key(
+    input: &Path,
+    source: &Path,
+    archive_member: Option<&str>,
+) -> Result<String> {
+    if let Some(member) = archive_member {
+        return Ok(member.to_owned());
+    }
+    let root = std::path::absolute(input)?;
+    folder_key(source.strip_prefix(root)?).context("Quellenschlüssel ist kein Unicode-Text")
+}
+
+struct SelectedSources<'a> {
+    keys: BTreeSet<&'a str>,
+    directories: HashSet<&'a str>,
+}
+
+impl<'a> SelectedSources<'a> {
+    fn new(keys: &'a [String]) -> Result<Self> {
+        ensure!(
+            !keys.is_empty(),
+            "Keine Bilder aus dem Ordner oder ZIP ausgewählt"
+        );
+        let keys: BTreeSet<_> = keys.iter().map(String::as_str).collect();
+        let directories = keys
+            .iter()
+            .flat_map(|&key| key.match_indices('/').map(move |(i, _)| &key[..i]))
+            .collect();
+        Ok(Self { keys, directories })
+    }
+
+    fn verify(mut self, entries: &[Entry]) -> Result<()> {
+        for entry in entries {
+            if let Some(member) = &entry.member {
+                self.keys.remove(member.as_str());
+            } else if let Some(key) = folder_key(&entry.relative) {
+                self.keys.remove(key.as_str());
+            }
+        }
+        if let Some(key) = self.keys.first() {
+            bail!("Ausgewählte Quelle fehlt oder ist nicht mehr verfügbar: {key}");
+        }
+        Ok(())
+    }
+}
+
 fn folder_entries(
     root: &Path,
     excluded: &[PathBuf],
     need_dates: bool,
+    selection: Option<&SelectedSources<'_>>,
     cancelled: &AtomicBool,
 ) -> Result<Vec<Entry>> {
     let mut pending = vec![root.to_owned()];
@@ -559,9 +650,24 @@ fn folder_entries(
                 return Ok(entries);
             }
             let item = item?;
-            let ty = item.file_type()?;
             let path = item.path();
-            if ty.is_dir() {
+            let relative = path.strip_prefix(root)?;
+            let (include_file, enter_directory) = if let Some(selected) = selection {
+                let Some(key) = folder_key(relative) else {
+                    continue;
+                };
+                (
+                    selected.keys.contains(key.as_str()),
+                    selected.directories.contains(key.as_str()),
+                )
+            } else {
+                (true, true)
+            };
+            if !include_file && !enter_directory {
+                continue;
+            }
+            let ty = item.file_type()?;
+            if enter_directory && ty.is_dir() {
                 #[cfg(windows)]
                 {
                     use std::os::windows::fs::MetadataExt;
@@ -573,7 +679,7 @@ fn folder_entries(
                 if !excluded.contains(&job::path_key(&path)?) {
                     pending.push(path);
                 }
-            } else if ty.is_file() && is_recipe_image(&path) {
+            } else if include_file && ty.is_file() && is_recipe_image(&path) {
                 entries.push(Entry {
                     dates: if need_dates {
                         FileDates::from_metadata(
@@ -584,7 +690,7 @@ fn folder_entries(
                     } else {
                         FileDates::default()
                     },
-                    relative: path.strip_prefix(root)?.into(),
+                    relative: relative.into(),
                     path,
                     member: None,
                 });
@@ -594,11 +700,18 @@ fn folder_entries(
     Ok(entries)
 }
 
-fn zip_entries(path: &Path, need_dates: bool, cancelled: &AtomicBool) -> Result<Vec<Entry>> {
+fn zip_entries(
+    path: &Path,
+    need_dates: bool,
+    selection: Option<&SelectedSources<'_>>,
+    listing: bool,
+    cancelled: &AtomicBool,
+) -> Result<Vec<Entry>> {
     let file = File::open(path)?;
     let mut zip = open_archive(&file)?;
     let mut entries = Vec::new();
-    let mut names = std::collections::HashSet::new();
+    let mut names = HashSet::new();
+    let mut common_root = path.file_stem();
     for i in 0..zip.len() {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(entries);
@@ -612,9 +725,27 @@ fn zip_entries(path: &Path, need_dates: bool, cancelled: &AtomicBool) -> Result<
             continue;
         }
         let portable = member.replace('\\', "/");
-        let relative = relative_path(portable.trim_start_matches("./"))?;
+        let portable = portable.trim_start_matches("./");
+        // Keep the pack layout stable even when only pictures in one folder are selected.
+        if let Some(stem) = common_root
+            && !Path::new(portable)
+                .parent()
+                .is_some_and(|parent| parent.starts_with(stem))
+        {
+            common_root = None;
+        }
+        if selection.is_some_and(|s| !s.keys.contains(member.as_str())) {
+            continue;
+        }
+        // Discovery shows original member names. Validate export paths only for
+        // the selected members, so collisions can be resolved in the source list.
+        let (relative, key) = if listing {
+            (PathBuf::from(portable), member.as_str())
+        } else {
+            (relative_path(portable)?, portable)
+        };
         ensure!(
-            names.insert(relative.clone()),
+            names.insert(key.to_owned()),
             "Mehrdeutiger relativer Bildpfad im ZIP: {}",
             relative.display()
         );
@@ -630,11 +761,7 @@ fn zip_entries(path: &Path, need_dates: bool, cancelled: &AtomicBool) -> Result<
             member: Some(member),
         });
     }
-    if let Some(stem) = path.file_stem()
-        && entries
-            .iter()
-            .all(|e| e.relative.parent().is_some_and(|p| p.starts_with(stem)))
-    {
+    if let Some(stem) = common_root {
         for entry in &mut entries {
             entry.relative = entry.relative.strip_prefix(stem)?.into();
         }
@@ -642,15 +769,30 @@ fn zip_entries(path: &Path, need_dates: bool, cancelled: &AtomicBool) -> Result<
     Ok(entries)
 }
 
+enum Enumeration<'a> {
+    List,
+    Plan {
+        need_dates: bool,
+        selected: Option<&'a [String]>,
+    },
+}
+
 // Both the source list and the planner enumerate containers in recipe index order.
 fn container_entries(
     input: &Path,
     output: &Path,
     variants: &[Variant],
-    need_dates: bool,
+    query: Enumeration<'_>,
     cancelled: &AtomicBool,
 ) -> Result<(Vec<Entry>, String)> {
     let input = std::path::absolute(input)?;
+    let (need_dates, selection) = match query {
+        Enumeration::List => (false, None),
+        Enumeration::Plan {
+            need_dates,
+            selected,
+        } => (need_dates, selected.map(SelectedSources::new).transpose()?),
+    };
     let (mut entries, name) = if input.is_dir() {
         let output_key = job::path_key(output)?;
         let excluded = if job::path_key(&input)? == output_key {
@@ -662,7 +804,7 @@ fn container_entries(
             vec![output_key]
         };
         (
-            folder_entries(&input, &excluded, need_dates, cancelled)?,
+            folder_entries(&input, &excluded, need_dates, selection.as_ref(), cancelled)?,
             input.file_name(),
         )
     } else {
@@ -671,11 +813,20 @@ fn container_entries(
             "Rezeptquelle muss ein Ordner oder ZIP sein"
         );
         (
-            zip_entries(&input, need_dates, cancelled)?,
+            zip_entries(
+                &input,
+                need_dates,
+                selection.as_ref(),
+                matches!(query, Enumeration::List),
+                cancelled,
+            )?,
             input.file_stem(),
         )
     };
     if !cancelled.load(Ordering::Relaxed) {
+        if let Some(selected) = selection {
+            selected.verify(&entries)?;
+        }
         entries.sort_by(|a, b| a.relative.cmp(&b.relative));
     }
     Ok((
@@ -687,6 +838,7 @@ fn container_entries(
 #[derive(Serialize)]
 pub struct RecipeSourceRow {
     pub name: String,
+    pub selection_key: String,
     pub source: PathBuf,
     pub archive_member: Option<String>,
 }
@@ -702,13 +854,24 @@ pub fn list_recipe_sources(
         return Ok(None);
     }
     let output = std::path::absolute(output)?;
-    let (entries, _) = container_entries(input, &output, &recipe.outputs, false, cancelled)?;
+    let (entries, _) = container_entries(
+        input,
+        &output,
+        &recipe.outputs,
+        Enumeration::List,
+        cancelled,
+    )?;
     let mut rows = Vec::with_capacity(entries.len());
     for entry in entries {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
         }
         rows.push(RecipeSourceRow {
+            selection_key: recipe_source_selection_key(
+                input,
+                &entry.path,
+                entry.member.as_deref(),
+            )?,
             name: entry
                 .relative
                 .file_name()
@@ -760,7 +923,7 @@ fn file_entries(files: &[PathBuf], need_dates: bool, cancelled: &AtomicBool) -> 
 }
 
 enum RecipeSource<'a> {
-    Container(&'a Path),
+    Container(&'a Path, Option<&'a [String]>),
     Files(&'a [PathBuf]),
 }
 
@@ -780,9 +943,20 @@ pub fn plan_recipe_with_diagnostics(
     cancelled: &AtomicBool,
     on_blocked: impl FnMut(&job::BlockedOutput),
 ) -> Result<Option<JobPlan>> {
+    plan_recipe_selection_with_diagnostics(recipe, input, output, None, cancelled, on_blocked)
+}
+
+pub fn plan_recipe_selection_with_diagnostics(
+    recipe: Recipe,
+    input: &Path,
+    output: &Path,
+    selected: Option<&[String]>,
+    cancelled: &AtomicBool,
+    on_blocked: impl FnMut(&job::BlockedOutput),
+) -> Result<Option<JobPlan>> {
     plan_recipe_with_clock(
         recipe,
-        RecipeSource::Container(input),
+        RecipeSource::Container(input, selected),
         output,
         cancelled,
         OffsetDateTime::now_utc,
@@ -827,9 +1001,17 @@ fn plan_recipe_with_clock(
         .any(|(_, t)| t.uses(&["created_date", "accessed_date"]));
     let (entries, container_name) = match source {
         RecipeSource::Files(files) => (file_entries(files, need_dates, cancelled)?, None),
-        RecipeSource::Container(input) => {
-            let (entries, name) =
-                container_entries(input, &output, &recipe.outputs, need_dates, cancelled)?;
+        RecipeSource::Container(input, selected) => {
+            let (entries, name) = container_entries(
+                input,
+                &output,
+                &recipe.outputs,
+                Enumeration::Plan {
+                    need_dates,
+                    selected,
+                },
+                cancelled,
+            )?;
             if cancelled.load(Ordering::Relaxed) {
                 return Ok(None);
             }
@@ -964,6 +1146,7 @@ mod tests {
                 .context("Quellensuche abgebrochen")?;
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].name, "Motiv.PNG");
+            assert_eq!(rows[0].selection_key, "Motiv.PNG");
             assert_eq!(rows[0].source, input.join("Motiv.PNG"));
             assert!(rows[0].archive_member.is_none());
         }
@@ -975,6 +1158,111 @@ mod tests {
         );
         cancel.store(true, Ordering::Relaxed);
         assert!(list_recipe_sources(&recipe, input, &output, &cancel)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn zip_subset_preserves_pack_layout_and_reads_only_selected_local_headers() -> Result<()> {
+        use std::io::{Cursor, Write};
+        use zip::{ZipWriter, write::SimpleFileOptions};
+        let temp = tempfile::tempdir()?;
+        let archive = temp.path().join("Album.zip");
+        let output = temp.path().join("Export");
+        let cancel = AtomicBool::new(false);
+        let recipe: Recipe = serde_json::from_str(r#"{"schema_version":1,"outputs":[{}]}"#)?;
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for member in ["Album/Bild.png", "./Album/Bild.png", "Fremd/Alt.png"] {
+            writer.start_file(member, SimpleFileOptions::default())?;
+            writer.write_all(b"image contents are not needed for discovery")?;
+        }
+        let mut bytes = writer.finish()?.into_inner();
+        // Change just the local filename; central directory discovery still works.
+        let name = b"Fremd/Alt.png";
+        let local = bytes.windows(name.len()).position(|w| w == name).unwrap();
+        bytes[local] = b'X';
+        fs::write(&archive, bytes)?;
+        let rows = list_recipe_sources(&recipe, &archive, &output, &cancel)?.unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().any(|r| r.selection_key == "./Album/Bild.png"));
+        let select = |keys: &[String], need_dates| {
+            container_entries(
+                &archive,
+                &output,
+                &recipe.outputs,
+                Enumeration::Plan {
+                    need_dates,
+                    selected: Some(keys),
+                },
+                &cancel,
+            )
+        };
+        let (one, _) = select(&["./Album/Bild.png".to_owned()], true)?;
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].relative, Path::new("Album/Bild.png"));
+        assert_eq!(one[0].member.as_deref(), Some("./Album/Bild.png"));
+        assert!(
+            select(&[], false)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("Keine Bilder")
+        );
+        assert!(
+            select(&["album/Bild.png".to_owned()], false)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("album/Bild.png")
+        );
+        assert!(
+            select(
+                &["Album/Bild.png".to_owned(), "./Album/Bild.png".to_owned()],
+                false
+            )
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("Mehrdeutiger")
+        );
+        assert!(
+            select(&["Fremd/Alt.png".to_owned()], true)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("Dateiangaben")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn saved_zip_member_reads_respect_unique_decoded_names() -> Result<()> {
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+        let temp = tempfile::tempdir()?;
+        let archive = temp.path().join("Fotos.zip");
+        let mut writer = ZipWriter::new(File::create(&archive)?);
+        for (raw, bytes) in [
+            (b"\x82.png".as_slice(), b"legacy".as_slice()),
+            ("é.png".as_bytes(), b"utf8"),
+            (b"\x81.png", b"unambiguous"),
+        ] {
+            writer.start_file_with_options(SimpleFileOptions::default().name(raw))?;
+            writer.write_all(bytes)?;
+        }
+        drop(writer.finish()?);
+        let mut reader = SourceReader::default();
+        assert_eq!(
+            reader.read(&archive, Some("ü.png"))?.bytes.as_slice(),
+            b"unambiguous"
+        );
+        assert!(
+            reader
+                .read(&archive, Some("é.png"))
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("Mehrdeutiger")
+        );
         Ok(())
     }
 
@@ -1038,12 +1326,13 @@ mod tests {
         assert_eq!(rows.len(), expected.len());
         for (row, member) in rows.iter().zip(expected.keys()) {
             assert_eq!(row.name, "DSC_4822.jpg");
+            assert_eq!(&row.selection_key, member);
             assert_eq!(row.source, archive);
             assert_eq!(row.archive_member.as_deref(), Some(member.as_str()));
         }
         let plan = plan_recipe_with_clock(
             recipe,
-            RecipeSource::Container(&archive),
+            RecipeSource::Container(&archive, None),
             &dest,
             &AtomicBool::new(false),
             || when,

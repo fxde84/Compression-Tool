@@ -185,21 +185,35 @@
             </section>
           </template>
           <section class="card" id="source-list" aria-labelledby="source-title" hidden>
-            <header class="source-head">
-              <h2 id="source-title">Auftragsliste</h2>
-              <p id="source-status" role="status"></p>
-            </header>
-            <div class="source-scroll" id="source-table" hidden>
-              <table aria-labelledby="source-title">
-                <thead>
-                  <tr>
-                    <th scope="col"><button id="sort-name">Dateiname <span aria-hidden="true">↕</span></button></th>
-                    <th scope="col"><button id="sort-path">Quellpfad <span aria-hidden="true">↕</span></button></th>
-                  </tr>
-                </thead>
-                <tbody id="source-rows"></tbody>
-              </table>
-            </div>
+            <fieldset id="source-settings" aria-labelledby="source-title">
+              <header class="source-head">
+                <h2 id="source-title">Auftragsliste</h2>
+                <label class="source-filter">Dateiformat
+                  <select id="source-format">
+                    <option value="">Alle Formate</option>
+                    <option value="gif">GIF</option>
+                    <option value="heic">HEIC / HEIF</option>
+                    <option value="jpeg">JPEG</option>
+                    <option value="jxl">JPEG XL</option>
+                    <option value="png">PNG</option>
+                    <option value="tiff">TIFF</option>
+                    <option value="webp">WebP</option>
+                  </select>
+                </label>
+                <p id="source-status" role="status"></p>
+              </header>
+              <div class="source-scroll" id="source-table" hidden>
+                <table aria-labelledby="source-title">
+                  <thead>
+                    <tr>
+                      <th scope="col"><button id="sort-name">Dateiname <span aria-hidden="true">↕</span></button></th>
+                      <th scope="col"><button id="sort-path">Quellpfad <span aria-hidden="true">↕</span></button></th>
+                    </tr>
+                  </thead>
+                  <tbody id="source-rows"></tbody>
+                </table>
+              </div>
+            </fieldset>
           </section>
           <section class="card results" aria-labelledby="view-title">
             <div class="result-head">
