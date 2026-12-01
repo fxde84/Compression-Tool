@@ -4,6 +4,10 @@ import { bindNameTokens } from "./name-tokens";
 
 type SizeMode = "original" | "width" | "height" | "percent" | "short_edge" | "long_edge" | "box";
 type Measure = "width" | "height" | "percent" | "length";
+export const pngPresets = new Map([
+  ["smallest_pixel_exact", "Kleinste pixelgleiche PNG"],
+  ["smallest_pixel_exact_rgba", "Kleinste pixelgleiche PNG · RGBA beibehalten"],
+]);
 interface Size extends Partial<Record<Measure, number | null>> {
   mode: Exclude<SizeMode, "original">;
   fit?: string;
@@ -16,6 +20,7 @@ interface Resize {
 }
 interface Variant {
   format?: string | null;
+  preset?: string | null;
   folder?: string;
   name?: string | null;
   resize?: Resize | null;
@@ -106,6 +111,8 @@ export function createRecipeEditor(
           break;
         }
       }
+      if (!message && pngPresets.has(variant.preset ?? "") && variant.format && variant.format !== "png")
+        message = "Für diese Komprimierung bitte PNG als Ausgabeformat oder eine andere Komprimierung wählen.";
       if (!message && variant.quality != null) {
         const min = isJpeg(variant.format) ? 1 : 0;
         const field = variants.children[i].querySelector<HTMLInputElement>(".variant-quality")!;
@@ -139,6 +146,9 @@ export function createRecipeEditor(
     const field = <T extends HTMLElement>(cls: string) => section.querySelector<T>(".variant-" + cls)!;
     const folder = field<HTMLInputElement>("folder");
     const format = field<HTMLSelectElement>("format");
+    const preset = field<HTMLSelectElement>("preset");
+    const pngOptions = Array.from(pngPresets, ([value, label]) => new Option(label, value));
+    preset.append(...pngOptions);
     const mode = field<HTMLSelectElement>("mode");
     const fit = field<HTMLSelectElement>("fit");
     const filter = field<HTMLSelectElement>("filter");
@@ -182,6 +192,12 @@ export function createRecipeEditor(
 
     function syncSizeFields() {
       const resize = variant.resize;
+      const pngOutput = !variant.format || variant.format === "png";
+      for (const option of pngOptions) {
+        option.disabled = !pngOutput;
+        option.hidden = !pngOutput;
+      }
+      preset.value = variant.preset ?? "fast";
       const current = resize?.size.mode ?? "original";
       mode.value = current;
       for (const key of ["width", "height", "percent", "length"] as const) {
@@ -211,6 +227,10 @@ export function createRecipeEditor(
     function syncHint() {
       const resize = variant.resize;
       const notes = [];
+      if (pngPresets.has(variant.preset ?? "") && !variant.format)
+        notes.push("Bei „Wie Quelle“ benötigt dieser PNG-Modus PNG-Originale.");
+      if (variant.preset === "smallest_pixel_exact_rgba")
+        notes.push("Das Ausgangsbild oder das skalierte Bild muss als RGBA vorliegen.");
       if (isJpeg(variant.format) && !resize)
         notes.push("JPEG-Originale lassen sich ohne Qualitätswert optimieren. Eine Qualität von 1 bis 100 wählt die Neukodierung bei 100 %.");
       if (resize?.size.mode === "percent" && resize.size.percent === 100 && variant.quality != null)
@@ -229,8 +249,15 @@ export function createRecipeEditor(
     format.onchange = () => {
       if (format.value) variant.format = format.value;
       else delete variant.format;
+      if (pngPresets.has(variant.preset ?? "") && variant.format && variant.format !== "png")
+        delete variant.preset;
       applyQualityAtOriginalSize();
       syncSizeFields();
+      edited();
+    };
+    preset.onchange = () => {
+      variant.preset = preset.value;
+      syncHint();
       edited();
     };
     mode.onchange = () => {

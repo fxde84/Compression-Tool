@@ -40,7 +40,7 @@ impl LayerEncoder {
                 colour,
                 speed: match preset {
                     Preset::Fast => SpeedPreset::Fast,
-                    Preset::Thorough => SpeedPreset::Slow,
+                    _ => SpeedPreset::Slow,
                 },
             },
             coding: CodingOptions {

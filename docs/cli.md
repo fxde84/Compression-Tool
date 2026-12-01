@@ -7,6 +7,7 @@ compression-tool capabilities
 compression-tool plan "input/Bild.png" "output/Bild.png" --preset fast > plan.json
 compression-tool run --plan plan.json
 compression-tool run "input/Bild.png" "output/Bild-gruendlich.png" --preset thorough
+compression-tool run "input/Logo.png" "output/Logo.png" --preset smallest_pixel_exact
 compression-tool run "input/Foto.jpg" "output/Foto.jpg" --preset thorough
 compression-tool run "input/Motiv.png" "output/Motiv.webp"
 compression-tool run "input/Motiv.png" "output/Vorschau.webp" --webp-lossy 80
@@ -28,7 +29,7 @@ Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. 
 
 | Status | Bedeutung |
 | --- | --- |
-| `optimized` | Die Datei ist kleiner und hat die formatspezifische Prüfung bestanden. Bei PNG umfasst sie Pixel in Originalpräzision und alle Nicht-IDAT-Blöcke. Die Prüfungen für JPEG sind unten beschrieben. |
+| `optimized` | Der Optimierer hat eine kleinere, geprüfte Kodierung gefunden. Bei PNG prüfen `fast` und `thorough` alle Nicht-IDAT-Blöcke und die Pixel in Originalpräzision. Die optionale Palettensuche prüft die vollständigen RGBA-Werte und Metadaten. |
 | `original_copied` | Die zuvor geprüften Originalbytes wurden ausgegeben. `no_savings` steht für fehlende Ersparnis, `properties_changed` für Abweichungen am ansonsten lesbaren Optimierungsergebnis. |
 | `skipped` | `reason` nennt den Grund, etwa ein belegtes Ziel, eine größere Ausgabe oder einen zurückgehaltenen Ersatz für das Original. |
 | `converted` | Aus einem PNG entstand die angeforderte WebP-Datei. `reason` nennt `lossless_verified` oder `lossy_verified`. |
@@ -38,6 +39,16 @@ Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. 
 `fast` verwendet Oxipng-Stufe 1, `thorough` Stufe 4. Die Voreinstellung ist `fast`. Beide erhalten Farbtyp, Farbtiefe, Interlacing, Alpha und unsichtbare RGB-Werte. Der optimierte Kandidat wird nur verwendet, wenn er kleiner ist und die Validierung besteht. Die Ausgabe wird im Zielordner temporär geschrieben und ohne Überschreiben eines konkurrierenden Ziels veröffentlicht.
 
 Quelldatei und dekodierter Pixelpuffer sind jeweils auf 128 MiB begrenzt. Decoder und Optimierer benötigen zusätzliche Arbeitspuffer. Ein RGBA8-Bild mit 4000 × 4000 Pixeln belegt als Pixelpuffer 64.000.000 Bytes. Der Integrationstest erzeugt eine eigene Referenz dieser Größe mit transparenten, halbtransparenten und deckenden Pixeln, ICC, EXIF und Text. Animierte PNGs werden in dieser Version bei der Eingabe abgewiesen.
+
+## Kleinste pixelgleiche PNG
+
+`--preset smallest_pixel_exact` wählt für statische PNGs die kleinste **geprüfte** Variante aus der Suche. In Aufträgen und Rezepten steht derselbe Wert im Feld `preset` der jeweiligen Ausgabe. Die Originaldatei und das Ergebnis von `thorough` nehmen am Größenvergleich teil. Bei Originalmaßen und unveränderten Metadaten ist die Ausgabe dadurch höchstens so groß wie die Quelle. Bei einer Skalierung dient das für diese Zielgröße frisch berechnete Raster als Pixelreferenz.
+
+Für geeignete RGB- und RGBA-Bilder mit 8 Bit sowie indizierte PNGs prüft der Kern eine exakte Palette. Bis zu 256 unterschiedliche Kombinationen von Farbe und Deckkraft passen hinein. Auch zwei unterschiedliche RGB-Werte mit Deckkraft null zählen als zwei Einträge. Die Suche vergleicht Reihenfolgen und Bittiefen der Tabelle. Eine Palette wird erst nach Rücklesen und Vergleich aller Pixel übernommen. Metadaten wie ICC, EXIF, XMP und Pixeldichte bleiben bei einer Originaloptimierung erhalten. Abhängige Angaben wie ein Paletten-Histogramm, ein empfohlener Hintergrund oder signifikante Bits binden die Kodierung an den bisherigen Farbtyp. Auch interlaced PNGs und 16-Bit-PNGs durchlaufen die Suche mit festem Farbtyp.
+
+Für ein RGBA-Master verwende `smallest_pixel_exact_rgba`. Es verlangt ein RGBA-Original oder ein vom Skalierer berechnetes RGBA-Zielbild und behält die vier Kanäle bei. Ein inkompatibler Auftrag wird schon bei der Vorschau gemeldet. Beide Modi gelten für PNG-Ausgaben. Im Ergebnis zeigt `png_output.color_type` den geschriebenen Farbtyp und `png_output.bit_depth` die tatsächlich gespeicherte Bittiefe. Bei einer Palette bezeichnet diese Zahl die Bits je Palettenindex. Die Dateigröße steht in `output_bytes`.
+
+Die gründlichere Suche kostet Rechenzeit. Bei bis zu 2 MiB entpackter PNG-Filterdaten probiert der Kern zusätzlich Zopfli. Bei größeren Bildern begrenzt er den Aufwand für Filter und Palettenreihenfolgen. [Mitgeliefertes Rezept für Einzeldateien, Ordner und ZIP](../examples/kleinste-pixelgleiche-png.json) · [Unabhängige Pixelprüfung](../tests/integration/png_pixel_exact_cli.py)
 
 ## Erster geprüfter Lauf
 
@@ -238,7 +249,7 @@ Der Stapelbericht führt Ersetzen, Papierkorb und Löschen unter `original_actio
 
 | Format | Quelle | Ziel |
 | --- | --- | --- |
-| PNG | Statische Graustufen-, Graustufen-Alpha-, RGB- und RGBA-Bilder bis 16 Bit pro Kanal sowie Palettenbilder. | Quellen bis 8 Bit ergeben RGB8 oder RGBA8, bei einem Graustufenprofil Grau8 oder Grau-Alpha8. Bei 16 Bit bleiben Farbtiefe und Graustufen- bzw. RGB-Farbmodell erhalten. Oxipng optimiert die geprüften Ausgabepixel. |
+| PNG | Statische Graustufen-, Graustufen-Alpha-, RGB- und RGBA-Bilder bis 16 Bit pro Kanal sowie Palettenbilder. | Quellen bis 8 Bit ergeben normalerweise RGB8 oder RGBA8, bei einem Graustufenprofil Grau8 oder Grau-Alpha8. Die optionale Palettensuche kann geeignete Zielbilder indiziert speichern. Bei 16 Bit bleiben Farbtiefe und Graustufen- bzw. RGB-Farbmodell erhalten. |
 | JPEG | Statische 8-Bit-DCT-JPEGs in RGB, YCbCr oder Graustufen, mit regulärem JFIF ohne Vorschaubild, Adobe-Farbraumkennung oder ICC-Profil. | Erneute Kodierung mit explizitem `quality` von 1 bis 100. RGB wird mit 4:4:4 geschrieben, profiliertes Grau als einkanaliges JPEG. `fast` schreibt sequenziell, `thorough` progressiv. Alpha und transparenter Rand führen zu einem Planungsfehler. |
 | WebP | Statische VP8- und VP8L-Bilder, auch mit RGB-ICC-Profil. | Ohne `quality` verlustfrei, mit `quality` von 0 bis 100 verlustbehaftet mit validiertem Alpha. |
 | AVIF | Derzeit nur Ausgabe. | Statische 8-Bit-Bilder in RGB oder Grau, auf Wunsch mit Alpha. Ohne Qualitätsangabe ist die Ausgabe pixelgenau. Ein explizites `quality` von 0 bis 100 aktiviert den Qualitätsmodus. Alle Alphawerte bleiben in beiden Modi exakt. |

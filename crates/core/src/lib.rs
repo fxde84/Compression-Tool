@@ -52,6 +52,33 @@ use tempfile::NamedTempFile;
 pub enum Preset {
     Fast,
     Thorough,
+    SmallestPixelExact,
+    SmallestPixelExactRgba,
+}
+
+impl Preset {
+    fn is_png_search(self) -> bool {
+        matches!(
+            self,
+            Self::SmallestPixelExact | Self::SmallestPixelExactRgba
+        )
+    }
+
+    fn validate_output(self, operation: Operation, rgba: bool) -> Result<()> {
+        ensure!(
+            !self.is_png_search()
+                || matches!(
+                    operation,
+                    Operation::OptimizePngLossless | Operation::ResizeToPngLossless
+                ),
+            "Kleinste pixelgleiche PNG erfordert eine PNG-Ausgabe mit Bildoptimierung"
+        );
+        ensure!(
+            self != Self::SmallestPixelExactRgba || rgba,
+            "RGBA beibehalten erfordert ein PNG mit dem Farbtyp RGBA oder ein berechnetes RGBA-Zielbild"
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -455,6 +482,7 @@ fn prepare_original(
     let (destination, destination_exists) = target.resolve(source, visible, visible, &photo)?;
     let copyright = target.plan_copyright(source)?;
     let (reference, operation) = if copyright.is_some()
+        && !preset.is_png_search()
         && matches!(
             operation,
             Operation::OptimizeJpegLossless
@@ -465,6 +493,10 @@ fn prepare_original(
     } else {
         (reference, operation)
     };
+    preset.validate_output(
+        operation,
+        matches!(&reference, Reference::Png(p) if p.color_type == png::ColorType::Rgba),
+    )?;
     let plan = Plan {
         skip_if_larger: target.skip_if_larger,
         schema_version: 1,
@@ -560,6 +592,26 @@ impl SizeChange {
 }
 
 #[derive(Serialize)]
+pub struct PngOutput {
+    pub color_type: String,
+    pub bit_depth: u8,
+}
+
+impl PngOutput {
+    fn from_verified(preset: Preset, bytes: &[u8]) -> Result<Option<Self>> {
+        if !preset.is_png_search() {
+            return Ok(None);
+        }
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        let header = decoder.read_header_info()?;
+        Ok(Some(Self {
+            color_type: format!("{:?}", header.color_type),
+            bit_depth: header.bit_depth as u8,
+        }))
+    }
+}
+
+#[derive(Serialize)]
 pub struct Report {
     #[serde(skip)]
     output_digest: Option<[u8; 32]>,
@@ -574,6 +626,8 @@ pub struct Report {
     pub verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jpeg_scan_mode: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub png_output: Option<PngOutput>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resize_result: Option<resize::ResizeResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -592,6 +646,7 @@ fn skipped(plan: Plan) -> Report {
         size_change: None,
         verified: false,
         jpeg_scan_mode: None,
+        png_output: None,
         resize_result: None,
         compression: None,
     }
@@ -655,6 +710,15 @@ fn run_original(
     };
     let (bytes, status, reason) = match &candidate {
         Candidate::Smaller(bytes) => (bytes, "optimized", "smaller_verified"),
+        Candidate::Original(_)
+            if plan.preset.is_png_search()
+                && plan
+                    .copyright
+                    .as_ref()
+                    .is_some_and(|notice| notice.change.action != CopyrightAction::Unchanged) =>
+        {
+            (source_bytes, "metadata_processed", "copyright_verified")
+        }
         Candidate::Original(reason) => (
             source_bytes,
             if plan.operation == Operation::EditCopyright {
@@ -689,6 +753,7 @@ fn run_original(
         None
     };
     let bytes = plan.apply_copyright(bytes)?;
+    let png_output = PngOutput::from_verified(plan.preset, &bytes)?;
     if let Some(report) = publish_or_skip(&plan, &bytes, &mut publication)? {
         return Ok(report);
     }
@@ -709,6 +774,7 @@ fn run_original(
             bytes.len() as u64,
         )),
         jpeg_scan_mode,
+        png_output,
         resize_result: None,
         compression: None,
         plan,

@@ -133,7 +133,7 @@ pub fn encode(
         let settings = encoder.ptr.as_mut();
         settings.speed = match preset {
             Preset::Fast => 8,
-            Preset::Thorough => 4,
+            _ => 4,
         };
         settings.quality = i32::from(quality.unwrap_or(100));
         settings.qualityAlpha = avif::AVIF_QUALITY_LOSSLESS as i32;

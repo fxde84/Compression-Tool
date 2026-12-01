@@ -61,6 +61,10 @@ impl Recipe {
                         image_extension(ext) || ext == "avif",
                         "Unbekanntes Zielformat: {ext}"
                     );
+                    ensure!(
+                        !variant.preset.is_some_and(Preset::is_png_search) || ext == "png",
+                        "Kleinste pixelgleiche PNG erfordert PNG als Zielformat"
+                    );
                 }
                 let pattern = variant
                     .name
@@ -932,6 +936,7 @@ mod tests {
             serde_json::json!({"resize":{"size":{"mode":"long_edge","length":65536}}}),
             serde_json::json!({"folder":"../anderer Ordner"}),
             serde_json::json!({"format":"pdf"}),
+            serde_json::json!({"format":"webp","preset":"smallest_pixel_exact"}),
             serde_json::json!({"quality":101}),
         ] {
             let recipe: Recipe = serde_json::from_value(

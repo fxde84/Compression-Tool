@@ -43,6 +43,8 @@ jobs:
         run: python tests/integration/png_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: JPEG-Koeffizienten und Metadaten unabhängig prüfen
         run: python tests/integration/jpeg_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Pixelgleiche PNG-Paletten und RGBA-Profil prüfen
+        run: python tests/integration/png_pixel_exact_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Copyright-Regeln an 1.000 Kamera-JPEGs, XMP und ZIP prüfen
         run: python tests/integration/copyright_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Copyright bei Metadatenvarianten und Formatwechseln prüfen
@@ -117,6 +119,9 @@ jobs:
           roots = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
           shutil.copytree("licenses/heifer", "target/release/licenses/heifer", dirs_exist_ok=True)
           shutil.copytree("licenses/gamut", "target/release/licenses/gamut", dirs_exist_ok=True)
+          dest = Path("target/release/licenses/zopfli")
+          dest.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(roots["zopfli"] / "COPYING", dest / "COPYING")
           native = roots["jpegxl-src"] / "libjxl"
           for sub in ("", "third_party/brotli", "third_party/highway", "third_party/skcms"):
               dest = Path("target/release/licenses/libjxl") / sub

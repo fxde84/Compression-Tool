@@ -45,6 +45,7 @@
             <label for="recipe">Rezept</label>
             <select id="recipe">
               <option value="original">Originalgröße optimieren</option>
+              <option value="smallest_pixel_exact">Kleinste pixelgleiche PNG</option>
               <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
               <option value="edges">Fotokanten · 1200 px</option>
               <option value="copyright">Copyright in Fotos eintragen</option>
@@ -139,6 +140,10 @@
                   <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
                   <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
                   <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
+                </select></label>
+                <label>Komprimierung<select class="variant-preset">
+                  <option value="fast">Schnell</option>
+                  <option value="thorough">Gründlich</option>
                 </select></label>
                 <label>Größenmodus<select class="variant-mode">
                   <option value="original">Originalgröße</option><option value="width">Breite</option>

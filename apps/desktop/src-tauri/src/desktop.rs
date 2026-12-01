@@ -54,6 +54,9 @@ fn failure(error: anyhow::Error) -> Value {
 fn load_recipe(selection: &str, file: Option<&Path>, draft: Option<Value>) -> Result<Recipe> {
     let data = match selection {
         "original" => r#"{"schema_version":1,"outputs":[{}]}"#,
+        "smallest_pixel_exact" => {
+            include_str!("../../../../examples/kleinste-pixelgleiche-png.json")
+        }
         "sizes" => include_str!("../../../../examples/mehrgroessen.json"),
         "edges" => include_str!("../../../../examples/fotokanten.json"),
         "editor" => return crate::editor::parse_draft(draft.context("Rezeptentwurf fehlt")?),

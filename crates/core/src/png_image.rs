@@ -5,10 +5,21 @@ use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
 mod copyright;
+mod palette;
+mod strict;
 pub(crate) use copyright::{copyright_metadata, text_copyright, with_copyright_metadata};
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+fn write_chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) -> Result<()> {
+    out.extend_from_slice(&u32::try_from(body.len())?.to_be_bytes());
+    let start = out.len();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    out.extend_from_slice(&crc32fast::hash(&out[start..]).to_be_bytes());
+    Ok(())
+}
 
 #[derive(PartialEq, Eq)]
 pub struct Fingerprint {
@@ -96,33 +107,38 @@ pub fn transplant_idat(source: &[u8], candidate: &[u8]) -> Result<Option<Vec<u8>
             }
         } else {
             // Unknown unsafe-to-copy chunks can contain signatures or byte offsets.
-            if kind[3].is_ascii_uppercase()
-                && !matches!(
-                    kind,
-                    b"IEND"
-                        | b"PLTE"
-                        | b"bKGD"
-                        | b"cHRM"
-                        | b"cICP"
-                        | b"cLLI"
-                        | b"gAMA"
-                        | b"hIST"
-                        | b"iCCP"
-                        | b"mDCV"
-                        | b"pHYs"
-                        | b"sBIT"
-                        | b"sRGB"
-                        | b"sPLT"
-                        | b"tIME"
-                        | b"tRNS"
-                )
-            {
+            if !permits_recompression(kind) {
                 return Ok(None);
             }
             output.extend_from_slice(chunk);
         }
     }
     Ok(Some(output))
+}
+
+fn permits_recompression(kind: &[u8]) -> bool {
+    kind[3].is_ascii_lowercase()
+        || matches!(
+            kind,
+            b"IHDR"
+                | b"IDAT"
+                | b"IEND"
+                | b"PLTE"
+                | b"bKGD"
+                | b"cHRM"
+                | b"cICP"
+                | b"cLLI"
+                | b"gAMA"
+                | b"hIST"
+                | b"iCCP"
+                | b"mDCV"
+                | b"pHYs"
+                | b"sBIT"
+                | b"sRGB"
+                | b"sPLT"
+                | b"tIME"
+                | b"tRNS"
+        )
 }
 
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
@@ -552,20 +568,15 @@ pub fn optimize(
     let level = match preset {
         Preset::Fast => 1,
         Preset::Thorough => 4,
+        Preset::SmallestPixelExact | Preset::SmallestPixelExactRgba => {
+            return strict::smallest(
+                source_bytes,
+                reference,
+                preset == Preset::SmallestPixelExact,
+            );
+        }
     };
-    let options = oxipng::Options {
-        optimize_alpha: false,
-        scale_16: false,
-        bit_depth_reduction: false,
-        color_type_reduction: false,
-        palette_reduction: false,
-        grayscale_reduction: false,
-        interlace: None,
-        strip: oxipng::StripChunks::None,
-        max_decompressed_size: Some(MAX_BYTES),
-        ..oxipng::Options::from_preset(level)
-    };
-    let candidate = oxipng::optimize_from_memory(source_bytes, &options)?;
+    let candidate = strict::encode_oxipng(source_bytes, level)?;
     if candidate == source_bytes {
         return Ok(Candidate::Original("no_savings"));
     }

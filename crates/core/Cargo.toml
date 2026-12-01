@@ -8,6 +8,7 @@ publish.workspace = true
 anyhow = "1"
 crc32fast = "1"
 fast_image_resize = "=6.2.0"
+flate2 = "1.1"
 lcms2 = { version = "6.3", features = ["static"] }
 md5 = "0.8"
 oxiri = "0.3.1"
@@ -35,6 +36,7 @@ jxl-oxide-common = "1"
 gif = { version = "=0.14.2", default-features = false, features = ["std", "raii_no_panic"] }
 color_quant = "1.1"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+zopfli = { version = "=0.8.3", default-features = false, features = ["std", "zlib"] }
 time = { version = "0.3", features = ["parsing"] }
 trash = "5.4.0"
 same-file = "1.0.6"

@@ -3,6 +3,7 @@ import argparse
 import ctypes
 import json
 import os
+import random
 import re
 import socket
 import struct
@@ -471,6 +472,101 @@ def jpeg_editor(page, app, cli, root):
     page.locator("#editor-new").click()
     expect(fmt).to_have_value("png")
     expect(mode).to_have_value("original")
+
+
+def pixel_exact_png(page, app, cli, root):
+    album = root / "PNG-Originale"
+    album.mkdir(parents=True)
+    colors = [bytes(c) for c in [(224, 56, 23, 0), (3, 25, 197, 0), (32, 63, 227, 117), (240, 218, 51, 255)]]
+    pixels = b"".join(random.Random(42).choices(colors, k=96 * 64))
+    source = album / "Vier Farben.png"
+    raster = Image.frombytes("RGBA", (96, 64), pixels)
+    raster.save(source, compress_level=0, dpi=(96, 96))
+    original = source.read_bytes()
+    exact, rgba = "smallest_pixel_exact", "smallest_pixel_exact_rgba"
+    labels = {exact: "Kleinste pixelgleiche PNG", rgba: "Kleinste pixelgleiche PNG · RGBA beibehalten"}
+
+    def compare(settings, dest, modes):
+        args = ["--recipe", settings, "--input", album, "--output"]
+        preview(page)
+        planned = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+        assert [row["preset"] for row in planned] == modes
+        expect(page.locator("#rows .png-preset")).to_have_text([labels[mode] for mode in modes])
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text(f"{len(modes)} geschrieben", timeout=60000)
+        ref = dest.with_name("CLI-" + dest.name)
+        report = invoke(cli, "run", *args, ref)
+        assert report["status"] == "completed" and source.read_bytes() == original
+        for i, (row, result, mode) in enumerate(zip(planned, report["outputs"], modes, strict=True)):
+            path = Path(row["destination"])
+            check_images(path, ref / path.relative_to(dest))
+            depth, color = path.read_bytes()[24:26]  # PNG IHDR
+            assert (color, depth) == ((3, 2) if mode == exact else (6, 8))
+            assert result["verified"] and result["png_output"] == {
+                "color_type": "Indexed" if mode == exact else "Rgba", "bit_depth": depth}
+            actual = "Palette · 2 Bit je Index" if mode == exact else "RGBA · 8 Bit je Kanal"
+            expect(page.locator("#rows tr").nth(i).locator(".png-output")).to_have_text("PNG · " + actual)
+            expected = raster if mode == exact else raster.resize((48, 32), Image.Resampling.NEAREST)
+            with Image.open(path) as output, Image.open(source) as source_image:
+                assert output.size == expected.size and output.convert("RGBA").tobytes() == expected.tobytes()
+                assert output.info["dpi"] == source_image.info["dpi"]
+
+    direct = root / "Direkter Export"
+    page.locator("#source").fill(str(album))
+    page.locator("#output").fill(str(direct))
+    page.locator("#recipe").select_option(exact)
+    compare(PROJECT / "examples/kleinste-pixelgleiche-png.json", direct, [exact])
+
+    page.locator("#recipe").select_option("editor")
+    page.locator("#editor-new").click()
+    variants = page.locator(".editor-variant")
+    first = variants.first
+    fmt, preset = first.locator(".variant-format"), first.locator(".variant-preset")
+    preset.select_option(exact)
+    fmt.select_option("webp")
+    expect(preset).to_have_value("fast")
+    for mode in (exact, rgba):
+        option = preset.locator(f'option[value="{mode}"]')
+        expect(option).to_have_js_property("disabled", True)
+        expect(option).to_have_js_property("hidden", True)
+    fmt.select_option("")  # Source format; native planning checks that it is PNG.
+    preset.select_option(exact)
+    first.locator(".variant-folder").fill("Automatisch")
+    page.locator("#editor-add").click()
+    variants.last.locator(".variant-preset").select_option(rgba)
+    variants.last.locator(".variant-folder").fill("Vier Kanäle")
+    variants.last.locator(".variant-mode").select_option("width")
+    variants.last.locator(".variant-width").fill("48")
+    variants.last.locator(".variant-filter").select_option("nearest")
+    saved = root / "Zwei PNG-Varianten.json"
+    editor_dialog(page, app, "editor-save", saved)
+    assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba]
+    page.locator("#editor-new").click()
+    editor_dialog(page, app, "editor-open", saved)
+    expect(first.locator(".variant-preset")).to_have_value(exact)
+    expect(variants.last.locator(".variant-preset")).to_have_value(rgba)
+    variants.last.locator(".variant-folder").fill("RGBA")
+    edited = root / "Bearbeitete PNG-Varianten.json"
+    editor_dialog(page, app, "editor-save", edited)
+    variants_json = json.loads(edited.read_bytes())["outputs"]
+    assert [(v.get("format"), v.get("preset"), v["folder"]) for v in variants_json] == [
+        (None, exact, "Automatisch"), ("png", rgba, "RGBA")]
+    dest = root / "Editor-Export"
+    page.locator("#output").fill(str(dest))
+    compare(edited, dest, [exact, rgba])
+
+    jpeg_album = root / "JPEG-Originale"
+    jpeg_album.mkdir()
+    raster.convert("RGB").save(jpeg_album / "Foto.jpg")
+    blocked = root / "Nicht exportiert"
+    page.locator("#recipe").select_option(exact)
+    page.locator("#source").fill(str(jpeg_album))
+    page.locator("#output").fill(str(blocked))
+    page.locator("#preview").click()
+    expect(page.locator("#notice")).to_contain_text("PNG-Ausgabe")
+    expect(page.locator("#run")).to_be_disabled()
+    assert not blocked.exists()
+    page.locator("#reset").click()
 
 
 def byte_label(count):
@@ -1012,6 +1108,7 @@ def main():
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
+            pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")
             copyright_editor(page, process, args.cli.resolve(), root / "Copyright", args.test_clipboard)
             exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")
             selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)

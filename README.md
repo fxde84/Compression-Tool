@@ -26,6 +26,12 @@ Im Rezeptmenü „Rezepteditor“ wählen und für jede gewünschte Ausgabe eine
 
 „Neuer Auftrag“ leert die Bildauswahl. Wenn du danach wieder „Rezepteditor“ wählst, steht dein letzter Entwurf in derselben Sitzung zur Verfügung. „Neu“ im Editor beginnt ein leeres Rezept mit einer PNG-Ausgabe.
 
+### Kleinste pixelgleiche PNG
+
+Wähle im Rezeptmenü **Kleinste pixelgleiche PNG**, um statische PNGs in Originalgröße zu optimieren. Die App probiert mehrere Kodierungen und übernimmt die kleinste geprüfte Datei. Auch die Farbwerte vollständig transparenter Pixel bleiben erhalten. Bei Logos mit wenigen Farben kann eine exakte Palette besonders viel Platz sparen.
+
+Im **Rezepteditor** kannst du diese Komprimierung für jede PNG-Ausgabe separat einstellen, auch für eine frei gewählte Zielgröße. Soll ein Masterbild seine getrennten Kanäle für Rot, Grün, Blau und Deckkraft behalten, wähle **RGBA beibehalten**. Im Exportergebnis siehst du den tatsächlichen Farbtyp, die Bittiefe und die Dateigröße. [Beispielrezept](examples/kleinste-pixelgleiche-png.json) · [Optionen und Grenzen der Suche](docs/cli.md#kleinste-pixelgleiche-png)
+
 ### Copyright für einen Fotostapel eintragen
 
 1. Fotos hinzufügen oder einen Ordner bzw. ein ZIP wählen. Im Rezeptmenü „Copyright in Fotos eintragen“ auswählen und den gewünschten Vermerk eingeben, etwa `© Foto Müller`.

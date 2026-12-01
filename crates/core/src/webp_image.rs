@@ -295,7 +295,7 @@ pub fn encode(
     config.quality = f32::from(quality.unwrap_or(75));
     config.method = match preset {
         Preset::Fast => 1,
-        Preset::Thorough => 6,
+        _ => 6,
     };
     config.alpha_quality = 100;
     let encoder = Encoder::from_rgba(&image.pixels, image.width, image.height);

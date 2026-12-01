@@ -196,7 +196,7 @@ pub fn encode(
     let mut bytes = Vec::new();
     let level = match preset {
         Preset::Fast => DeflateLevel::Fast,
-        Preset::Thorough => DeflateLevel::Best,
+        _ => DeflateLevel::Best,
     };
     let mut encoder =
         TiffEncoder::new(Cursor::new(&mut bytes))?.with_compression(Compression::Deflate(level));

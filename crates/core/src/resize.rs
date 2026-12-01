@@ -166,6 +166,20 @@ struct Geometry {
     crop: bool,
 }
 
+impl Geometry {
+    fn output_color(&self, source: png::ColorType) -> png::ColorType {
+        if self.output == self.content {
+            return source;
+        }
+        match source {
+            png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha => {
+                png::ColorType::GrayscaleAlpha
+            }
+            _ => png::ColorType::Rgba,
+        }
+    }
+}
+
 const MAX_AXIS: u32 = 65_535;
 
 pub(crate) fn check_dimensions(width: u32, height: u32, pixel_type: PixelType) -> Result<()> {
@@ -677,6 +691,10 @@ impl ResizeSource {
                 )
             }
         };
+        preset.validate_output(
+            operation,
+            geometry.output_color(self.image.color) == png::ColorType::Rgba,
+        )?;
         if matches!(
             operation,
             Operation::ResizeToWebpLossless | Operation::ResizeToWebpLossy
@@ -775,7 +793,6 @@ impl ResizeSource {
             )
         };
         let (output_width, output_height) = geometry.output;
-        let output_bit_depth = self.image.depth() as u8;
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let (bytes, output_format, codec, reason) = match plan.operation {
@@ -937,6 +954,10 @@ impl ResizeSource {
             _ => unreachable!("Unbekannte Operation für Größenänderung"),
         };
         let bytes = plan.apply_copyright(&bytes)?;
+        let png_output = crate::PngOutput::from_verified(plan.preset, &bytes)?;
+        let output_bit_depth = png_output
+            .as_ref()
+            .map_or(self.image.depth() as u8, |p| p.bit_depth);
         if let Some(report) = publish_or_skip(&plan, &bytes, &mut publication)? {
             return Ok(report);
         }
@@ -953,6 +974,7 @@ impl ResizeSource {
             )),
             verified: true,
             jpeg_scan_mode: None,
+            png_output,
             resize_result: Some(ResizeResult {
                 input_width: plan.width,
                 input_height: plan.height,
@@ -1049,7 +1071,6 @@ fn resize_pixels(
         }
         output
     };
-    let mut color = source.color;
     if geometry.output != geometry.content {
         let mut canvas = Image::new(width, height, pixel_type);
         let pixel_bytes = pixel_type.size();
@@ -1065,14 +1086,11 @@ fn resize_pixels(
             canvas.buffer_mut()[start..start + content.len()].copy_from_slice(content);
         }
         pixels = canvas;
-        color = match color {
-            png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha => {
-                png::ColorType::GrayscaleAlpha
-            }
-            _ => png::ColorType::Rgba,
-        };
     }
-    Ok(Raster { pixels, color })
+    Ok(Raster {
+        pixels,
+        color: geometry.output_color(source.color),
+    })
 }
 
 fn smooth_rgba16(

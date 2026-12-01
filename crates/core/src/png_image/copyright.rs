@@ -93,15 +93,6 @@ pub(crate) fn text_copyright(bytes: &[u8]) -> Result<Option<String>> {
     Ok(None)
 }
 
-fn write_exif(out: &mut Vec<u8>, exif: &[u8]) -> Result<()> {
-    out.extend_from_slice(&u32::try_from(exif.len())?.to_be_bytes());
-    let start = out.len();
-    out.extend_from_slice(b"eXIf");
-    out.extend_from_slice(exif);
-    out.extend_from_slice(&crc32fast::hash(&out[start..]).to_be_bytes());
-    Ok(())
-}
-
 fn write_text(out: &mut Vec<u8>, chunk: &[u8], key: &str, value: &str) -> Result<()> {
     let mut text = ITXtChunk::new(key, value);
     if &chunk[4..8] == b"iTXt" {
@@ -136,7 +127,7 @@ pub(crate) fn with_copyright_metadata(
         let chunk = take_chunk(&mut chunks)?;
         let kind = &chunk[4..8];
         if !wrote_exif && matches!(kind, b"eXIf" | b"IDAT") {
-            write_exif(&mut out, exif)?;
+            super::write_chunk(&mut out, b"eXIf", exif)?;
             wrote_exif = true;
         }
         let body = &chunk[8..chunk.len() - 4];

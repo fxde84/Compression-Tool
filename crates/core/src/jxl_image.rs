@@ -21,7 +21,7 @@ fn encoder(preset: Preset) -> JxlEncoder {
         .with_container(Container::IsoBmff)
         .with_effort(match preset {
             Preset::Fast => Effort::Falcon,
-            Preset::Thorough => Effort::Tortoise,
+            _ => Effort::Tortoise,
         })
 }
 

@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { createRecipeEditor } from "./editor";
+import { createRecipeEditor, pngPresets } from "./editor";
 import "./style.css";
 
 type Action = "keep" | "replace" | "trash" | "delete";
@@ -13,6 +13,7 @@ interface CopyrightChange {
 }
 interface PlanRow {
   operation: string;
+  preset: string;
   input_bytes: number;
   source: string;
   archive_member?: string;
@@ -57,6 +58,7 @@ interface ResultRow {
   message?: string;
   output_bytes?: number | null;
   size_change?: SizeChange;
+  png_output?: { color_type: string; bit_depth: number };
   resize_result?: ResizeResult;
 }
 interface Original {
@@ -103,6 +105,9 @@ const table = el<HTMLTableSectionElement>("rows");
 const meter = el<HTMLProgressElement>("progress");
 const integers = new Intl.NumberFormat("de-DE");
 const percentages = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
+const pngColorNames: Record<string, string> = {
+  Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
+};
 const actionNames: Record<Action, string> = {
   keep: "Behalten",
   replace: "Ersetzen",
@@ -509,6 +514,8 @@ function showPlan(view: Preview) {
         part("span", relative(p.destination, base), "dest"),
       );
       names.title = [p.source, p.archive_member, p.destination].filter(Boolean).join("\n");
+      const presetLabel = pngPresets.get(p.preset);
+      if (presetLabel) names.append(part("small", presetLabel, "png-preset"));
       showCopyright(names, p.copyright, "preview");
       tr.insertCell().textContent =
         (p.resize?.output_width ?? p.width) + " × " + (p.resize?.output_height ?? p.height);
@@ -615,6 +622,11 @@ function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
     cell.append(part("div", sizeDifference(row.size_change), "size-change"));
     const change = variantChange(row);
     if (change) tr.cells[0].append(part("div", change, "variant-change"));
+    if (row.png_output) {
+      const { color_type, bit_depth } = row.png_output;
+      const depth = bit_depth + (color_type === "Indexed" ? " Bit je Index" : " Bit je Kanal");
+      tr.cells[0].append(part("div", "PNG · " + (pngColorNames[color_type] ?? color_type) + " · " + depth, "png-output"));
+    }
   } else {
     line.append("Laut Plan ", original);
     if (row.reason === "larger_than_original" && row.output_bytes != null) {

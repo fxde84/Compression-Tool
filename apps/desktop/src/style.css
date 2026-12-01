@@ -620,6 +620,7 @@ td:first-child {
   font-weight: 590;
 }
 .size-candidate,
+.png-output,
 .variant-change {
   margin-top: 3px;
   font-size: 12px;
