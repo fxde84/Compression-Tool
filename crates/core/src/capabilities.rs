@@ -1,0 +1,36 @@
+use serde_json::{Value, json};
+
+/// Codec and recipe capabilities shared by the CLI and the local MCP server.
+pub fn capabilities() -> Value {
+    json!({
+        "schema_version": 1, "commands": ["capabilities", "plan", "run"],
+        "operations": ["edit_copyright", "optimize_png_lossless", "optimize_jpeg_lossless", "optimize_webp_lossless", "reencode_webp_lossy", "convert_png_to_webp_lossless", "convert_png_to_webp_lossy", "resize_to_png_lossless", "resize_to_tiff_lossless", "resize_to_avif_lossless", "resize_to_avif_lossy", "resize_to_heic_lossless", "resize_to_heic_lossy", "resize_to_gif_lossless", "resize_to_gif_lossy", "resize_to_jxl_lossless", "archive_jpeg_to_jxl", "restore_jpeg_from_jxl", "resize_to_jpeg_lossy", "resize_to_webp_lossless", "resize_to_webp_lossy"], "presets": ["fast", "thorough", "smallest_pixel_exact", "smallest_pixel_exact_rgba"],
+        "png": {"lossless_search_presets": ["smallest_pixel_exact", "smallest_pixel_exact_rgba"], "exact_palette_max_rgba_values": 256, "require_rgba_preset": "smallest_pixel_exact_rgba"},
+        "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)", "optimize_webp_lossless": "libwebp", "reencode_webp_lossy": "libwebp", "convert_png_to_webp_lossless": "libwebp", "convert_png_to_webp_lossy": "libwebp", "resize_to_png_lossless": "oxipng 10.2.1", "resize_to_avif_lossless": "libavif/libaom", "resize_to_avif_lossy": "libavif/libaom", "resize_to_heic_lossless": "heifer-hevc-enc", "resize_to_heic_lossy": "heifer-hevc-enc", "resize_to_gif_lossless": "gif/weezl", "resize_to_gif_lossy": "gif/weezl", "resize_to_jxl_lossless": "libjxl", "archive_jpeg_to_jxl": "libjxl", "restore_jpeg_from_jxl": "libjxl", "resize_to_tiff_lossless": "tiff 0.11.3 (Deflate)", "resize_to_jpeg_lossy": "libjpeg-turbo (turbojpeg 1.5.1)", "resize_to_webp_lossless": "libwebp", "resize_to_webp_lossy": "libwebp"},
+        "copyright": {"formats": ["jpeg", "png", "webp"], "modes": ["fill_missing", "replace"], "default_mode": "fill_missing"},
+        "webp": {"animated": false, "png_sources": ["Rgb8", "Rgba8"], "metadata": ["ICC", "EXIF", "XMP"], "default_mode": "lossless", "lossless_exact": true, "lossy_quality": {"min": 0, "max": 100}},
+        "resize": {
+            "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff", "heic", "gif"],
+            "jxl": {"bit_depths": [8,16], "lossless": true, "alpha_lossless": true, "icc": true, "exif": true, "xmp": true, "reversible_jpeg": true},
+            "gif": {"animated": true, "animation_output_formats": ["gif"], "max_palette_entries": 256, "alpha": "binary", "delay_unit": "centiseconds", "repeat": "absent_infinite_or_finite", "icc": "rgb", "xmp": true, "lossy_quality": {"min": 0, "max": 100}},
+            "heic": {"input_only": false, "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "bit_depths": [8], "single_primary_image": true, "sdr": true, "container_orientation": true, "icc": true, "exif": true, "xmp": true},
+            "output_formats": ["png", "jpeg", "webp", "tiff", "avif", "heic", "jxl", "gif"], "size_modes": ["percent", "width", "height", "box", "short_edge", "long_edge"],
+            "png_16bit": {"source_color_types": ["Grayscale", "GrayscaleAlpha", "Rgb", "Rgba"], "output_formats": ["png", "tiff", "jxl"], "output_bit_depth": 16},
+            "avif": {"output_only": true, "animated": false, "bit_depths": [8], "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "max_axis": 32768},
+            "tiff": {"pages": 1, "bit_depths": [8, 16], "color": ["gray", "gray_alpha", "rgb", "rgba"], "alpha": "unassociated", "write_compression": "deflate", "orientation": true, "icc": true, "xmp": true, "exif_copy": false},
+            "jpeg_quality": {"min": 1, "max": 100}, "max_jpeg_axis": 65500,
+            "box_fits": ["contain", "pad", "crop", "stretch"], "default_fit": "contain",
+            "allow_upscale": false, "resampling": ["smooth", "nearest"], "default_resampling": "smooth",
+            "working_color_space": "linear_srgb", "resizer": "fast_image_resize 6.2.0",
+            "exif": {"orientations": [1, 2, 3, 4, 5, 6, 7, 8], "orientation_action": "apply_before_resize", "output_exif": "omit_by_default"},
+            "metadata": {"per_output": true, "default": {"exif": false, "xmp": false}, "xmp_conflict": {"default": "error", "values": ["error", "prefer_native", "prefer_tag_700"]}, "xmp_conflict_details": true, "source_orientation_priority": ["exif", "xmp"], "retained_orientation": 1, "jpeg_extended_xmp": true, "reads_exif_xmp_tag_700": true, "merges_native_and_exif_xmp": true, "max_xmp_bytes": 8388608},
+            "icc": {"engine": "Little CMS 2", "color_spaces": ["RGB", "GRAY"], "versions": [2, 4], "working_color_spaces": ["linear_profile_channels", "cie_xyz_d50"], "intent": "relative_colorimetric", "gray_webp_output": "srgb"},
+            "max_axis": 65535, "max_rgba_bytes": 134217728, "max_convolution_intermediate_bytes": 268435456
+        },
+        "default_preset": "fast", "on_conflict": "skip", "codec": "oxipng 10.2.1",
+        "recipe": {"schema_version": 1, "input": ["folder","zip","files"], "recursive": true, "preserve_folders_default": true, "use_input_folder_default": false, "skip_if_larger_default": false, "name_tokens": ["name","folder","format","width","height","original_width","original_height","index","date","time","batch_title","title","capture_date","capture_time","created_date","accessed_date","size_bytes","size_kb","size_auto"], "export_clock": "UTC", "file_date_clock": "UTC", "size_unit_base": 1000, "missing_title": ["original_name","text","index"], "missing_title_default": "original_name"},
+        "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true,
+            "original_actions": ["keep", "replace", "trash", "delete"], "default_original_action": "keep"},
+        "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
+    })
+}

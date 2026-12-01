@@ -1,0 +1,123 @@
+"""Check the local MCP job lifecycle, folder restrictions and independent PNG hashes."""
+import hashlib
+import struct
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import png
+from PIL import Image
+
+from mcp_client import McpClient
+
+
+def rejected(client, name, args):
+    try:
+        client.call(name, args)
+    except RuntimeError:
+        return
+    raise AssertionError(f"{name} unexpectedly accepted {args}")
+
+
+def finished(client, job_id):
+    until = time.monotonic() + 120
+    while time.monotonic() < until:
+        state = client.call("get_job_status", {"job_id": job_id})
+        if state["status"] not in ("running", "cancelling"):
+            return state
+        time.sleep(0.05)
+    raise AssertionError("MCP job timed out")
+
+
+def run(server, source, output):
+    image = source / "A.png"
+    pixels = [(0x1234, 0x4321, 0x1111, 0), (0x1235, 0x4321, 0x1111, 0), (0xabcd, 1, 0xfffe, 65535)]
+    with image.open("wb") as stream:
+        png.Writer(3, 1, greyscale=False, alpha=True, bitdepth=16).write(stream, [[c for p in pixels for c in p]])
+    png_bytes = image.read_bytes()
+    paletted = Image.frombytes("P", (3, 1), bytes([0, 1, 2]))
+    paletted.putpalette([1, 3, 5, 6, 8, 201, 111, 121, 32])
+    paletted.info["transparency"] = bytes([0, 0, 127])
+    paletted.save(source / "palette.png", bits=2)
+    rgba = paletted.convert("RGBA")
+    rgba.save(source / "rgba.png")
+    (source / "invalid.png").write_bytes(png_bytes[:-8])
+    with zipfile.ZipFile(source / "pack.zip", "w") as archive:
+        archive.write(image, "Kategorie/A.png")
+    recipe = {"schema_version": 1, "outputs": [{}]}
+    selected = {"recipe": recipe, "files": ["A.png"], "output": "lieferung"}
+    def fingerprint(data):
+        return hashlib.sha256(data).hexdigest()
+
+    with McpClient([server, "--source-root", source, "--output-root", output]) as client:
+        names = {tool["name"] for tool in client.tools()}
+        assert {"get_capabilities", "check_images", "plan_job", "run_job", "get_job_status", "get_report", "cancel_job"} <= names
+        info, = client.call("check_images", {"files": ["A.png"]})["images"]
+        assert (info["width"], info["height"], info["bit_depth"], info["color_type"]) == (3, 1, 16, "Rgba")
+        assert info["sha256"] == fingerprint(png_bytes)
+        assert info["rgba16_sha256"] == fingerprint(b"".join(struct.pack(">4H", *pixel) for pixel in pixels))
+        pair = client.call("check_images", {"files": ["palette.png", "rgba.png"]})["images"]
+        independent = fingerprint(b"".join(bytes([sample, sample]) for sample in rgba.tobytes()))
+        assert [p["rgba16_sha256"] for p in pair] == [independent, independent]
+        assert pair[0]["sha256"] != pair[1]["sha256"]
+        rejected(client, "check_images", {"files": ["invalid.png"]})
+        invalid = client.request("tools/call", {"name": "plan_job", "arguments": {
+            **selected, "files": ["invalid.png"]}})
+        assert invalid["isError"] and invalid["structuredContent"]["blocked_outputs"]
+        rejected(client, "check_images", {"files": ["../extern.png"]})
+        rejected(client, "plan_job", {**selected, "output": "../extern"})
+        rejected(client, "plan_job", {**selected, "input": "."})
+        rejected(client, "plan_job", {**selected, "recipe": {**recipe, "original_action": "delete"}})
+        rejected(client, "run_job", {"plan_id": "unbekannt"})
+        assert not list(output.iterdir())
+
+        # A saved plan is rechecked against the file the user actually previewed.
+        stale = client.call("plan_job", selected)
+        Image.new("RGB", (4, 4), "red").save(image)
+        try:
+            job = client.call("run_job", {"plan_id": stale["plan_id"]})
+        except RuntimeError:
+            pass
+        else:
+            assert finished(client, job["job_id"])["status"] != "completed"
+        assert not (output / "lieferung/A.png").exists()
+        image.write_bytes(png_bytes)
+
+        plan = client.call("plan_job", {"input": "pack.zip", "recipe": recipe, "output": "zip"})
+        reference = client.call("run_job", {"plan_id": plan["plan_id"]})
+        key = reference["job_id"]
+        assert finished(client, key)["status"] == "completed"
+        again = client.call("run_job", {"plan_id": plan["plan_id"]})
+        assert again["job_id"] == key
+        report = client.call("get_report", {"job_id": key})["report"]
+        assert report["outputs"][0]["verified"]
+        stored = Path(report["outputs"][0]["plan"]["destination"]).relative_to(output)
+        exported, = client.call("check_images", {"root": "output", "files": [stored.as_posix()]})["images"]
+        assert exported["sha256"] == fingerprint((output / stored).read_bytes())
+        assert exported["rgba16_sha256"] == info["rgba16_sha256"]
+
+        # A cancellation request reaches the worker between outputs.
+        Image.effect_noise((320, 320), 80).convert("RGBA").save(source / "stapel.png")
+        variants = [{"folder": f"v{i}", "preset": "thorough"} for i in range(40)]
+        plan = client.call("plan_job", {"files": ["stapel.png"], "output": "abbruch",
+                                         "recipe": {"schema_version": 1, "outputs": variants}})
+        key = client.call("run_job", {"plan_id": plan["plan_id"]})["job_id"]
+        client.call("cancel_job", {"job_id": key})
+        assert finished(client, key)["status"] == "cancelled"
+        report = client.call("get_report", {"job_id": key})["report"]
+        assert report["status"] == "cancelled" and len(report["outputs"]) == 40
+        assert all(not Path(row["plan"]["destination"]).exists() for row in report["outputs"] if row["status"] == "cancelled")
+        assert image.read_bytes() == png_bytes
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp).resolve()
+        source, output = root / "quelle", root / "ziel"
+        source.mkdir()
+        output.mkdir()
+        (root / "extern.png").write_bytes(b"outside test scope")
+        run(Path(sys.argv[1]).resolve(), source, output)
+    print("MCP folder scope, verified hashes, stale plans, ZIP export, idempotency and cancellation passed.")

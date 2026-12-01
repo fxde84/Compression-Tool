@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "preserve_folders": true,
+  "name": "{name}",
+  "outputs": [
+    {"folder": "PNG-512", "format": "png", "preset": "smallest_pixel_exact_rgba"},
+    {"folder": "PNG-256", "format": "png", "preset": "smallest_pixel_exact_rgba", "resize": {"size": {"mode": "width", "width": 256}, "resampling": "smooth"}},
+    {"folder": "PNG-128", "format": "png", "preset": "smallest_pixel_exact_rgba", "resize": {"size": {"mode": "width", "width": 128}, "resampling": "smooth"}},
+    {"folder": "PNG-64", "format": "png", "preset": "smallest_pixel_exact_rgba", "resize": {"size": {"mode": "width", "width": 64}, "resampling": "smooth"}}
+  ]
+}

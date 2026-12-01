@@ -1,0 +1,214 @@
+mod access;
+mod jobs;
+
+use anyhow::{Context, Result, bail, ensure};
+use jobs::Jobs;
+use rmcp::{
+    ServerHandler, ServiceExt,
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig},
+    schemars, tool, tool_handler, tool_router,
+    transport::stdio,
+};
+use serde::Deserialize;
+use serde_json::{Map, Value};
+use std::{path::PathBuf, sync::Arc};
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PlanArgs {
+    /// CLI recipe object, with schema_version 1 and a non-empty outputs array.
+    #[schemars(extend("required" = ["schema_version", "outputs"], "properties" = {
+        "schema_version": {"const": 1}, "outputs": {"type": "array", "minItems": 1, "items": {"type": "object"}}
+    }))]
+    recipe: Map<String, Value>,
+    /// Individual image paths under the source root, in the requested order. Use either files or input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<PathBuf>", length(min = 1))]
+    files: Option<Vec<PathBuf>>,
+    /// Directory or ZIP under the source root. Use either input or files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "PathBuf")]
+    input: Option<PathBuf>,
+    /// Destination directory relative to the configured output root.
+    output: PathBuf,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PlanId {
+    /// ID returned by plan_job in this server session.
+    plan_id: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct JobId {
+    /// ID returned by run_job in this server session.
+    job_id: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImageFiles {
+    /// Individual image paths relative to the selected root.
+    #[schemars(length(min = 1))]
+    files: Vec<PathBuf>,
+    /// Select the source root (default) or output root for inspecting exported files.
+    #[serde(default)]
+    root: ImageRoot,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum ImageRoot {
+    #[default]
+    Source,
+    Output,
+}
+
+#[derive(Clone)]
+struct CompressionServer {
+    jobs: Arc<Jobs>,
+    tool_router: ToolRouter<Self>,
+}
+
+#[tool_router]
+impl CompressionServer {
+    async fn execute(
+        &self,
+        action: impl FnOnce(&Jobs) -> Result<Value> + Send + 'static,
+    ) -> CallToolResult {
+        let jobs = Arc::clone(&self.jobs);
+        let result = tokio::task::spawn_blocking(move || action(&jobs))
+            .await
+            .context("MCP-Arbeitsschritt ausführen")
+            .and_then(|result| result);
+        match result {
+            Ok(data) => CallToolResult::structured(data),
+            Err(error) => CallToolResult::structured_error(compression_core::error_report(&error)),
+        }
+    }
+
+    #[tool(
+        description = "List supported formats, recipe operations, exact PNG presets and the configured roots.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_capabilities(&self, Parameters(_): Parameters<Empty>) -> CallToolResult {
+        self.execute(Jobs::get_capabilities).await
+    }
+
+    #[tool(
+        description = "Preview a CLI recipe. Provide exactly one of files (images in order) or input (one folder/ZIP). Returns a plan ID and planned outputs for review."
+    )]
+    async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
+        self.execute(move |jobs| {
+            jobs.plan_job(
+                Value::Object(args.recipe),
+                args.files,
+                args.input,
+                args.output,
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Start exporting a previously reviewed plan and return its job ID for progress and reporting."
+    )]
+    async fn run_job(&self, Parameters(args): Parameters<PlanId>) -> CallToolResult {
+        self.execute(move |jobs| jobs.run_job(&args.plan_id)).await
+    }
+
+    #[tool(
+        description = "Read the job state and its completed and total output counts.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_job_status(&self, Parameters(args): Parameters<JobId>) -> CallToolResult {
+        self.execute(move |jobs| jobs.get_job_status(&args.job_id))
+            .await
+    }
+
+    #[tool(
+        description = "Read the finished export's CLI-compatible report with per-output results and byte counts.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_report(&self, Parameters(args): Parameters<JobId>) -> CallToolResult {
+        self.execute(move |jobs| jobs.get_report(&args.job_id))
+            .await
+    }
+
+    #[tool(
+        description = "Request cancellation of a running job. Completed outputs remain available."
+    )]
+    async fn cancel_job(&self, Parameters(args): Parameters<JobId>) -> CallToolResult {
+        self.execute(move |jobs| jobs.cancel_job(&args.job_id))
+            .await
+    }
+
+    #[tool(
+        description = "Inspect image files under the selected root, returning dimensions, format properties and SHA-256.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn check_images(&self, Parameters(args): Parameters<ImageFiles>) -> CallToolResult {
+        self.execute(move |jobs| jobs.check_images(args.files, args.root == ImageRoot::Output))
+            .await
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for CompressionServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
+            .with_instructions("Plan image exports with plan_job. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
+    }
+}
+
+const USAGE: &str = "compression-mcp --source-root <directory> --output-root <directory>";
+
+fn roots() -> Result<Option<(PathBuf, PathBuf)>> {
+    let mut args = std::env::args_os().skip(1);
+    let mut source = None;
+    let mut output = None;
+    while let Some(flag) = args.next() {
+        let root = match flag.to_str() {
+            Some("--source-root") => &mut source,
+            Some("--output-root") => &mut output,
+            Some("--help" | "-h") => {
+                println!("{USAGE}");
+                return Ok(None);
+            }
+            _ => bail!("Unbekanntes Argument {flag:?}. Aufruf: {USAGE}"),
+        };
+        ensure!(root.is_none(), "Argument {flag:?} mehrfach angegeben");
+        let path = args
+            .next()
+            .with_context(|| format!("Verzeichnis für {flag:?} fehlt"))?;
+        ensure!(!path.is_empty(), "Verzeichnis für {flag:?} fehlt");
+        *root = Some(PathBuf::from(path));
+    }
+    Ok(Some((source.context(USAGE)?, output.context(USAGE)?)))
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+    let Some((source, output)) = roots()? else {
+        return Ok(());
+    };
+    let jobs = Arc::new(Jobs::new(source, output)?);
+    let server = CompressionServer {
+        jobs: Arc::clone(&jobs),
+        tool_router: CompressionServer::tool_router(),
+    };
+    let result = server.serve(stdio()).await?.waiting().await;
+    jobs.shutdown();
+    if let rmcp::service::QuitReason::JoinError(error) = result? {
+        return Err(error.into());
+    }
+    Ok(())
+}

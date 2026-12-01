@@ -1,10 +1,14 @@
 mod avif_image;
+mod capabilities;
+pub use capabilities::capabilities;
 mod copyright;
 mod exif;
 mod gif_image;
 pub use gif_image::Timing as GifTiming;
 mod heic_image;
 mod icc;
+mod inspection;
+pub use inspection::check_image;
 mod job;
 mod jpeg_image;
 mod jxl_image;
@@ -46,6 +50,27 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
+
+/// Keep structured planning and metadata diagnostics identical across local clients.
+pub fn error_report(cause: &anyhow::Error) -> serde_json::Value {
+    use serde_json::json;
+    let mut error =
+        json!({"schema_version": 1, "status": "error", "message": format!("{cause:#}")});
+    if let Some(failures) = cause.downcast_ref::<PlanningFailures>() {
+        if let Some(first) = failures.blocked_outputs.first() {
+            error["message"] = json!(first.message);
+        }
+        error["blocked_outputs"] = json!(failures.blocked_outputs);
+    }
+    if let Some(conflict) = cause.downcast_ref::<XmpConflictError>() {
+        error["destination"] = json!(conflict.destination);
+        error["xmp_conflicts"] = json!(conflict.conflicts);
+        if let Some(pair) = conflict.orientation {
+            error["xmp_orientation_conflict"] = json!(pair);
+        }
+    }
+    error
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

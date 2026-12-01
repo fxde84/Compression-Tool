@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "apps/cli", "apps/desktop/src-tauri"]
+members = ["crates/core", "apps/cli", "apps/mcp", "apps/desktop/src-tauri"]
 default-members = ["crates/core", "apps/cli"]
 resolver = "3"
 

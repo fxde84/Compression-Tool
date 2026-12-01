@@ -1,0 +1,70 @@
+# Bildkompression im Icon-Katalog testen
+
+`compression-mcp` ist ein lokaler MCP-Server für Windows und Linux. Der Client startet das Programm und spricht über Standardeingabe und Standardausgabe mit ihm. Rezepte, Vorschau, Pixelprüfung und Export verwenden denselben Rust-Kern wie die CLI. Bilder werden lokal verarbeitet. An den Client gehen strukturierte Daten wie Pfade, Maße, Prüfsummen und Berichte.
+
+## Einmalige Einrichtung
+
+1. Im GitHub-Actions-Lauf das Paket `compression-tool-Windows-x64` bzw. `compression-tool-Linux-x64` entpacken. Es enthält den Server `compression-mcp`, die CLI, diese Anleitung und beide Beispielrezepte. Im Windows-Paket haben beide Programme die Endung `.exe`. Unter Linux nach dem Entpacken einmal `chmod +x compression-mcp compression-tool` im Paketordner ausführen. Beim lokalen Build mit `cargo build --release --locked -p compression-mcp -p compression-tool` liegen die Programme unter `target/release`.
+2. Zwei eigene Testordner anlegen, etwa `D:/Icon-MCP-Test/Quelle` und `D:/Icon-MCP-Test/Lieferungen`. Vier freigegebene 512 × 512 RGBA-PNGs in die Quelle **kopieren**. Für den ersten Lauf zwei Motive in je zwei Farben verwenden. Die Kategorie und die Originalnamen erhalten, etwa `Quelle/Master/livestreaming/mikrofon__lavendel.png`.
+3. Für Codex den folgenden Eintrag in die projektbezogene `.codex/config.toml` des **vertrauenswürdigen** Katalogprojekts aufnehmen. Die drei Pfade an die tatsächlichen Ordner anpassen. Eine vorhandene Konfiguration um den Abschnitt ergänzen. Unter Linux dieselben Argumente mit absoluten Linux-Pfaden und ohne `.exe` verwenden. [Codex-MCP-Konfiguration](https://developers.openai.com/codex/mcp/) · [Projektbezogene Einstellungen](https://developers.openai.com/codex/config-basic/)
+
+```toml
+[mcp_servers.bildkompression]
+command = 'D:/app_entwicklung/Compression-Tool/target/release/compression-mcp.exe'
+args = ['--source-root', 'D:/Icon-MCP-Test/Quelle', '--output-root', 'D:/Icon-MCP-Test/Lieferungen']
+```
+
+In einer neuen Sitzung im Katalogprojekt `get_capabilities` des Servers **bildkompression** aufrufen. Die Antwort zeigt die aktiven Freigaben. Der Server erwartet Bildpfade relativ zur jeweiligen Freigabe. Quell- und Zielordner müssen beim Start existieren. Unterverzeichnisse für die geplanten Ausgaben erzeugt der Export. Normale lokale Testordner verwenden und während eines Laufs dort keine Verzeichnisse durch Links oder Junctions ersetzen.
+
+## Erster Katalogtest mit vier Mastern
+
+Dem Katalog-Chat das [Vier-Größen-Rezept](../examples/icon-katalog.json) als JSON-Inhalt oder Datei mitgeben. Der Client übergibt den **Inhalt des Rezepts** im Feld `recipe`. Das folgende Beispiel ist ein Startauftrag für den Chat.
+
+> Nutze den lokalen MCP-Server bildkompression. Prüfe meine vier Testmaster unter Master mit check_images auf 512 × 512 Pixel und RGBA. Plane mit dem beigefügten Vier-Größen-Rezept, input „Master“ und output „Erstlauf/Teststil“. Zeige mir die 16 Zielpfade, bevor du exportierst. Nach meiner Freigabe führe den Plan aus und prüfe Bericht, tatsächliche Maße, Transparenz und die Pixelprüfsummen der 512er.
+
+Das Rezept erzeugt je Master `PNG-512`, `PNG-256`, `PNG-128` und `PNG-64` und übernimmt die darunterliegenden Kategorieordner. Die drei kleineren Bilder entstehen jeweils direkt aus dem 512er-Master. Für die 512er-Originalgröße vergleicht man Breite, Höhe und `rgba16_sha256` zwischen Quelle und Lieferung. Der Dateihash `sha256` darf sich bei der verlustfreien Optimierung ändern. Falls ein konkreter Produktionsauftrag **bytegleiche 512er-Dateien** vorschreibt, die freigegebenen Master direkt kopieren und den Dateihash abgleichen. Das betrifft insbesondere die separate Soft-Pastell-r002-Rückgabe.
+
+## Zweiter Katalogtest mit einer fehlenden 128er-Datei
+
+1. Einen separaten Testbestand aus **15** geprüften Dateien vorbereiten und ihre relativen Pfade und SHA-256-Werte festhalten. Genau eine 128er-Datei eines Motivs und einer Farbe auslassen.
+2. Das [128er-Rezept](../examples/icon-katalog-128.json) mit genau einem Eintrag in `files` planen, beispielsweise `["Master/livestreaming/mikrofon__lavendel.png"]`. Als `output` einen neuen Lieferordner wie `Nachtrag/Teststil/PNG-128/livestreaming` verwenden. Bei Einzeldateiauswahl gibt dieses Ziel die Kategorie vor. Der Plan muss genau einen Zielpfad ausweisen.
+3. Nach dem Export die Lieferdatei mit `check_images` und `root: "output"` prüfen. Der Katalog-Prüfer ordnet die Lieferung über Motiv-ID, Farbe und Größe zu. Beim anschließenden Kopieren in den **Testbestand** muss die neue Datei denselben Dateihash wie die Lieferung haben. Die 15 vorhandenen Pfade und Dateihashes müssen weiter übereinstimmen.
+
+## Werkzeuge und Rückgaben
+
+Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Werkzeugaufrufe geben JSON in `structuredContent` zurück. Bei `isError: true` den Fehler des Aufrufs auswerten. Ein laufender Auftrag kann unabhängig davon im Schlussbericht übersprungene oder fehlgeschlagene Einzeldateien enthalten.
+
+| Werkzeug | Eingabe | Ergebnis |
+|---|---|---|
+| `get_capabilities` | `{}` | Freigegebene Verzeichnisse, MCP-Funktionen und gemeinsame Bildkern-Fähigkeiten unter `core`. |
+| `check_images` | `files` mit relativen Dateipfaden, optional `root` als `source` oder `output` | Tatsächliche Dateigröße, SHA-256, Format, Maße, Farbtyp und Bittiefe. Bei PNG zusätzlich SHA-256 der dekodierten RGBA-Pixel als vier 16-Bit-Kanäle in Big-Endian-Reihenfolge. |
+| `plan_job` | `recipe`, genau eines von `input` (Ordner oder ZIP) und `files` (Dateiliste), sowie `output` | `plan_id` und CLI-kompatibler `plan` mit Quellen und Einzelzielen. Die Vorschau schreibt keine Bilder. |
+| `run_job` | `plan_id` | Startet den geprüften Auftrag im Hintergrund und liefert `job_id`. Erneutes Starten derselben Plan-ID liefert denselben Lauf. |
+| `get_job_status` | `job_id` | Status und Fortschritt über `completed_outputs` und `total_outputs`. |
+| `get_report` | `job_id` | Schlussbericht unter `report` mit Einzelstatus, Zielpfaden, Dateigrößen und Prüfergebnis. |
+| `cancel_job` | `job_id` | Fordert einen Abbruch an. Eine laufende Einzelverarbeitung kann noch fertig werden. Bereits geschriebene Dateien stehen im Bericht. |
+
+Der Server bewahrt die Originale. Bereits belegte reguläre Zieldateien werden übersprungen. Pro Serververbindung kann ein Export laufen. Die Sitzung behält bis zu 32 Pläne einschließlich ihrer Berichte. Für einen weiteren Plan gibt sie den ältesten inaktiven Eintrag frei. Wer Ergebnisse später benötigt, speichert den Schlussbericht vor dem Beenden der Verbindung.
+
+Für `check_images` werden PNG, JPEG, WebP, TIFF, HEIC und GIF unterstützt. Die Pixelprüfsumme bei PNG berücksichtigt auch unsichtbares RGB und die unteren Bits von 16-Bit-Mastern. Sie beschreibt die gespeicherten Pixel vor Anwendung von ICC oder EXIF-Ausrichtung. Farbprofile und Orientierung sind eigene Bildeigenschaften.
+
+## Prüfung ohne Katalogdaten
+
+Im Quellrepository verwenden die Integrationstests Python mit Pillow und PyPNG. Sie erzeugen eigene Testmotive und vergleichen die Ergebnisse von MCP und CLI. Für den optionalen echten Katalog-Prüfer kann `--catalog-checker` mit dem Pfad zu `04_dokumentation/werkzeuge/icon_alpha_rueckimport.py` ergänzt werden. Alle Prüfdaten dafür liegen im temporären Verzeichnis des Tests.
+
+```powershell
+python tests/integration/icon_mcp.py target/release/compression-tool.exe target/release/compression-mcp.exe
+python tests/integration/mcp_jobs.py target/release/compression-mcp.exe
+```
+
+Der offizielle MCP Inspector lässt sich mit `npx --yes @modelcontextprotocol/inspector@2.17.0` starten. Getestet mit Node.js 24.22.1. Im Browser **STDIO** wählen. Als **Command** den absoluten Programmpfad und als **Args** die beiden Ordnerargumente wie in der Codex-Konfiguration eintragen. Unter **Tools** die Werkzeugliste laden und `get_capabilities` aufrufen. Zum Test einer einzelnen Datei in `plan_job` die folgenden Argumente verwenden und den Bildnamen an die Testquelle anpassen. [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector)
+
+```json
+{
+  "recipe": { "schema_version": 1, "outputs": [{}] },
+  "files": ["Master/livestreaming/mikrofon__lavendel.png"],
+  "output": "Inspector-Test"
+}
+```
+
+In derselben Verbindung die zurückgegebene `plan_id` an `run_job` übergeben. Mit der erhaltenen `job_id` erst `get_job_status` und nach Abschluss `get_report` aufrufen.

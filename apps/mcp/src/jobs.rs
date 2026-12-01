@@ -1,0 +1,335 @@
+use crate::access::Access;
+use anyhow::{Context, Result, bail, ensure};
+use compression_core::{
+    JobPlan, JobReport, OriginalAction, OutputReport, Recipe, check_image,
+    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_progress,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SESSION_LIMIT: usize = 32;
+
+struct Approved {
+    plan: JobPlan,
+    output: PathBuf,
+}
+
+enum Phase {
+    Planned(Approved),
+    Running(Arc<AtomicBool>),
+    Finished(Arc<JobReport>),
+    Failed(String),
+}
+
+struct Entry {
+    phase: Phase,
+    completed: Arc<AtomicUsize>,
+    total: usize,
+}
+
+impl Entry {
+    fn status(&self, job_id: &str) -> Result<Value> {
+        let status = match &self.phase {
+            Phase::Planned(_) => bail!("Auftrag wurde noch nicht gestartet"),
+            Phase::Running(cancel) if cancel.load(Ordering::Relaxed) => "cancelling",
+            Phase::Running(_) => "running",
+            Phase::Finished(report) => report.status,
+            Phase::Failed(_) => "error",
+        };
+        let mut result = json!({"job_id":job_id,"status":status,
+            "completed_outputs":self.completed.load(Ordering::Relaxed),"total_outputs":self.total});
+        if let Phase::Failed(message) = &self.phase {
+            result["message"] = json!(message);
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Default)]
+struct Registry {
+    next: u64,
+    entries: BTreeMap<u64, Entry>,
+    worker: Option<JoinHandle<()>>,
+}
+
+fn lock(registry: &Mutex<Registry>) -> MutexGuard<'_, Registry> {
+    registry
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub(crate) struct Jobs {
+    access: Arc<Access>,
+    registry: Arc<Mutex<Registry>>,
+    closing: AtomicBool,
+    session: String,
+}
+
+impl Jobs {
+    pub(crate) fn new(source_root: PathBuf, output_root: PathBuf) -> Result<Self> {
+        Ok(Self {
+            access: Arc::new(Access::new(source_root, output_root)?),
+            registry: Arc::new(Mutex::new(Registry::default())),
+            closing: AtomicBool::new(false),
+            session: format!(
+                "{:x}-{:x}",
+                std::process::id(),
+                SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+            ),
+        })
+    }
+
+    fn open(&self) -> Result<()> {
+        ensure!(!self.closing.load(Ordering::Acquire), "Server wird beendet");
+        Ok(())
+    }
+
+    fn key(&self, id: &str, kind: &str) -> Result<u64> {
+        id.strip_prefix(&format!("{kind}-{}-", self.session))
+            .and_then(|tail| tail.parse().ok())
+            .context("Unbekannte Sitzungs-ID")
+    }
+
+    pub(crate) fn get_capabilities(&self) -> Result<Value> {
+        Ok(json!({
+            "core": compression_core::capabilities(),
+            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images"],
+            "source_root": self.access.source.path, "output_root": self.access.output.path,
+            "original_actions": ["keep"], "path_mode": "relative_to_root",
+            "on_conflict": "skip", "max_active_jobs": 1, "max_session_plans": SESSION_LIMIT,
+            "check_images_formats": ["png","jpeg","webp","tiff","heic","gif"]
+        }))
+    }
+
+    pub(crate) fn plan_job(
+        &self,
+        recipe: Value,
+        files: Option<Vec<PathBuf>>,
+        input: Option<PathBuf>,
+        output: PathBuf,
+    ) -> Result<Value> {
+        self.open()?;
+        let recipe: Recipe = serde_json::from_value(recipe).context("Ungültiges Rezept")?;
+        ensure!(
+            recipe.original_action == OriginalAction::Keep,
+            "MCP bewahrt die Originaldateien (original_action: keep)"
+        );
+        recipe.validate_settings()?;
+        let target = self.access.output.directory(&output)?;
+        let mut folders = Vec::new();
+        for variant in &recipe.outputs {
+            let folder = self
+                .access
+                .output
+                .directory(&output.join(&variant.folder))?;
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        // The core derives final filenames from metadata and ZIP members. Check
+        // existing output trees before it resolves names against the filesystem.
+        for folder in &folders {
+            if folder.exists() {
+                self.access.check_tree(folder, &[], &self.closing)?;
+            }
+        }
+        let plan = match (files, input) {
+            (Some(files), None) => {
+                ensure!(!files.is_empty(), "Dateiliste ist leer");
+                let paths = files
+                    .iter()
+                    .map(|file| self.access.source.file(file))
+                    .collect::<Result<Vec<_>>>()?;
+                plan_recipe_files_with_diagnostics(recipe, &paths, &target, &self.closing, |_| {})?
+            }
+            (None, Some(input)) => {
+                let source = self.access.source.container(&input)?;
+                if source.is_dir() {
+                    let same = target.exists() && same_file::is_same_file(&source, &target)?;
+                    let excluded = if same {
+                        &folders[..]
+                    } else {
+                        std::slice::from_ref(&target)
+                    };
+                    self.access.check_tree(&source, excluded, &self.closing)?;
+                }
+                plan_recipe_with_diagnostics(recipe, &source, &target, &self.closing, |_| {})?
+            }
+            _ => bail!("Genau eine Quelle wählen: files oder input"),
+        }
+        .context("Planung abgebrochen")?;
+        self.access.validate_plan(&plan, &target)?;
+        let total = plan.inputs.iter().map(|input| input.outputs.len()).sum();
+        let view = serde_json::to_value(&plan)?;
+        let mut registry = lock(&self.registry);
+        self.open()?;
+        if registry.entries.len() >= SESSION_LIMIT {
+            let oldest = registry
+                .entries
+                .iter()
+                .find(|(_, entry)| !matches!(entry.phase, Phase::Running(_)))
+                .map(|(key, _)| *key)
+                .context("Alle Sitzungsplätze belegt")?;
+            registry.entries.remove(&oldest);
+        }
+        registry.next += 1;
+        let key = registry.next;
+        registry.entries.insert(
+            key,
+            Entry {
+                phase: Phase::Planned(Approved {
+                    plan,
+                    output: target,
+                }),
+                total,
+                completed: Arc::new(AtomicUsize::new(0)),
+            },
+        );
+        Ok(json!({"plan_id":format!("plan-{}-{key}",self.session),"plan":view}))
+    }
+
+    pub(crate) fn run_job(&self, plan_id: &str) -> Result<Value> {
+        let key = self.key(plan_id, "plan")?;
+        let job_id = format!("job-{}-{key}", self.session);
+        let mut registry = lock(&self.registry);
+        self.open()?;
+        let entry = registry
+            .entries
+            .get(&key)
+            .context("Plan ist abgelaufen oder unbekannt")?;
+        let Phase::Planned(approved) = &entry.phase else {
+            return entry.status(&job_id);
+        };
+        ensure!(
+            !registry
+                .entries
+                .values()
+                .any(|entry| matches!(entry.phase, Phase::Running(_))),
+            "Ein anderer Export läuft bereits"
+        );
+        self.access
+            .validate_plan(&approved.plan, &approved.output)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let entry = registry.entries.get_mut(&key).unwrap();
+        let completed = Arc::clone(&entry.completed);
+        let Phase::Planned(approved) =
+            std::mem::replace(&mut entry.phase, Phase::Running(Arc::clone(&cancel)))
+        else {
+            unreachable!()
+        };
+        let initial_status = entry.status(&job_id)?;
+        let book = Arc::clone(&self.registry);
+        let access = Arc::clone(&self.access);
+        match thread::Builder::new()
+            .name("mcp-export".into())
+            .spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    access.validate_plan(&approved.plan, &approved.output)?;
+                    run_job_with_progress(approved.plan, &cancel, |progress| {
+                        if progress.status != "started" {
+                            completed.fetch_add(1, Ordering::Relaxed);
+                        }
+                    })
+                }));
+                let phase = match result {
+                    Ok(Ok(report)) => {
+                        completed.store(
+                            report
+                                .outputs
+                                .iter()
+                                .filter(|o| !matches!(o, OutputReport::Cancelled { .. }))
+                                .count(),
+                            Ordering::Relaxed,
+                        );
+                        Phase::Finished(Arc::new(report))
+                    }
+                    Ok(Err(err)) => Phase::Failed(format!("{err:#}")),
+                    Err(_) => Phase::Failed("Export-Thread unerwartet beendet".into()),
+                };
+                if let Some(entry) = lock(&book).entries.get_mut(&key) {
+                    entry.phase = phase;
+                }
+            }) {
+            Ok(worker) => registry.worker = Some(worker),
+            Err(error) => {
+                registry.entries.get_mut(&key).unwrap().phase = Phase::Failed(error.to_string());
+                return Err(error).context("Export-Thread starten");
+            }
+        }
+        Ok(initial_status)
+    }
+
+    pub(crate) fn get_job_status(&self, job_id: &str) -> Result<Value> {
+        let key = self.key(job_id, "job")?;
+        lock(&self.registry)
+            .entries
+            .get(&key)
+            .context("Unbekannter Auftrag")?
+            .status(job_id)
+    }
+
+    pub(crate) fn cancel_job(&self, job_id: &str) -> Result<Value> {
+        let key = self.key(job_id, "job")?;
+        let book = lock(&self.registry);
+        let entry = book.entries.get(&key).context("Unbekannter Auftrag")?;
+        if let Phase::Running(cancel) = &entry.phase {
+            cancel.store(true, Ordering::Release);
+        }
+        entry.status(job_id)
+    }
+
+    pub(crate) fn get_report(&self, job_id: &str) -> Result<Value> {
+        let key = self.key(job_id, "job")?;
+        let report = match &lock(&self.registry)
+            .entries
+            .get(&key)
+            .context("Unbekannter Auftrag")?
+            .phase
+        {
+            Phase::Finished(report) => Arc::clone(report),
+            Phase::Failed(error) => bail!("Export ohne Abschlussbericht beendet: {error}"),
+            _ => bail!("Abschlussbericht liegt noch nicht vor"),
+        };
+        Ok(json!({"job_id":job_id,"report":report.as_ref()}))
+    }
+
+    pub(crate) fn check_images(&self, files: Vec<PathBuf>, output: bool) -> Result<Value> {
+        ensure!(!files.is_empty(), "Dateiliste ist leer");
+        let root = if output {
+            &self.access.output
+        } else {
+            &self.access.source
+        };
+        let mut images = Vec::with_capacity(files.len());
+        for file in files {
+            self.open()?;
+            let path = root.file(&file)?;
+            let mut image =
+                check_image(&path).with_context(|| format!("Bild prüfen: {}", file.display()))?;
+            image["path"] = json!(path.strip_prefix(&root.path)?);
+            images.push(image);
+        }
+        Ok(json!({"root":if output {"output"} else {"source"},"images":images}))
+    }
+
+    pub(crate) fn shutdown(&self) {
+        let worker = {
+            let mut registry = lock(&self.registry);
+            self.closing.store(true, Ordering::Release);
+            for entry in registry.entries.values() {
+                if let Phase::Running(cancel) = &entry.phase {
+                    cancel.store(true, Ordering::Release);
+                }
+            }
+            registry.worker.take()
+        };
+        if let Some(worker) = worker {
+            let _ = worker.join();
+        }
+    }
+}

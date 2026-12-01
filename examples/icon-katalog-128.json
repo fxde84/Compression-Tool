@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "name": "{name}",
+  "outputs": [
+    {"format": "png", "preset": "smallest_pixel_exact_rgba", "resize": {"size": {"mode": "width", "width": 128}, "resampling": "smooth"}}
+  ]
+}

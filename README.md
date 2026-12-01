@@ -6,6 +6,8 @@ Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln. Die
 
 Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF, HEIC, JPEG XL und GIF in frei gewählten Größen kombinieren. Animierte GIFs behalten Bildfolge, Anzeigedauern und Wiederholung. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF-, HEIC- und GIF-Ausgaben erfordern eine ausdrückliche Qualitätswahl. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
 
+Für die Anbindung an einen lokalen KI-Client steht das separate Programm `compression-mcp` bereit. Es plant und verarbeitet Bildaufträge mit demselben Kern wie die CLI. Die Anleitung führt durch einen Icon-Katalog-Test mit vier Mastern, 16 Ausgaben und einem gezielten 128er-Nachtrag. [MCP-Server einrichten und testen](docs/mcp.md)
+
 ## Windows-Oberfläche starten
 
 Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpacken und `compression-desktop.exe` starten. Die Oberfläche benötigt die Microsoft Edge WebView2 Runtime. [Windows-Voraussetzungen](https://v2.tauri.app/start/prerequisites/#webview2)

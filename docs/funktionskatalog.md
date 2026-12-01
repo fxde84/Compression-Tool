@@ -64,7 +64,7 @@ Beim 192 × 192 Pixel großen Referenzfoto ergab der lokale Lauf mit dem schnell
 - Größenmodi umfassen Original, Prozent, Breite, Höhe, kurze und lange Kante, genaue Maße und Begrenzungsbox. Boxen unterstützen Einpassen, Auffüllen, Zuschneiden und bewusstes Strecken. Standardmäßig bleiben die Proportionen erhalten. Hochskalieren ist wählbar.
 - Der Auftragsplan zeigt Zielpfade, Kollisionen und ungeeignete Formatkombinationen vor dem Schreiben. Bestehende Ziele standardmäßig überspringen. Nur validierte temporäre Dateien als Ergebnis übernehmen.
 - Größenänderung, Formatwechsel und Kompression im Bericht getrennt ausweisen. Einzelfehler, Abbruch und Wiederholung anhand eines Stapels prüfen. Erfolgreiche Ausgaben bei Teilfehlern behalten.
-- Desktop, CLI und MCP mit demselben Rezept vergleichen. Den Icon Katalog später als optionales Profil mit eigenen Größen und Benennungsregeln ergänzen.
+- Desktop, CLI und MCP verwenden denselben Rezeptplaner. Das optionale Icon-Katalog-Profil erzeugt vier Größen je Master. Die MCP-Abnahme vergleicht 16 Ausgaben mit der CLI und prüft einen einzelnen 128er-Nachtrag bei unverändertem übrigen Testbestand. [MCP-Vertrag und Testanleitung](mcp.md) · [Katalogtest](../tests/integration/icon_mcp.py)
 
 ### Windows-Oberfläche für den Stapel-Export
 

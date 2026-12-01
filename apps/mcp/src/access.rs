@@ -1,0 +1,336 @@
+use anyhow::{Context, Result, bail, ensure};
+use compression_core::{JobPlan, OriginalAction};
+use same_file::Handle;
+use std::collections::HashSet;
+use std::fs::{self, Metadata};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub(crate) struct Access {
+    pub(crate) source: Root,
+    pub(crate) output: Root,
+}
+
+pub(crate) struct Root {
+    pub(crate) path: PathBuf,
+    canonical: PathBuf,
+    identity: Handle,
+}
+
+fn is_link(meta: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // Includes junctions, mount points and non-symlink reparse providers.
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    meta.file_type().is_symlink()
+}
+
+fn relative(path: &Path) -> Result<PathBuf> {
+    let text = path.to_str().context("Pfad ist kein Unicode-Text")?;
+    ensure!(
+        !text.is_empty() && !text.starts_with(['/', '\\']),
+        "Relativer Pfad innerhalb der Freigabe erforderlich"
+    );
+    let mut result = PathBuf::new();
+    for name in text.split(['/', '\\']) {
+        if name == "." || name.is_empty() {
+            continue;
+        }
+        ensure!(
+            name != ".."
+                && !name.ends_with([' ', '.'])
+                && !name.contains([':', '<', '>', '|', '"', '*', '?'])
+                && !name.chars().any(char::is_control),
+            "Ungültiger relativer Pfadbestandteil: {name:?}"
+        );
+        let stem = name
+            .split('.')
+            .next()
+            .unwrap()
+            .trim_end()
+            .to_ascii_uppercase();
+        let device = matches!(
+            stem.as_str(),
+            "CON" | "NUL" | "PRN" | "AUX" | "CONIN$" | "CONOUT$"
+        ) || stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+            .is_some_and(|s| {
+                matches!(
+                    s,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            });
+        ensure!(!device, "Reservierter Gerätename im Pfad: {name:?}");
+        result.push(name);
+    }
+    Ok(result)
+}
+
+impl Root {
+    fn new(path: PathBuf) -> Result<Self> {
+        // Drop a trailing separator before lstat so that a symlink-to-directory
+        // cannot be mistaken for its target when the root was written as "dir/".
+        let path: PathBuf = std::path::absolute(path)?.components().collect();
+        let meta = fs::symlink_metadata(&path)?;
+        ensure!(
+            meta.is_dir() && !is_link(&meta),
+            "Freigabe muss ein echter Ordner sein: {}",
+            path.display()
+        );
+        Ok(Self {
+            canonical: path.canonicalize()?,
+            identity: Handle::from_path(&path)?,
+            path,
+        })
+    }
+
+    fn verify(&self) -> Result<()> {
+        ensure!(
+            !is_link(&fs::symlink_metadata(&self.path)?)
+                && self.path.canonicalize()? == self.canonical
+                && Handle::from_path(&self.path)? == self.identity,
+            "Freigegebener Ordner wurde ausgetauscht: {}",
+            self.path.display()
+        );
+        Ok(())
+    }
+
+    // Nothing below an absent component can already exist. Existing components
+    // are inspected without following links, including dangling links.
+    fn resolve(&self, user: &Path, allow_missing: bool) -> Result<(PathBuf, Option<Metadata>)> {
+        self.verify()?;
+        let relative = relative(user)?;
+        let mut current = self.path.clone();
+        let mut meta = Some(fs::symlink_metadata(&current)?);
+        for component in relative.iter() {
+            current.push(component);
+            if let Some(parent) = &meta {
+                ensure!(
+                    parent.is_dir(),
+                    "Übergeordneter Pfad ist kein Ordner: {}",
+                    current.display()
+                );
+                meta = match fs::symlink_metadata(&current) {
+                    Ok(meta) => {
+                        ensure!(
+                            !is_link(&meta),
+                            "Links und Reparse-Punkte sind nicht freigegeben: {}",
+                            current.display()
+                        );
+                        Some(meta)
+                    }
+                    Err(e) if allow_missing && e.kind() == ErrorKind::NotFound => None,
+                    Err(e) => {
+                        return Err(e)
+                            .with_context(|| format!("Pfad prüfen: {}", current.display()));
+                    }
+                };
+            }
+        }
+        Ok((current, meta))
+    }
+
+    pub(crate) fn file(&self, user: &Path) -> Result<PathBuf> {
+        let (path, meta) = self.resolve(user, false)?;
+        ensure!(
+            meta.is_some_and(|m| m.is_file()),
+            "Reguläre Datei erforderlich: {}",
+            path.display()
+        );
+        Ok(path)
+    }
+
+    pub(crate) fn container(&self, user: &Path) -> Result<PathBuf> {
+        let (path, meta) = self.resolve(user, false)?;
+        ensure!(
+            meta.is_some_and(|m| m.is_dir()
+                || (m.is_file()
+                    && path
+                        .extension()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("zip")))),
+            "Eingabe muss ein freigegebener Ordner oder ein ZIP sein"
+        );
+        Ok(path)
+    }
+
+    pub(crate) fn directory(&self, user: &Path) -> Result<PathBuf> {
+        let (path, meta) = self.resolve(user, true)?;
+        ensure!(
+            meta.is_none_or(|m| m.is_dir()),
+            "Ziel ist kein Ordner: {}",
+            path.display()
+        );
+        Ok(path)
+    }
+}
+
+impl Access {
+    pub(crate) fn new(source: PathBuf, output: PathBuf) -> Result<Self> {
+        Ok(Self {
+            source: Root::new(source).context("Quellfreigabe öffnen")?,
+            output: Root::new(output).context("Zielfreigabe öffnen")?,
+        })
+    }
+
+    pub(crate) fn check_tree(
+        &self,
+        input: &Path,
+        excluded: &[PathBuf],
+        closing: &AtomicBool,
+    ) -> Result<()> {
+        let mut dirs = vec![input.to_owned()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir)? {
+                ensure!(!closing.load(Ordering::Relaxed), "Server wird beendet");
+                let path = entry?.path();
+                let meta = fs::symlink_metadata(&path)?;
+                ensure!(
+                    !is_link(&meta),
+                    "Link oder Reparse-Punkt im geprüften Ordner: {}",
+                    path.display()
+                );
+                if meta.is_dir() && !excluded.contains(&path) {
+                    dirs.push(path);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_plan(&self, plan: &JobPlan, output: &Path) -> Result<()> {
+        // The core stores its own canonical key in plan.output_root. Compare the
+        // actual destination names with the authorized path in its original spelling.
+        ensure!(plan.output_root.is_some(), "Geprüfte Zielbasis fehlt");
+        let relative_output = output.strip_prefix(&self.output.path)?;
+        self.output
+            .directory(if relative_output.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                relative_output
+            })?;
+        let mut sources = HashSet::new();
+        for input in &plan.inputs {
+            ensure!(
+                input.original_action == OriginalAction::Keep,
+                "MCP bewahrt die Originaldateien"
+            );
+            for row in &input.outputs {
+                if sources.insert(&row.source) {
+                    self.source
+                        .file(row.source.strip_prefix(&self.source.path)?)?;
+                }
+                ensure!(
+                    row.destination.starts_with(output),
+                    "Ziel außerhalb der geplanten Zielbasis"
+                );
+                let (path, meta) = self
+                    .output
+                    .resolve(row.destination.strip_prefix(&self.output.path)?, true)?;
+                if let Some(meta) = meta {
+                    ensure!(
+                        meta.is_file(),
+                        "Ausgabe ist keine reguläre Datei: {}",
+                        path.display()
+                    );
+                    check_links(&path, &meta)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_links(path: &Path, _meta: &Metadata) -> Result<()> {
+    #[cfg(unix)]
+    let n = {
+        use std::os::unix::fs::MetadataExt;
+        _meta.nlink()
+    };
+    #[cfg(windows)]
+    let n = winapi_util::file::information(&fs::File::open(path)?)?.number_of_links();
+    #[cfg(any(unix, windows))]
+    if n > 1 {
+        bail!("Ziel ist mehrfach hartverlinkt: {}", path.display());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_are_relative_on_both_client_platforms() {
+        for value in [
+            "",
+            "../x",
+            "ordner/../x",
+            r"ordner\..\x",
+            "/x",
+            r"\x",
+            r"\\server\share",
+            r"C:\x",
+            "C:x",
+            "a.txt:stream",
+            "NUL.png",
+            "LPT¹.txt",
+            "Endpunkt. ",
+            "ab?c",
+        ] {
+            assert!(relative(Path::new(value)).is_err(), "{value:?}");
+        }
+        assert_eq!(relative(Path::new(".")).unwrap(), Path::new(""));
+        assert_eq!(
+            relative(Path::new(r"Unterordner\Bilder/Foto.jpg")).unwrap(),
+            Path::new("Unterordner").join("Bilder").join("Foto.jpg")
+        );
+    }
+
+    #[test]
+    fn existing_files_and_hard_link_targets_are_checked() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = Root::new(dir.path().to_owned())?;
+        fs::write(dir.path().join("original.png"), b"original")?;
+        let file = root.file(Path::new("original.png"))?;
+        assert!(root.directory(Path::new("original.png/child")).is_err());
+        assert!(root.file(Path::new("missing")).is_err());
+        let pending = root.directory(Path::new("still/missing"))?;
+        assert!(!pending.exists());
+        check_links(&file, &fs::symlink_metadata(&file)?)?;
+        let link = dir.path().join("alias.png");
+        fs::hard_link(&file, &link)?;
+        assert!(check_links(&link, &fs::symlink_metadata(&link)?).is_err());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlinks_before_folder_traversal_and_after_root_exchange() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir()?;
+        let scope = dir.path().join("scope");
+        let outside = dir.path().join("outside");
+        fs::create_dir(&scope)?;
+        fs::create_dir(&outside)?;
+        let access = Access::new(scope.clone(), scope.clone())?;
+        symlink(&outside, scope.join("linked"))?;
+        symlink(outside.join("absent"), scope.join("dangling"))?;
+        assert!(access.source.file(Path::new("linked/photo.png")).is_err());
+        assert!(access.output.directory(Path::new("dangling/sub")).is_err());
+        assert!(
+            access
+                .check_tree(&scope, &[], &AtomicBool::new(false))
+                .is_err()
+        );
+        assert!(Root::new(scope.join("linked/")).is_err());
+        fs::rename(&scope, dir.path().join("former"))?;
+        fs::create_dir(&scope)?;
+        assert!(access.output.directory(Path::new("pending/sub")).is_err());
+        Ok(())
+    }
+}
