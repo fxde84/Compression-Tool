@@ -6,6 +6,7 @@ type SizeMode = "original" | "width" | "height" | "percent" | "short_edge" | "lo
 export type OriginalAction = "keep" | "replace" | "trash" | "delete";
 type Measure = "width" | "height" | "percent" | "length";
 export const pngPresets = new Map([
+  ["fast_rgba", "Schnell · RGBA beibehalten"],
   ["smallest_pixel_exact", "Kleinste pixelgleiche PNG"],
   ["smallest_pixel_exact_rgba", "Kleinste pixelgleiche PNG · RGBA beibehalten"],
 ]);
@@ -252,7 +253,7 @@ export function createRecipeEditor(
       const notes = [];
       if (pngPresets.has(variant.preset ?? "") && !variant.format)
         notes.push("Bei „Wie Quelle“ benötigt dieser PNG-Modus PNG-Originale.");
-      if (variant.preset === "smallest_pixel_exact_rgba")
+      if (variant.preset === "fast_rgba" || variant.preset === "smallest_pixel_exact_rgba")
         notes.push("Das Ausgangsbild oder das skalierte Bild muss als RGBA vorliegen.");
       if (isJpeg(variant.format) && !resize)
         notes.push("JPEG-Originale lassen sich ohne Qualitätswert optimieren. Eine Qualität von 1 bis 100 wählt die Neukodierung bei 100 %.");

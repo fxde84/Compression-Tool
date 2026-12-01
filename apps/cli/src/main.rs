@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -166,6 +166,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
                     [flag, name] if flag == "--preset" && preset.is_none() => {
                         preset = Some(match name.to_str() {
                             Some("fast") => Preset::Fast,
+                            Some("fast_rgba") => Preset::FastRgba,
                             Some("thorough") => Preset::Thorough,
                             Some("smallest_pixel_exact") => Preset::SmallestPixelExact,
                             Some("smallest_pixel_exact_rgba") => Preset::SmallestPixelExactRgba,

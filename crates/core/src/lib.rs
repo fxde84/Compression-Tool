@@ -77,30 +77,35 @@ pub fn error_report(cause: &anyhow::Error) -> serde_json::Value {
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
     Fast,
+    FastRgba,
     Thorough,
     SmallestPixelExact,
     SmallestPixelExactRgba,
 }
 
 impl Preset {
-    fn is_png_search(self) -> bool {
+    fn is_png_only(self) -> bool {
         matches!(
             self,
-            Self::SmallestPixelExact | Self::SmallestPixelExactRgba
+            Self::FastRgba | Self::SmallestPixelExact | Self::SmallestPixelExactRgba
         )
+    }
+
+    fn requires_rgba(self) -> bool {
+        matches!(self, Self::FastRgba | Self::SmallestPixelExactRgba)
     }
 
     fn validate_output(self, operation: Operation, rgba: bool) -> Result<()> {
         ensure!(
-            !self.is_png_search()
+            !self.is_png_only()
                 || matches!(
                     operation,
                     Operation::OptimizePngLossless | Operation::ResizeToPngLossless
                 ),
-            "Kleinste pixelgleiche PNG erfordert eine PNG-Ausgabe mit Bildoptimierung"
+            "Dieses PNG-Preset erfordert eine PNG-Ausgabe mit Bildoptimierung"
         );
         ensure!(
-            self != Self::SmallestPixelExactRgba || rgba,
+            !self.requires_rgba() || rgba,
             "RGBA beibehalten erfordert ein PNG mit dem Farbtyp RGBA oder ein berechnetes RGBA-Zielbild"
         );
         Ok(())
@@ -508,7 +513,7 @@ fn prepare_original(
     let (destination, destination_exists) = target.resolve(source, visible, visible, &photo)?;
     let copyright = target.plan_copyright(source)?;
     let (reference, operation) = if copyright.is_some()
-        && !preset.is_png_search()
+        && !preset.is_png_only()
         && matches!(
             operation,
             Operation::OptimizeJpegLossless
@@ -625,11 +630,15 @@ pub struct PngOutput {
 
 impl PngOutput {
     fn from_verified(preset: Preset, bytes: &[u8]) -> Result<Option<Self>> {
-        if !preset.is_png_search() {
+        if !preset.is_png_only() {
             return Ok(None);
         }
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
         let header = decoder.read_header_info()?;
+        ensure!(
+            !preset.requires_rgba() || header.color_type == png::ColorType::Rgba,
+            "Farbtyp der fertigen PNG-Ausgabe entspricht nicht der RGBA-Vorgabe"
+        );
         Ok(Some(Self {
             color_type: format!("{:?}", header.color_type),
             bit_depth: header.bit_depth as u8,
@@ -737,7 +746,7 @@ fn run_original(
     let (bytes, status, reason) = match &candidate {
         Candidate::Smaller(bytes) => (bytes, "optimized", "smaller_verified"),
         Candidate::Original(_)
-            if plan.preset.is_png_search()
+            if plan.preset.is_png_only()
                 && plan
                     .copyright
                     .as_ref()

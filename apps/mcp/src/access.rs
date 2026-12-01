@@ -72,19 +72,21 @@ fn relative(path: &Path) -> Result<PathBuf> {
 }
 
 impl Root {
-    fn new(path: PathBuf) -> Result<Self> {
+    fn new(path: &Path) -> Result<Self> {
         // Drop a trailing separator before lstat so that a symlink-to-directory
         // cannot be mistaken for its target when the root was written as "dir/".
         let path: PathBuf = std::path::absolute(path)?.components().collect();
-        let meta = fs::symlink_metadata(&path)?;
+        let meta = fs::symlink_metadata(&path).context("Ordnerattribute lesen")?;
         ensure!(
             meta.is_dir() && !is_link(&meta),
             "Freigabe muss ein echter Ordner sein: {}",
             path.display()
         );
         Ok(Self {
-            canonical: path.canonicalize()?,
-            identity: Handle::from_path(&path)?,
+            canonical: path
+                .canonicalize()
+                .context("Vollständigen Ordnerpfad auflösen")?,
+            identity: Handle::from_path(&path).context("Ordner zur Identitätsprüfung öffnen")?,
             path,
         })
     }
@@ -171,9 +173,27 @@ impl Root {
 
 impl Access {
     pub(crate) fn new(source: PathBuf, output: PathBuf) -> Result<Self> {
+        fn open(path: &Path, flag: &str) -> Result<Root> {
+            Root::new(path).map_err(|error| {
+                let hint = match error.downcast_ref::<std::io::Error>().map(|e| e.kind()) {
+                    Some(ErrorKind::NotFound) => {
+                        " Der konfigurierte Ordner muss vor dem Start existieren."
+                    }
+                    Some(ErrorKind::PermissionDenied) => {
+                        " Ordnerzugriff des MCP-Prozesses im Client und im Dateisystem prüfen."
+                    }
+                    _ => "",
+                };
+                let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+                error.context(format!(
+                    "Freigabe {flag} öffnen ({}).{hint}",
+                    path.display()
+                ))
+            })
+        }
         Ok(Self {
-            source: Root::new(source).context("Quellfreigabe öffnen")?,
-            output: Root::new(output).context("Zielfreigabe öffnen")?,
+            source: open(&source, "--source-root")?,
+            output: open(&output, "--output-root")?,
         })
     }
 
@@ -265,6 +285,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn missing_root_identifies_argument_path_and_io_cause() -> Result<()> {
+        let parent = tempfile::tempdir()?;
+        let missing = parent.path().join("fehlende Freigabe");
+        for (source, output, option) in [
+            (missing.as_path(), parent.path(), "--source-root"),
+            (parent.path(), missing.as_path(), "--output-root"),
+        ] {
+            let error = Access::new(source.to_owned(), output.to_owned())
+                .err()
+                .context("Start mit fehlender Freigabe wurde akzeptiert")?;
+            let message = format!("{error:#}");
+            assert!(
+                message.contains(option) && message.contains(&*missing.to_string_lossy()),
+                "{message}"
+            );
+            assert!(message.contains("vor dem Start existieren"), "{message}");
+            assert_eq!(
+                error.downcast_ref::<std::io::Error>().unwrap().kind(),
+                ErrorKind::NotFound
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn paths_are_relative_on_both_client_platforms() {
         for value in [
             "",
@@ -294,7 +339,7 @@ mod tests {
     #[test]
     fn existing_files_and_hard_link_targets_are_checked() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let root = Root::new(dir.path().to_owned())?;
+        let root = Root::new(dir.path())?;
         fs::write(dir.path().join("original.png"), b"original")?;
         let file = root.file(Path::new("original.png"))?;
         assert!(root.directory(Path::new("original.png/child")).is_err());
@@ -327,7 +372,7 @@ mod tests {
                 .check_tree(&scope, &[], &AtomicBool::new(false))
                 .is_err()
         );
-        assert!(Root::new(scope.join("linked/")).is_err());
+        assert!(Root::new(&scope.join("linked/")).is_err());
         fs::rename(&scope, dir.path().join("former"))?;
         fs::create_dir(&scope)?;
         assert!(access.output.directory(Path::new("pending/sub")).is_err());

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
@@ -234,6 +235,20 @@ def exercise(cli, server, checker):
             assert inventory(stock) == {**existing, missing.as_posix(): digest(replacement)}
             assert inventory(stock) == inventory(mcp_root / full)
             assert inventory(master_root) == original_hashes
+            with zipfile.ZipFile(sources / "master.zip", "w") as archive:
+                for relative in sorted(original_hashes):
+                    archive.write(master_root / relative, relative)
+            for container in ("master", "master.zip"):
+                target = Path("schnell") / container
+                report = execute(client, cli, sources, mcp_root, cli_root, {"input": container}, target,
+                                 "icon-katalog-kleingroessen-schnell.json")
+                assert len(report["outputs"]) == 3 * len(original_hashes)
+                assert all(row["png_output"] == {"color_type": "Rgba", "bit_depth": 8}
+                           for row in report["outputs"])
+                for identity, relative in identities.items():
+                    for size in (64, 128, 256):
+                        check_pixels(master_root / relative, mcp_root / target / f"PNG-{size}" / relative, size, *identity)
+            assert inventory(mcp_root / "schnell/master") == inventory(mcp_root / "schnell/master.zip")
     print("MCP/CLI icon export verified: 16 RGBA PNGs and one targeted 128px update; the other 15 files retain their hashes.")
 
 

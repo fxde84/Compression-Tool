@@ -566,7 +566,7 @@ pub fn optimize(
 ) -> Result<crate::Candidate> {
     use crate::{Candidate, Preset};
     let level = match preset {
-        Preset::Fast => 1,
+        Preset::Fast | Preset::FastRgba => 1,
         Preset::Thorough => 4,
         Preset::SmallestPixelExact | Preset::SmallestPixelExactRgba => {
             return strict::smallest(

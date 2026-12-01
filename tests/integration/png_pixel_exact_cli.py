@@ -128,6 +128,51 @@ def check_resize(binary, root):
                 assert output.convert("RGBA").tobytes() == baseline.convert("RGBA").tobytes()
 
 
+def check_fast_rgba(binary, root):
+    caps = invoke(binary, "capabilities")
+    assert "fast_rgba" in caps["presets"] and "fast_rgba" in caps["png"]["require_rgba_presets"]
+    assert "fast_rgba" not in caps["png"]["lossless_search_presets"]
+    opaque = Image.new("RGBA", (18, 12), (31, 82, 166, 255))
+    palette = Image.new("P", opaque.size)
+    palette.putpalette([31, 82, 166, 89, 49, 201])
+    palette.info["transparency"] = bytes([180, 0])
+    palette.putpixel((0, 0), 1)
+    for label, image, direct_type, scaled_type in [
+        ("opaque", opaque, 6, 6), ("rgb", opaque.convert("RGB"), 2, 2), ("pal", palette, 3, 6),
+    ]:
+        source = root / f"fast-rgba-{label}.png"
+        image.save(source)
+        for scaled, kind in [(False, direct_type), (True, scaled_type)]:
+            baseline = None
+            for preset in ["fast", "fast_rgba"]:
+                folder = root / f"{label}-{preset}-{int(scaled)}"
+                target = folder / source.name
+                if scaled:
+                    recipe = root / "fast-rgba-recipe.json"
+                    recipe.write_text(json.dumps({"schema_version": 1, "outputs": [{
+                        "format": "png", "preset": preset, "resize": {
+                            "size": {"mode": "width", "width": 9}, "resampling": "smooth"}}]}), encoding="utf-8")
+                    args = ["--recipe", recipe, "--file", source, "--output", folder]
+                else:
+                    args = [source, target, "--preset", preset]
+                if preset == "fast_rgba" and kind != 6:
+                    error = invoke(binary, "plan", *args, success=False)
+                    assert "RGBA" in error["message"] and not folder.exists()
+                    continue
+                result = invoke(binary, "run", *args)
+                row = result["outputs"][0] if scaled else result
+                assert row["verified"] and target.read_bytes()[25] == kind
+                with Image.open(target) as output:
+                    assert output.size == ((9, 6) if scaled else image.size)
+                    if not scaled:
+                        assert output.convert("RGBA").tobytes() == image.convert("RGBA").tobytes()
+                if preset == "fast":
+                    baseline = target.read_bytes()
+                else:
+                    check_output(row, target, "Rgba")
+                    assert target.read_bytes() == baseline
+
+
 def check_requested_copyright(binary, root):
     source = root / "copyright-source.png"
     original = pattern()
@@ -172,6 +217,7 @@ if __name__ == "__main__":
         check_palette(binary, root)
         check_guards(binary, root)
         check_resize(binary, root)
+        check_fast_rgba(binary, root)
         check_requested_copyright(binary, root)
         check_builtin_recipe(binary, root)
     print("Exact PNG search verified for 256/257 RGBA values, metadata, RGBA lock, 16-bit samples and two sizes.")

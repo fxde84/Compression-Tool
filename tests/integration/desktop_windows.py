@@ -483,8 +483,9 @@ def pixel_exact_png(page, app, cli, root):
     raster = Image.frombytes("RGBA", (96, 64), pixels)
     raster.save(source, compress_level=0, dpi=(96, 96))
     original = source.read_bytes()
-    exact, rgba = "smallest_pixel_exact", "smallest_pixel_exact_rgba"
-    labels = {exact: "Kleinste pixelgleiche PNG", rgba: "Kleinste pixelgleiche PNG · RGBA beibehalten"}
+    exact, rgba, fast = "smallest_pixel_exact", "smallest_pixel_exact_rgba", "fast_rgba"
+    labels = {exact: "Kleinste pixelgleiche PNG", rgba: "Kleinste pixelgleiche PNG · RGBA beibehalten",
+              fast: "Schnell · RGBA beibehalten"}
 
     def compare(settings, dest, modes):
         args = ["--recipe", settings, "--input", album, "--output"]
@@ -506,7 +507,7 @@ def pixel_exact_png(page, app, cli, root):
                 "color_type": "Indexed" if mode == exact else "Rgba", "bit_depth": depth}
             actual = "Palette · 2 Bit je Index" if mode == exact else "RGBA · 8 Bit je Kanal"
             expect(page.locator("#rows tr").nth(i).locator(".png-output")).to_have_text("PNG · " + actual)
-            expected = raster if mode == exact else raster.resize((48, 32), Image.Resampling.NEAREST)
+            expected = raster.resize((48, 32), Image.Resampling.NEAREST) if mode == rgba else raster
             with Image.open(path) as output, Image.open(source) as source_image:
                 assert output.size == expected.size and output.convert("RGBA").tobytes() == expected.tobytes()
                 assert output.info["dpi"] == source_image.info["dpi"]
@@ -525,7 +526,7 @@ def pixel_exact_png(page, app, cli, root):
     preset.select_option(exact)
     fmt.select_option("webp")
     expect(preset).to_have_value("fast")
-    for mode in (exact, rgba):
+    for mode in (exact, rgba, fast):
         option = preset.locator(f'option[value="{mode}"]')
         expect(option).to_have_js_property("disabled", True)
         expect(option).to_have_js_property("hidden", True)
@@ -538,22 +539,26 @@ def pixel_exact_png(page, app, cli, root):
     variants.last.locator(".variant-mode").select_option("width")
     variants.last.locator(".variant-width").fill("48")
     variants.last.locator(".variant-filter").select_option("nearest")
-    saved = root / "Zwei PNG-Varianten.json"
+    page.locator("#editor-add").click()
+    variants.last.locator(".variant-preset").select_option(fast)
+    variants.last.locator(".variant-folder").fill("Schnell")
+    saved = root / "Drei PNG-Varianten.json"
     editor_dialog(page, app, "editor-save", saved)
-    assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba]
+    assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba, fast]
     page.locator("#editor-new").click()
     editor_dialog(page, app, "editor-open", saved)
     expect(first.locator(".variant-preset")).to_have_value(exact)
-    expect(variants.last.locator(".variant-preset")).to_have_value(rgba)
-    variants.last.locator(".variant-folder").fill("RGBA")
+    expect(variants.nth(1).locator(".variant-preset")).to_have_value(rgba)
+    expect(variants.last.locator(".variant-preset")).to_have_value(fast)
+    variants.nth(1).locator(".variant-folder").fill("RGBA")
     edited = root / "Bearbeitete PNG-Varianten.json"
     editor_dialog(page, app, "editor-save", edited)
     variants_json = json.loads(edited.read_bytes())["outputs"]
     assert [(v.get("format"), v.get("preset"), v["folder"]) for v in variants_json] == [
-        (None, exact, "Automatisch"), ("png", rgba, "RGBA")]
+        (None, exact, "Automatisch"), ("png", rgba, "RGBA"), ("png", fast, "Schnell")]
     dest = root / "Editor-Export"
     page.locator("#output").fill(str(dest))
-    compare(edited, dest, [exact, rgba])
+    compare(edited, dest, [exact, rgba, fast])
 
     jpeg_album = root / "JPEG-Originale"
     jpeg_album.mkdir()

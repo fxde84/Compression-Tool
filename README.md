@@ -41,6 +41,8 @@ Wähle im Rezeptmenü **Kleinste pixelgleiche PNG**, um statische PNGs in Origin
 
 Im **Rezepteditor** kannst du diese Komprimierung für jede PNG-Ausgabe separat einstellen, auch für eine frei gewählte Zielgröße. Soll ein Masterbild seine getrennten Kanäle für Rot, Grün, Blau und Deckkraft behalten, wähle **RGBA beibehalten**. Im Exportergebnis siehst du den tatsächlichen Farbtyp, die Bittiefe und die Dateigröße. [Beispielrezept](examples/kleinste-pixelgleiche-png.json) · [Optionen und Grenzen der Suche](docs/cli.md#kleinste-pixelgleiche-png)
 
+Für große PNG-Stapel gibt es im Rezepteditor **Schnell · RGBA beibehalten**. Die Vorschau prüft die vier Kanäle, der Export verwendet die schnelle Kompression. [Messwerte und 64er-Vergleich](docs/rgba-stapel.md)
+
 ### Copyright für einen Fotostapel eintragen
 
 1. Fotos hinzufügen oder einen Ordner bzw. ein ZIP wählen. Im Rezeptmenü „Copyright in Fotos eintragen“ auswählen und den gewünschten Vermerk eingeben, etwa `© Foto Müller`.

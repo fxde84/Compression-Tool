@@ -1,9 +1,10 @@
 use crate::access::Access;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, JobReport, OriginalAction, OutputReport, Recipe, check_image,
+    JobPlan, JobReport, Operation, OriginalAction, OutputReport, Preset, Recipe, check_image,
     plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_progress,
 };
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -13,6 +14,58 @@ use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SESSION_LIMIT: usize = 32;
+
+#[derive(Default, Serialize)]
+struct PendingPng {
+    fast: usize,
+    fast_rgba: usize,
+    thorough: usize,
+    smallest_pixel_exact: usize,
+    smallest_pixel_exact_rgba: usize,
+}
+
+#[derive(Default, Serialize)]
+struct Workload {
+    total_outputs: usize,
+    existing_outputs: usize,
+    pending_png: PendingPng,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'static str>,
+}
+
+impl Workload {
+    fn from_plan(plan: &JobPlan) -> Self {
+        let mut work = Self::default();
+        for output in plan.inputs.iter().flat_map(|input| &input.outputs) {
+            work.total_outputs += 1;
+            if output.destination_exists {
+                work.existing_outputs += 1;
+                continue;
+            }
+            if matches!(
+                output.operation,
+                Operation::OptimizePngLossless | Operation::ResizeToPngLossless
+            ) {
+                let count = match output.preset {
+                    Preset::Fast => &mut work.pending_png.fast,
+                    Preset::FastRgba => &mut work.pending_png.fast_rgba,
+                    Preset::Thorough => &mut work.pending_png.thorough,
+                    Preset::SmallestPixelExact => &mut work.pending_png.smallest_pixel_exact,
+                    Preset::SmallestPixelExactRgba => {
+                        &mut work.pending_png.smallest_pixel_exact_rgba
+                    }
+                };
+                *count += 1;
+            }
+        }
+        if work.pending_png.smallest_pixel_exact + work.pending_png.smallest_pixel_exact_rgba > 0 {
+            work.hint = Some(
+                "Die smallest_pixel_exact-Presets suchen zusätzliche verlustfreie PNG-Kodierungen. Für eine Laufzeitschätzung einige repräsentative Quellen mit demselben Rezept in ein freies Ziel exportieren. fast und fast_rgba verwenden weniger Kompressionsversuche bei derselben Skalierung.",
+            );
+        }
+        work
+    }
+}
 
 struct Approved {
     plan: JobPlan,
@@ -164,7 +217,7 @@ impl Jobs {
         }
         .context("Planung abgebrochen")?;
         self.access.validate_plan(&plan, &target)?;
-        let total = plan.inputs.iter().map(|input| input.outputs.len()).sum();
+        let workload = Workload::from_plan(&plan);
         let view = serde_json::to_value(&plan)?;
         let mut registry = lock(&self.registry);
         self.open()?;
@@ -186,11 +239,11 @@ impl Jobs {
                     plan,
                     output: target,
                 }),
-                total,
+                total: workload.total_outputs,
                 completed: Arc::new(AtomicUsize::new(0)),
             },
         );
-        Ok(json!({"plan_id":format!("plan-{}-{key}",self.session),"plan":view}))
+        Ok(json!({"plan_id":format!("plan-{}-{key}",self.session),"plan":view,"workload":workload}))
     }
 
     pub(crate) fn run_job(&self, plan_id: &str) -> Result<Value> {

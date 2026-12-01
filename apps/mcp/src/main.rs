@@ -103,7 +103,7 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Preview a CLI recipe. Provide exactly one of files (images in order) or input (one folder/ZIP). Returns a plan ID and planned outputs for review."
+        description = "Preview a CLI recipe. Provide exactly one of files (images in order) or input (one folder/ZIP). Returns a plan ID, planned outputs and a workload summary with pending PNG counts by compression preset."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
         self.execute(move |jobs| {

@@ -48,6 +48,8 @@ Für geeignete RGB- und RGBA-Bilder mit 8 Bit sowie indizierte PNGs prüft der K
 
 Für ein RGBA-Master verwende `smallest_pixel_exact_rgba`. Es verlangt ein RGBA-Original oder ein vom Skalierer berechnetes RGBA-Zielbild und behält die vier Kanäle bei. Ein inkompatibler Auftrag wird schon bei der Vorschau gemeldet. Beide Modi gelten für PNG-Ausgaben. Im Ergebnis zeigt `png_output.color_type` den geschriebenen Farbtyp und `png_output.bit_depth` die tatsächlich gespeicherte Bittiefe. Bei einer Palette bezeichnet diese Zahl die Bits je Palettenindex. Die Dateigröße steht in `output_bytes`.
 
+Für denselben Farbtypvertrag mit schneller Kompression gibt es `fast_rgba`. Es nutzt dieselbe Oxipng-Stufe wie `fast`. Bei einem berechneten RGB-Ziel meldet bereits `plan` die ungeeignete Variante. Ein opakes RGBA-PNG ist zulässig. Der Bericht bestätigt den geschriebenen Farbtyp und die Bittiefe unter `png_output`. [Messwerte für RGBA-Stapel](rgba-stapel.md)
+
 Die gründlichere Suche kostet Rechenzeit. Bei bis zu 2 MiB entpackter PNG-Filterdaten probiert der Kern zusätzlich Zopfli. Bei größeren Bildern begrenzt er den Aufwand für Filter und Palettenreihenfolgen. [Mitgeliefertes Rezept für Einzeldateien, Ordner und ZIP](../examples/kleinste-pixelgleiche-png.json) · [Unabhängige Pixelprüfung](../tests/integration/png_pixel_exact_cli.py)
 
 ## Erster geprüfter Lauf

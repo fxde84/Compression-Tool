@@ -73,6 +73,24 @@ def run(server, source, output):
         rejected(client, "run_job", {"plan_id": "unbekannt"})
         assert not list(output.iterdir())
 
+        mixed = {"schema_version": 1, "outputs": [
+            {"folder": preset, "preset": preset}
+            for preset in ("fast", "fast_rgba", "thorough", "smallest_pixel_exact", "smallest_pixel_exact_rgba")
+        ]}
+        existing = output / "aufwand/smallest_pixel_exact_rgba/A.png"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(png_bytes)
+        preview = client.call("plan_job", {"recipe": mixed, "files": ["A.png", "rgba.png"], "output": "aufwand"})
+        work = preview["workload"]
+        assert (work["total_outputs"], work["existing_outputs"]) == (10, 1)
+        assert work["pending_png"] == {"fast": 2, "fast_rgba": 2, "thorough": 2, "smallest_pixel_exact": 2,
+                                       "smallest_pixel_exact_rgba": 1}
+        assert work["hint"] and list(existing.parent.iterdir()) == [existing]
+        Image.new("RGB", (4, 4), "red").save(source / "foto.jpg")
+        jpg = client.call("plan_job", {**selected, "files": ["foto.jpg"]})["workload"]
+        assert jpg["total_outputs"] == 1 and sum(jpg["pending_png"].values()) == 0
+        assert "hint" not in jpg
+
         # A saved plan is rechecked against the file the user actually previewed.
         stale = client.call("plan_job", selected)
         Image.new("RGB", (4, 4), "red").save(image)
@@ -86,6 +104,7 @@ def run(server, source, output):
         image.write_bytes(png_bytes)
 
         plan = client.call("plan_job", {"input": "pack.zip", "recipe": recipe, "output": "zip"})
+        assert plan["workload"]["pending_png"]["fast"] == 1 and "hint" not in plan["workload"]
         reference = client.call("run_job", {"plan_id": plan["plan_id"]})
         key = reference["job_id"]
         assert finished(client, key)["status"] == "completed"

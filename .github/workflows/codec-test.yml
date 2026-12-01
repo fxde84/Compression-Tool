@@ -119,7 +119,7 @@ jobs:
         run: |
           import json, shutil, subprocess
           from pathlib import Path
-          for relative in ("docs/mcp.md", "examples/icon-katalog.json", "examples/icon-katalog-128.json"):
+          for relative in ("docs/mcp.md", "docs/rgba-stapel.md", "examples/icon-katalog.json", "examples/icon-katalog-128.json", "examples/icon-katalog-kleingroessen-schnell.json"):
               dest = Path("target/release") / relative
               dest.parent.mkdir(parents=True, exist_ok=True)
               shutil.copyfile(relative, dest)
@@ -207,6 +207,7 @@ jobs:
             target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
             target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
             target/release/docs/mcp.md
+            target/release/docs/rgba-stapel.md
             target/release/examples/icon-katalog*.json
             target/release/licenses/
           if-no-files-found: error

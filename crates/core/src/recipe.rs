@@ -63,8 +63,8 @@ impl Recipe {
                         "Unbekanntes Zielformat: {ext}"
                     );
                     ensure!(
-                        !variant.preset.is_some_and(Preset::is_png_search) || ext == "png",
-                        "Kleinste pixelgleiche PNG erfordert PNG als Zielformat"
+                        !variant.preset.is_some_and(Preset::is_png_only) || ext == "png",
+                        "Dieses PNG-Preset erfordert PNG als Zielformat"
                     );
                 }
                 let pattern = variant
