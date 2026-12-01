@@ -67,7 +67,7 @@ def drop(page, process, source):
     assert Path(field.input_value()).samefile(source)
 
 
-def choose(page, recipe, output, app=None):
+def configure(page, recipe, output, app=None):
     page.locator("#recipe").select_option("custom")
     if app:
         page.locator("#browse-file").click()
@@ -78,8 +78,47 @@ def choose(page, recipe, output, app=None):
     else:
         page.locator("#file").fill(str(recipe))
     page.locator("#output").fill(str(output))
+
+
+def preview(page):
     page.get_by_role("button", name="Vorschau erstellen").click()
     expect(page.locator("#run")).to_be_enabled()
+
+
+def choose(page, recipe, output, app=None):
+    configure(page, recipe, output, app)
+    preview(page)
+
+
+def source_rows(page, expected, archive=None):
+    rows = page.locator("#source-rows tr")
+    expect(rows).to_have_count(len(expected))
+    displayed = []
+    for row in rows.all():
+        name, location = row.locator("td").all()
+        if archive is None:
+            path = Path(location.inner_text())
+            assert path.is_absolute(), path
+            item, = (original for original in expected if path.samefile(original))
+        else:
+            path = Path(location.locator(".archive-path").inner_text())
+            assert path.is_absolute() and path.samefile(archive), path
+            item = location.locator(".archive-member").inner_text()
+        expect(name).to_have_text(Path(item).name)
+        displayed.append(item)
+    assert set(displayed) == set(expected), displayed
+    return displayed
+
+
+def sort_sources(page, column, direction):
+    button = page.locator(f"#sort-{column}")
+    header = button.locator("xpath=ancestor::th")
+    active = header.get_attribute("aria-sort")
+    if active != direction:
+        button.click()
+        if active not in ("ascending", "descending") and direction == "descending":
+            button.click()
+    expect(header).to_have_attribute("aria-sort", direction)
 
 
 def check_preview(page, plan, base):
@@ -115,7 +154,9 @@ def selected_files(page, app, cli, root, test_clipboard):
         args = ["--recipe", recipe, *(a for path in paths for a in ("--file", path)), "--output"]
         rows = check_preview(page, invoke(cli, "plan", *args, output), output)
         assert len(rows) == len(paths)
-        assert all(path.samefile(row["source"]) for path, row in zip(paths, rows))
+        for index, (path, row) in enumerate(zip(paths, rows), 1):
+            assert path.samefile(row["source"])
+            assert Path(row["destination"]).relative_to(output) == Path("Web") / f"{index}_{path.name}"
         if export:
             page.locator("#run").click()
             expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
@@ -130,6 +171,8 @@ def selected_files(page, app, cli, root, test_clipboard):
     dest = root / "Zwei Fotos"
     native_files("windows_drop.ps1", app.pid, first)
     expect(selection).to_have_text("1 Bild ausgewählt")
+    source_rows(page, [first])
+    expect(page.locator("#rows tr")).to_have_count(0)
     choose(page, recipe, dest)
     compare([first], dest)
     page.locator("#add-files").click()
@@ -137,11 +180,18 @@ def selected_files(page, app, cli, root, test_clipboard):
     expect(selection).to_have_text("2 Bilder ausgewählt")
     expect(page.locator("#run")).to_be_disabled()
     expect(page.locator("#rows tr")).to_have_count(0)
+    sort_sources(page, "path", "ascending")
+    assert source_rows(page, [first, second]) == [second, first]
     page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled()
+    sort_sources(page, "path", "descending")
+    assert source_rows(page, [first, second]) == [first, second]
+    sort_sources(page, "path", "ascending")
     expect(page.locator("#run")).to_be_enabled()
     compare([first, second], dest, export=True)
     page.locator("#reset").click()
     expect(page.locator("#preview")).to_be_disabled()
+    expect(page.locator("#source-rows tr")).to_have_count(0)
 
     # Exercise multiple paths per native input, including names with spaces and Unicode.
     neighbors = [first.with_name(name) for name in ("01 Ähre.png", "02 Ähre.png")]
@@ -168,6 +218,15 @@ def selected_files(page, app, cli, root, test_clipboard):
             native_files("windows_test_clipboard.ps1", "-Clear", *clipboard_paths)
         paths.extend(copied)
     dest = root / "Mehrfachauswahl"
+    # A name sort and a path sort differ for these photos. Check both directions
+    # while the user is still choosing sources, before requesting a preview.
+    for column in ("name", "path"):
+        for direction in ("ascending", "descending"):
+            sort_sources(page, column, direction)
+            listed = source_rows(page, paths)
+            keys = [(p.name if column == "name" else str(p)).casefold() for p in listed]
+            assert keys == sorted(keys, reverse=direction == "descending"), (column, direction, listed)
+    expect(page.locator("#rows tr")).to_have_count(0)
     if test_clipboard:
         native_files("windows_test_clipboard.ps1", "-TestText", dest)
         try:
@@ -191,12 +250,14 @@ def selected_files(page, app, cli, root, test_clipboard):
 def successful(page, app, cli, root, zipped):
     album = root / "Reise"
     photos(album)
+    (album / "Notizen.txt").write_text("Kein Bild", encoding="utf-8")
     source = album
     if zipped:
         source = root / "Reise.zip"
         with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
-            for photo in album.rglob("*.png"):
-                archive.write(photo, photo.relative_to(album))
+            for entry in album.rglob("*"):
+                if entry.is_file():
+                    archive.write(entry, entry.relative_to(root))
     recipe = root / "Varianten.json"
     write_json(recipe, {"schema_version": 1, "outputs": [
         {"folder": folder, "resize": {"size": {"mode": mode, "length": 32}}}
@@ -205,7 +266,31 @@ def successful(page, app, cli, root, zipped):
     args = ["--recipe", recipe, "--input", source, "--output"]
     plan = invoke(cli, "plan", *args, dest)
     drop(page, app, source)
-    choose(page, recipe, dest, app if not zipped else None)
+    originals = sorted(album.rglob("*.png"), reverse=True)
+    expect(page.locator("#source-rows tr")).to_have_count(len(originals))
+    sort_sources(page, "path", "descending")
+    if zipped:
+        # A wrapper matching the ZIP name is omitted from output folders, but
+        # belongs in the displayed original member, including forward slashes.
+        members = [p.relative_to(root).as_posix() for p in originals]
+        assert source_rows(page, members, source) == members
+    else:
+        assert source_rows(page, originals) == originals
+    expect(page.locator("#rows tr")).to_have_count(0)
+    configure(page, recipe, dest, app if not zipped else None)
+    if not zipped:
+        # The user has finished configuring the recipe and sees both originals.
+        # Only the filesystem changes between this list and the preview request.
+        source_rows(page, originals)
+        late = album / "Nachgetragen.png"
+        late.write_bytes(originals[0].read_bytes())
+        preview(page)
+        source_rows(page, [*originals, late])
+        check_preview(page, invoke(cli, "plan", *args, dest), dest)
+        late.unlink()
+    preview(page)
+    if not zipped:
+        source_rows(page, originals)
     rows = check_preview(page, plan, dest)
     # Editing any path invalidates the complete reviewed plan.
     page.locator("#output").fill(str(ref))
@@ -232,7 +317,17 @@ def successful(page, app, cli, root, zipped):
     expect(page.locator("#notice")).to_contain_text("dasselbe Ziel")
     expect(page.locator("#run")).to_be_disabled()
     assert not (dest / "Flach").exists()
+    if zipped:
+        broken = root / "Defekt.zip"
+        broken.write_bytes(b"Kein ZIP")
+        page.locator("#source").fill(str(broken))
+        expect(page.locator("#source-status")).to_contain_text("Quellen konnten nicht gelesen werden")
+        expect(page.locator("#source-rows tr")).to_have_count(0)
+        expect(page.locator("#run")).to_be_disabled()
+        page.locator("#source").fill(str(source))
+        source_rows(page, members, source)
     page.locator("#reset").click()
+    expect(page.locator("#source-list")).to_be_hidden()
 
 
 def partial(page, cli, root, screenshot):
@@ -363,7 +458,7 @@ def main():
         final_entry = json.loads(log_file.read_text(encoding="utf-8").splitlines()[-1])
         assert final_entry["event"] == "export.finished" and final_entry["detail"]["status"] == "completed"
     methods = "Dialog, Drag-and-drop und Strg+V" if args.test_clipboard else "Dialog und Drag-and-drop"
-    print(f"Windows-Fenster: Einzeldateien ({methods}), Ordner und ZIP, Vorschau, Export, Teilfehler, "
+    print(f"Windows-Fenster: Einzeldateien ({methods}), sortierbare Quellenliste, Ordner und ZIP, Vorschau, Export, Teilfehler, "
           "Originalaktionen und Live-Protokoll geprüft.")
 
 

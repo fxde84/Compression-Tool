@@ -74,9 +74,10 @@ Das lokale Sitzungsprotokoll ist bereits während der Vorschau lesbar. Jede bloc
 
 Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordnern. Sie prüft das Anhängen nach der ersten Vorschau, die Mehrfachauswahl, Ordner und ZIPs sowie Zielkollisionen, die Bindung an die Vorschau und den Fall einer nachträglich geänderten Quelle. Der grafische Rezepteditor ist ein eigener Ausbauschritt. [Bedienung und Build](../README.md#windows-oberfläche-starten) · [Windows-Test](../tests/integration/desktop_windows.py)
 
+Die Auftragsliste zeigt schon vor der Vorschau Dateiname und vollständigen Quellpfad jedes Bildes. Bei ZIP-Einträgen enthält der Quellpfad sowohl den Archivpfad als auch den Originalpfad im Archiv einschließlich eines gemeinsamen obersten Ordners. Beide Spalten lassen sich auf- und absteigend sortieren. Der Fenstertest sortiert unter anderem zwei gleichnamige Fotos aus verschiedenen Ordnern und vergleicht ihre Rezeptnummern, Zielpfade und exportierten Dateien mit der CLI.
+
 #### Geplanter Ausbau der Windows-Oberfläche
 
-2. **Auftragsliste vor der Vorschau anzeigen.** Jede Quelldatei erhält eine Zeile mit Dateiname und vollständigem Quellpfad. Bei ZIP-Einträgen sind Archivpfad und Pfad im Archiv sichtbar. Ein Klick auf „Dateiname“ oder „Quellpfad“ sortiert auf- oder absteigend. Zur Abnahme zwei gleichnamige Fotos aus unterschiedlichen Ordnern in beiden Richtungen sortieren. Zielpfade und laufende Nummern aus dem Rezept müssen bei jeder Ansicht denselben Quellen zugeordnet bleiben.
 3. **Einsparung im Exportergebnis anzeigen.** Bei Kompression in Originalgröße und gleichem Format zeigt die App je Datei und für den Auftrag die Größe vorher und nachher sowie die Ersparnis in Bytes und Prozent. Bei Größen- oder Formatwechsel zeigt sie die Größenänderung zusammen mit der jeweiligen Variante. Für die Stapelsumme zählt jedes Original mit erfolgreicher Ausgabe einmal und jede tatsächlich geschriebene Variante einmal. Fehlgeschlagene und übersprungene Ausgaben behalten ihren Status. Zur Abnahme ergeben 1.000 Byte Eingabe und 750 Byte Ausgabe 250 Byte bzw. 25 % Ersparnis. Zwei Varianten derselben Quelle mit zusammen 1.200 Byte ergeben 200 Byte bzw. 20 % Zuwachs.
 
 ### Geplante Stapelbearbeitung von Metadaten

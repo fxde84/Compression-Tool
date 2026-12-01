@@ -1,8 +1,9 @@
 use crate::diagnostics::Log;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    BlockedOutput, JobPlan, JobReport, PlanningFailures, Recipe, is_recipe_image,
-    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_diagnostics,
+    BlockedOutput, JobPlan, JobReport, PlanningFailures, Recipe, RecipeSourceRow, is_recipe_image,
+    list_recipe_sources, plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics,
+    run_job_with_diagnostics,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -17,6 +18,8 @@ struct Session {
     id: u64,
     preview: Option<JobPlan>,
     active: Option<Arc<AtomicBool>>,
+    list_request: u64,
+    list_cancel: Option<Arc<AtomicBool>>,
 }
 
 type SharedSession = Mutex<Session>;
@@ -46,6 +49,31 @@ fn load_recipe(selection: &str, file: Option<&Path>) -> Result<Recipe> {
     Ok(serde_json::from_str(data)?)
 }
 
+fn container_output_directory(
+    recipe: &Recipe,
+    input: &Path,
+    output: Option<&Path>,
+) -> Result<PathBuf> {
+    ensure!(
+        input.is_absolute(),
+        "Bitte einen vollständigen Ordner- oder ZIP-Pfad wählen."
+    );
+    ensure!(
+        output.is_none_or(Path::is_absolute),
+        "Bitte einen vollständigen Zielpfad wählen."
+    );
+    if output.is_none() && !recipe.use_input_folder {
+        let base = if input.is_dir() {
+            input
+        } else {
+            input.parent().context("Quellordner fehlt")?
+        };
+        Ok(base.join("Export"))
+    } else {
+        recipe.output_directory(input, output)
+    }
+}
+
 fn prepare(
     input: PathBuf,
     files: Option<Vec<PathBuf>>,
@@ -55,12 +83,12 @@ fn prepare(
     cancel: &AtomicBool,
     on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
-    ensure!(
-        output.as_ref().is_none_or(|p| p.is_absolute()),
-        "Bitte einen vollständigen Zielpfad wählen."
-    );
     let recipe = load_recipe(&selection, file.as_deref())?;
     if let Some(paths) = files {
+        ensure!(
+            output.as_deref().is_none_or(Path::is_absolute),
+            "Bitte einen vollständigen Zielpfad wählen."
+        );
         ensure!(
             input.as_os_str().is_empty(),
             "Bitte eine eindeutige Quellauswahl treffen."
@@ -85,21 +113,51 @@ fn prepare(
             on_blocked,
         );
     }
-    ensure!(
-        input.is_absolute(),
-        "Bitte einen vollständigen Ordner- oder ZIP-Pfad wählen."
-    );
-    let output = if output.is_none() && !recipe.use_input_folder {
-        let base = if input.is_dir() {
-            input.as_path()
-        } else {
-            input.parent().context("Quellordner fehlt")?
-        };
-        base.join("Export")
-    } else {
-        recipe.output_directory(&input, output.as_deref())?
-    };
+    let output = container_output_directory(&recipe, &input, output.as_deref())?;
     plan_recipe_with_diagnostics(recipe, &input, &output, cancel, on_blocked)
+}
+
+#[tauri::command]
+async fn list_sources(
+    request: u64,
+    input: PathBuf,
+    selection: String,
+    file: Option<PathBuf>,
+    output: Option<PathBuf>,
+    state: State<'_, SharedSession>,
+) -> Result<Vec<RecipeSourceRow>, String> {
+    let cancel = {
+        let mut session = state.lock().unwrap();
+        if request <= session.list_request {
+            return Ok(Vec::new());
+        }
+        session.list_request = request;
+        if let Some(previous) = session.list_cancel.take() {
+            previous.store(true, Ordering::Relaxed);
+        }
+        if input.as_os_str().is_empty() {
+            return Ok(Vec::new());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        session.list_cancel = Some(cancel.clone());
+        cancel
+    };
+    tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        // The user can inspect a source before selecting their custom recipe.
+        let selection =
+            if selection == "custom" && file.as_deref().is_none_or(|p| p.as_os_str().is_empty()) {
+                "original"
+            } else {
+                &selection
+            };
+        let recipe = load_recipe(selection, file.as_deref())?;
+        let output = container_output_directory(&recipe, &input, output.as_deref())?;
+        Ok(list_recipe_sources(&recipe, &input, &output, &cancel)?.unwrap_or_default())
+    })
+    .await
+    .context("Quellen auflisten")
+    .and_then(|result| result)
+    .map_err(|error| format!("{error:#}"))
 }
 
 #[tauri::command]
@@ -355,6 +413,9 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<SharedSession>();
                 let session = state.lock().unwrap();
+                if let Some(listing) = &session.list_cancel {
+                    listing.store(true, Ordering::Relaxed);
+                }
                 if let Some(active) = &session.active {
                     // Let the active output finish and show the cancellation report.
                     api.prevent_close();
@@ -363,7 +424,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![preview, export, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, export, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

@@ -75,43 +75,62 @@
           </fieldset>
           <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
         </section>
-        <section class="card results" aria-labelledby="view-title">
-          <div class="result-head">
-            <h2 id="view-title">Exportvorschau</h2>
-            <span id="count"></span>
-          </div>
-          <p id="base" hidden></p>
-          <div id="notice" role="status" aria-live="polite" hidden></div>
-          <div id="empty">
-            <div class="sheets" aria-hidden="true"><i></i><b></b></div>
-            <h3>Keine Vorschau erstellt</h3>
-            <p>Hier erscheinen die Ausgaben mit Dateinamen, Zielordnern und Bildmaßen.</p>
-          </div>
-          <div class="scroll" id="content" hidden>
-            <table>
-              <thead>
-                <tr>
-                  <th>Quelle / Zieldatei</th>
-                  <th>Maße</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody id="rows"></tbody>
-            </table>
-            <div id="actions" hidden>
-              <h3>Originaldateien</h3>
-              <ul></ul>
+        <div class="job-view">
+          <section class="card" id="source-list" aria-labelledby="source-title" hidden>
+            <header class="source-head">
+              <h2 id="source-title">Auftragsliste</h2>
+              <p id="source-status" role="status"></p>
+            </header>
+            <div class="source-scroll" id="source-table" hidden>
+              <table aria-labelledby="source-title">
+                <thead>
+                  <tr>
+                    <th scope="col"><button id="sort-name">Dateiname <span aria-hidden="true">↕</span></button></th>
+                    <th scope="col"><button id="sort-path">Quellpfad <span aria-hidden="true">↕</span></button></th>
+                  </tr>
+                </thead>
+                <tbody id="source-rows"></tbody>
+              </table>
             </div>
-          </div>
-          <footer>
-            <div class="progress-info">
-              <span id="summary" role="status">Vorschau ausstehend</span
-              ><progress id="progress" hidden></progress>
+          </section>
+          <section class="card results" aria-labelledby="view-title">
+            <div class="result-head">
+              <h2 id="view-title">Exportvorschau</h2>
+              <span id="count"></span>
             </div>
-            <button id="cancel" hidden>Abbrechen</button
-            ><button id="run" class="primary" disabled>Export starten</button>
-          </footer>
-        </section>
+            <p id="base" hidden></p>
+            <div id="notice" role="status" aria-live="polite" hidden></div>
+            <div id="empty">
+              <div class="sheets" aria-hidden="true"><i></i><b></b></div>
+              <h3>Keine Vorschau erstellt</h3>
+              <p>Hier erscheinen die Ausgaben mit Dateinamen, Zielordnern und Bildmaßen.</p>
+            </div>
+            <div class="scroll" id="content" hidden>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Quelle / Zieldatei</th>
+                    <th>Maße</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+              </table>
+              <div id="actions" hidden>
+                <h3>Originaldateien</h3>
+                <ul></ul>
+              </div>
+            </div>
+            <footer>
+              <div class="progress-info">
+                <span id="summary" role="status">Vorschau ausstehend</span
+                ><progress id="progress" hidden></progress>
+              </div>
+              <button id="cancel" hidden>Abbrechen</button
+              ><button id="run" class="primary" disabled>Export starten</button>
+            </footer>
+          </section>
+        </div>
       </div>
       <details class="diagnostics">
         <summary>Protokoll</summary>

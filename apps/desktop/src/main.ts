@@ -18,6 +18,12 @@ interface Preview {
   id: number;
   plan: { output_root: string; inputs: { original_action: Action; outputs: PlanRow[] }[] };
 }
+interface SourceRow {
+  name: string;
+  source: string;
+  archive_member?: string | null;
+}
+type SortColumn = "name" | "path";
 interface ResultRow {
   plan: PlanRow;
   status: string;
@@ -70,6 +76,12 @@ let picking = false;
 let logAvailable = false;
 const selectedFiles = new Map<string, string>();
 let readingClipboard = false;
+let sourceRows: SourceRow[] = [];
+let sortOrder: { column: SortColumn; ascending: boolean } | undefined;
+const collator = new Intl.Collator("de", { numeric: true });
+let listRequest = Date.now();
+let activeListRequest: number | undefined;
+let listTimer: number | undefined;
 
 interface LogStatus { path: string | null; error: string | null }
 function showLog(status: LogStatus) {
@@ -143,6 +155,7 @@ function showSources() {
   el("output-hint").textContent = count > 0
     ? "Ohne Zielauswahl liegt „Export“ neben dem ersten Bild. Rezepte mit „Eingabeordner verwenden“ benötigen bei Bildern aus verschiedenen Ordnern einen Zielordner."
     : "Ohne Auswahl wird „Export“ bei der Quelle verwendet. Rezepte mit „Eingabeordner verwenden“ schreiben direkt dort.";
+  refreshSourceList();
 }
 function setSource(path: string) {
   const replaced = selectedFiles.size > 0;
@@ -221,7 +234,7 @@ function browse(kind: "folder" | "zip" | "file" | "output" | "images") {
       if (kind === "folder" || kind === "zip") setSource(path);
       else {
         input(kind).value = path;
-        resetView();
+        recipeSettingsChanged();
       }
     }
   });
@@ -242,6 +255,107 @@ function part(tag: string, text: string, css = "") {
   node.className = css;
   return node;
 }
+
+function renderSourceRows() {
+  let ordered = sourceRows;
+  if (sortOrder) {
+    const { column, ascending } = sortOrder;
+    ordered = [...sourceRows].sort((a, b) => {
+      const byName = column === "name" ? collator.compare(a.name, b.name) : 0;
+      const order = byName || collator.compare(a.source, b.source) ||
+        collator.compare(a.archive_member ?? "", b.archive_member ?? "");
+      return ascending ? order : -order;
+    });
+  }
+  const rows = document.createDocumentFragment();
+  for (const entry of ordered) {
+    const row = document.createElement("tr");
+    row.insertCell().textContent = entry.name;
+    const path = row.insertCell();
+    if (entry.archive_member) {
+      path.append(part("span", entry.source, "archive-path"), part("span", entry.archive_member, "archive-member"));
+    } else {
+      path.textContent = entry.source;
+    }
+    rows.append(row);
+  }
+  el("source-rows").replaceChildren(rows);
+  for (const column of ["name", "path"] as const) {
+    const control = button("sort-" + column);
+    const header = control.closest("th")!;
+    if (sortOrder?.column === column) {
+      header.setAttribute("aria-sort", sortOrder.ascending ? "ascending" : "descending");
+      control.querySelector("span")!.textContent = sortOrder.ascending ? "↑" : "↓";
+    } else {
+      header.removeAttribute("aria-sort");
+      control.querySelector("span")!.textContent = "↕";
+    }
+  }
+}
+
+function setSourceRows(rows: SourceRow[], message?: string, error = false) {
+  sourceRows = rows;
+  const count = rows.length;
+  el("source-status").textContent = message ?? (count === 0 ? "Keine Bilddateien gefunden." :
+    count === 1 ? "1 Quelle" : count + " Quellen");
+  el("source-status").classList.toggle("error", error);
+  el("source-table").hidden = !count;
+  renderSourceRows();
+}
+
+function sourceRow(path: string, archive_member?: string): SourceRow {
+  const source = displayPath(path);
+  const fullName = archive_member ?? source;
+  return { name: fullName.split(/[\\/]/).pop() || fullName, source, archive_member };
+}
+
+function cancelSourceScan(request: number) {
+  if (activeListRequest === undefined) return;
+  activeListRequest = undefined;
+  void invoke("list_sources", { request, input: "", selection: "original", file: null, output: null })
+    .catch(logUiError);
+}
+
+function refreshSourceList(delay = 0) {
+  const request = ++listRequest;
+  window.clearTimeout(listTimer);
+  const path = input("source").value.trim();
+  const options = {
+    request, input: path, selection: recipe.value,
+    file: recipe.value === "custom" ? input("file").value.trim() || null : null,
+    output: input("output").value.trim() || null,
+  };
+  el("source-list").hidden = !path && !selectedFiles.size;
+  if (!path || selectedFiles.size) {
+    cancelSourceScan(request);
+    setSourceRows(Array.from(selectedFiles.values(), raw => sourceRow(raw)));
+    return;
+  }
+  setSourceRows([], "Quellen werden gelesen …");
+  const load = async () => {
+    activeListRequest = request;
+    try {
+      const rows = await invoke<SourceRow[]>("list_sources", options);
+      if (request === listRequest) {
+        setSourceRows(rows.map(row => ({ ...row, source: displayPath(row.source) })));
+      }
+    } catch (error) {
+      if (request === listRequest) {
+        const cause = (error as Partial<Failure> | null)?.message ?? String(error);
+        setSourceRows([], "Quellen konnten nicht gelesen werden. " + cause, true);
+      }
+    } finally {
+      if (activeListRequest === request) activeListRequest = undefined;
+    }
+  };
+  if (delay) listTimer = window.setTimeout(load, delay);
+  else void load();
+}
+
+function recipeSettingsChanged(delay = 0) {
+  resetView();
+  if (!selectedFiles.size) refreshSourceList(delay);
+}
 function flag(cell: HTMLElement, label: string, style = "", detail?: string) {
   cell.replaceChildren(part("span", label, "flag " + style));
   if (detail) cell.append(part("span", detail, "detail"));
@@ -260,7 +374,10 @@ function showPlan(view: Preview) {
   el("content").hidden = false;
   const rows = document.createDocumentFragment();
   const actions = new Set<string>();
+  const plannedSources: SourceRow[] = [];
   for (const group of view.plan.inputs) {
+    const first = group.outputs[0];
+    if (!selectedFiles.size && first) plannedSources.push(sourceRow(first.source, first.archive_member));
     actions.add(actionNames[group.original_action]);
     for (const p of group.outputs) {
       const tr = document.createElement("tr");
@@ -281,6 +398,11 @@ function showPlan(view: Preview) {
     }
   }
   table.replaceChildren(rows);
+  if (!selectedFiles.size) {
+    window.clearTimeout(listTimer);
+    cancelSourceScan(++listRequest);
+    setSourceRows(plannedSources);
+  }
   const sources = view.plan.inputs.length;
   el("count").textContent =
     sources +
@@ -422,10 +544,18 @@ async function run() {
   }
 }
 
-for (const id of ["source", "file", "output"]) input(id).addEventListener("input", resetView);
+for (const id of ["source", "file", "output"]) {
+  input(id).addEventListener("input", () => recipeSettingsChanged(250));
+}
+for (const column of ["name", "path"] as const) {
+  button("sort-" + column).onclick = () => {
+    sortOrder = { column, ascending: sortOrder?.column !== column || !sortOrder.ascending };
+    renderSourceRows();
+  };
+}
 recipe.addEventListener("change", () => {
   el("custom").hidden = recipe.value !== "custom";
-  resetView();
+  recipeSettingsChanged();
 });
 for (const kind of ["folder", "zip", "file", "output"] as const) {
   button(kind === "file" || kind === "output" ? "browse-" + kind : kind).onclick = () => browse(kind);
@@ -434,6 +564,7 @@ button("add-files").onclick = () => browse("images");
 button("clear-files").onclick = () => setSource("");
 button("reset").onclick = () => {
   selectedFiles.clear();
+  sortOrder = undefined;
   for (const id of ["source", "output", "file"]) input(id).value = "";
   showSources();
   recipe.value = "original";

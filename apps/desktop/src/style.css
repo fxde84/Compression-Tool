@@ -127,6 +127,68 @@ h1 {
   gap: 20px;
   align-items: start;
 }
+.job-view {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.source-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 15px 20px;
+}
+#source-status {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#source-status.error {
+  color: #983f34;
+}
+.source-scroll {
+  overflow: auto;
+  max-height: clamp(150px, 24vh, 300px);
+}
+#source-list th {
+  border-top: 1px solid var(--rule);
+  padding-block: 0;
+}
+#source-list th:first-child {
+  width: 32%;
+}
+#source-list th button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 3px 4px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+}
+#source-list th button:hover {
+  text-decoration: underline;
+}
+#source-list th button:focus-visible {
+  outline-offset: -2px;
+}
+#source-list td {
+  padding-block: 8px;
+  line-height: 1.45;
+}
+.archive-path,
+.archive-member {
+  display: block;
+}
+.archive-member {
+  color: var(--muted);
+}
+.archive-member::before {
+  content: "Im ZIP · ";
+}
 .card {
   background: #fff;
   border: 1px solid var(--rule);
@@ -266,6 +328,9 @@ input::placeholder {
   padding: 22px 22px 18px;
   border-bottom: 1px solid var(--rule);
 }
+#source-list:not([hidden]) + .results {
+  min-height: clamp(285px, 44vh, 570px);
+}
 #count {
   font-size: 12px;
   color: var(--muted);
@@ -348,10 +413,10 @@ th:first-child,
 td:first-child {
   padding-left: 20px;
 }
-th:nth-child(2) {
+#content th:nth-child(2) {
   width: 88px;
 }
-th:nth-child(3) {
+#content th:nth-child(3) {
   width: 24%;
 }
 td {
@@ -360,7 +425,7 @@ td {
   padding: 12px;
   overflow-wrap: anywhere;
 }
-td:nth-child(2) {
+#content td:nth-child(2) {
   white-space: nowrap;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
