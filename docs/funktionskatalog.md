@@ -191,6 +191,8 @@ Für ein zweites Foto namens `DSC_4822.jpg` ohne Bildtitel wird jede Ersatzwahl 
 
 **Geplante Leistungsprüfung.** Einen reproduzierbaren Stapel mit 1.000 Bildern bei gleichen Einstellungen mit einem, acht und, soweit verfügbar, sechzehn Rechenthreads vergleichen. Gesamtlaufzeit, Bilder pro Sekunde und maximalen Speicherbedarf für einen Icon-Export und einen Fotoexport getrennt messen und die Bildqualität prüfen. Als möglicher weiterer Versuch kommt GPU-beschleunigtes Skalieren infrage. Der Vergleich mit der parallelen CPU-Verarbeitung umfasst Einlesen, Datentransfers, Skalieren, Komprimieren, Prüfen und Schreiben. Eine GPU-Implementierung ist offen.
 
+Die Windows-Ausgangsmessung vom 2. Dezember 2026 verwendet 1.000 RGBA-Icons und 1.000 Kamera-JPEG-Eingaben. Dieselben Stapel und Rezepte lassen sich später mit verschiedenen Threadlimits wiederholen. [Messwerte, Quellen und Befehle](leistung-stapel.md)
+
 Die folgenden Werte stammen vom lokalen Windows-x64-Release-Build vom 27. November 2026 mit Oxipng 10.2.1. Jede Zeile verwendet dasselbe deterministisch erzeugte Bild mit 257 × 129 Pixeln für beide Presets. Gemessen wurde die Zeit vom Start des CLI-Prozesses bis zum Empfang des Berichts, einschließlich Lesen, Prüfen und Schreiben. Die Zeiten sind Mediane aus je drei Läufen mit freien Zielpfaden und hängen vom Rechner ab.
 
 | Referenz | Quelle in Bytes | `fast` in Bytes | Zeit | `thorough` in Bytes | Zeit |
