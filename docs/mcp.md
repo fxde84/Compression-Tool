@@ -56,6 +56,8 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 
 Das [schnelle Kleingrößenrezept](../examples/icon-katalog-kleingroessen-schnell.json) verwendet `fast_rgba` und erzeugt 256, 128 und 64 Pixel jeweils direkt aus dem Master mit `smooth`. Falls zur Lieferung eine bytegleiche 512er-Datei gehört, den Master zusätzlich kopieren und seine Datei-SHA-256 vergleichen.
 
+Für detailbetonte 64er gibt es ein [Rezept mit Lanczos 3](../examples/icon-katalog-lanczos-64.json). Die 128er und 256er verwenden darin weiterhin `smooth`. Vor dem Einsatz eines neuen Servers zeigt `get_capabilities` unter `core.resize.resampling` die verfügbaren Filter. Im Plan und im Schlussbericht steht die Wahl je Ausgabe unter `resize.settings.resampling` im jeweiligen Einzelplan. [Abgleich mit freigegebenen 64er-Referenzen](rgba-stapel.md#welcher-filter-passt-für-64-pixel)
+
 Der Server bewahrt die Originale. Bereits belegte reguläre Zieldateien werden übersprungen. Pro Serververbindung kann ein Export laufen. Die Sitzung behält bis zu 32 Pläne einschließlich ihrer Berichte. Für einen weiteren Plan gibt sie den ältesten inaktiven Eintrag frei. Wer Ergebnisse später benötigt, speichert den Schlussbericht vor dem Beenden der Verbindung.
 
 Für `check_images` werden PNG, JPEG, WebP, TIFF, HEIC und GIF unterstützt. Die Pixelprüfsumme bei PNG berücksichtigt auch unsichtbares RGB und die unteren Bits von 16-Bit-Mastern. Sie beschreibt die gespeicherten Pixel vor Anwendung von ICC oder EXIF-Ausrichtung. Farbprofile und Orientierung sind eigene Bildeigenschaften.

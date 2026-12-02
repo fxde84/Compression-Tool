@@ -15,7 +15,7 @@ import zipfile
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 import copyright_cli
 import desktop_completion as completion
@@ -571,6 +571,75 @@ def pixel_exact_png(page, app, cli, root):
     expect(page.locator("#notice")).to_contain_text("PNG-Ausgabe")
     expect(page.locator("#run")).to_be_disabled()
     assert not blocked.exists()
+    page.locator("#reset").click()
+
+
+def mixed_resize_filters(page, app, cli, root):
+    album = root / "Motive"
+    master = album / "Studio" / "Icon.png"
+    master.parent.mkdir(parents=True)
+    icon = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(icon)
+    draw.ellipse((63, 31, 421, 469), fill=(53, 121, 215, 187))
+    draw.line((41, 301, 471, 114), fill=(251, 221, 78, 255), width=7)
+    icon.save(master)
+    archive = root / "Motive.zip"
+    member = master.relative_to(root).as_posix()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(master, member)
+    originals = [master.read_bytes(), archive.read_bytes()]
+
+    sizes = [(64, "lanczos3"), (128, "smooth"), (256, "smooth")]
+    page.locator("#recipe").select_option("editor")
+    page.locator("#editor-new").click()
+    variants = page.locator(".editor-variant")
+    for i, (width, mode) in enumerate(sizes):
+        if i:
+            page.locator("#editor-add").click()
+        variant = variants.nth(i)
+        variant.locator(".variant-folder").fill(f"PNG-{width}")
+        variant.locator(".variant-preset").select_option("fast_rgba")
+        variant.locator(".variant-mode").select_option("width")
+        variant.locator(".variant-width").fill(str(width))
+        expect(variant.locator(".variant-filter")).to_have_value("smooth")
+        if mode != "smooth":
+            variant.locator(".variant-filter").select_option(mode)
+
+    recipe = root / "Gemischte Filter.json"
+    editor_dialog(page, app, "editor-save", recipe)
+    outputs = json.loads(recipe.read_bytes())["outputs"]
+    assert [(v["resize"]["size"]["width"], v["resize"].get("resampling", "smooth")) for v in outputs] == sizes
+    page.locator("#editor-new").click()
+    editor_dialog(page, app, "editor-open", recipe)
+    expect(variants).to_have_count(len(sizes))
+    for variant, (width, mode) in zip(variants.all(), sizes, strict=True):
+        expect(variant.locator(".variant-width")).to_have_value(str(width))
+        expect(variant.locator(".variant-filter")).to_have_value(mode)
+
+    for source, label in ((album, "Ordner"), (archive, "ZIP")):
+        dest, ref = root / label, root / ("CLI-" + label)
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        preview(page)
+        args = ["--recipe", recipe, "--input", source, "--output"]
+        rows = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+        expect(page.locator("#rows .resize-filter")).to_have_text([
+            "Skalierungsfilter · Detailbetont (Lanczos 3)",
+            "Skalierungsfilter · Geglättet", "Skalierungsfilter · Geglättet"])
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("3 geschrieben", timeout=60000)
+        report = invoke(cli, "run", *args, ref)
+        assert report["status"] == "completed"
+        for row, result, (width, mode) in zip(rows, report["outputs"], sizes, strict=True):
+            relative = Path(f"PNG-{width}/Studio/Icon.png")
+            assert row["resize"]["settings"]["resampling"] == mode and result["verified"]
+            assert row.get("archive_member") == (member if source == archive else None)
+            assert Path(row["destination"]).relative_to(dest) == relative
+            check_images(dest / relative, ref / relative)
+            with Image.open(dest / relative) as actual:
+                assert actual.mode == "RGBA" and actual.size == (width, width)
+                assert actual.getchannel("A").getextrema()[0] == 0
+    assert [master.read_bytes(), archive.read_bytes()] == originals
     page.locator("#reset").click()
 
 
@@ -1407,6 +1476,7 @@ def main():
             expect(page.locator("#preview")).to_be_disabled()
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")
+            mixed_resize_filters(page, process, args.cli.resolve(), root / "Skalierungsfilter")
             editor_output_options(page, process, args.cli.resolve(), root / "Ausgabeoptionen")
             copyright_editor(page, process, args.cli.resolve(), root / "Copyright", args.test_clipboard)
             exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")

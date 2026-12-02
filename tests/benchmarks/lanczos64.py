@@ -58,8 +58,8 @@ def run(cli, rlib, out, work):
                     "-L", f"dependency={rlib.parent}", "-o", probe], check=True)
     source = chart()
     source.save(work / "chart.png")
-    recipe = {"schema_version": 1, "outputs": [{"folder": "64", "resize": {
-        "size": {"mode": "width", "width": 64}, "resampling": "smooth"}}]}
+    recipe = {"schema_version": 1, "outputs": [{"folder": mode, "resize": {
+        "size": {"mode": "width", "width": 64}, "resampling": mode}} for mode in ("smooth", "lanczos3")]}
     settings = work / "recipe.json"
     settings.write_text(json.dumps(recipe), encoding="utf-8")
     export = work / "cli"
@@ -67,7 +67,7 @@ def run(cli, rlib, out, work):
                             capture_output=True, encoding="utf-8")
     assert result.returncode == 0, (result.stdout, result.stderr)
     images = native_filters(probe, work, source)
-    with Image.open(export / "64/chart.png") as actual:
+    with Image.open(export / "smooth/chart.png") as actual:
         assert actual.convert("RGBA").tobytes() == images["bilinear"].tobytes()
     alpha_zero = source.getchannel("A").point(lambda x: 255 if x == 0 else 0)
     alt = source.copy()
@@ -76,6 +76,9 @@ def run(cli, rlib, out, work):
     assert all(alternate[k].tobytes() == v.tobytes() for k, v in images.items())
     reference = source.resize((64, 64), Image.Resampling.LANCZOS)
     assert reference.tobytes() == alt.resize((64, 64), Image.Resampling.LANCZOS).tobytes()
+    images["prototype_lanczos3"] = images.pop("lanczos3")
+    with Image.open(export / "lanczos3/chart.png") as actual:
+        images["lanczos3"] = actual.convert("RGBA")
     images["pillow_lanczos"] = reference
     print(json.dumps({"pillow": Image.__version__, "hidden_rgb_changed": alpha_zero.histogram()[255],
                       "filters": {k: measure(v, reference) for k, v in images.items()}}, indent=2))

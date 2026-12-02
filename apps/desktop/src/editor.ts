@@ -10,6 +10,11 @@ export const pngPresets = new Map([
   ["smallest_pixel_exact", "Kleinste pixelgleiche PNG"],
   ["smallest_pixel_exact_rgba", "Kleinste pixelgleiche PNG · RGBA beibehalten"],
 ]);
+export const resamplingFilters = new Map([
+  ["smooth", "Geglättet"],
+  ["nearest", "Nächster Nachbar"],
+  ["lanczos3", "Detailbetont (Lanczos 3)"],
+]);
 interface Size extends Partial<Record<Measure, number | null>> {
   mode: Exclude<SizeMode, "original">;
   fit?: string;
@@ -169,6 +174,7 @@ export function createRecipeEditor(
     const mode = field<HTMLSelectElement>("mode");
     const fit = field<HTMLSelectElement>("fit");
     const filter = field<HTMLSelectElement>("filter");
+    filter.append(...Array.from(resamplingFilters, ([value, label]) => new Option(label, value)));
     const upscale = field<HTMLInputElement>("upscale");
     const quality = field<HTMLInputElement>("quality");
     const skip = field<HTMLSelectElement>("skip-if-larger");

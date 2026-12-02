@@ -6,9 +6,8 @@ use crate::{
 use crate::{Metadata, XmpConflictDetail, XmpOrientationConflict};
 use anyhow::{Result, bail, ensure};
 use fast_image_resize::{
-    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, create_srgb_mapper,
-    images::Image,
-    pixels::{F32x4, U16x4},
+    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, create_srgb_mapper, images::Image,
+    pixels::F32x4,
 };
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +27,17 @@ pub enum Resampling {
     #[default]
     Smooth,
     Nearest,
+    Lanczos3,
+}
+
+impl Resampling {
+    fn algorithm(self) -> ResizeAlg {
+        match self {
+            Self::Smooth => ResizeAlg::Convolution(FilterType::Bilinear),
+            Self::Nearest => ResizeAlg::Nearest,
+            Self::Lanczos3 => ResizeAlg::Convolution(FilterType::Lanczos3),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -286,20 +296,24 @@ impl ResizeSettings {
             }
         };
         check_dimensions(geometry.output.0, geometry.output.1, pixel_type)?;
-        if self.resampling == Resampling::Smooth && geometry.content != (width, height) {
+        if self.resampling != Resampling::Nearest && geometry.content != (width, height) {
             // Convolution can use either source width or source height for its intermediate plane.
-            let working_pixel = if pixel_type == PixelType::U16x4 || profiled {
+            let working_pixel = if self.resampling == Resampling::Lanczos3
+                || pixel_type == PixelType::U16x4
+                || profiled
+            {
                 PixelType::F32x4
             } else {
                 PixelType::U16x4
             };
             let (target_width, target_height) = geometry.content;
-            if profiled {
+            if profiled || self.resampling == Resampling::Lanczos3 {
                 let largest = (u64::from(width) * u64::from(height))
                     .max(u64::from(target_width) * u64::from(target_height));
                 ensure!(
                     largest * 16 <= 2 * png_image::MAX_BYTES as u64,
-                    "ICC-Arbeitspuffer überschreitet 256 MiB"
+                    "{}-Arbeitspuffer überschreitet 256 MiB",
+                    if profiled { "ICC" } else { "Lanczos3" }
                 );
             }
             let mixed_area = (u64::from(width) * u64::from(target_height))
@@ -574,10 +588,15 @@ impl ResizeSource {
             target.resolve(source, (width, height), geometry.output, &photo)?;
         let (metadata, conflicts) =
             self.output_metadata(settings.metadata, output_width, output_height)?;
-        if settings.resampling == Resampling::Smooth && geometry.content != (width, height) {
+        if settings.resampling != Resampling::Nearest && geometry.content != (width, height) {
             ensure!(
                 self.icc.as_ref().is_none_or(IccProfile::can_filter),
-                "ICC-Profil unterstützt die Rücktransformation für smooth nicht. Nearest ist möglich"
+                "ICC-Profil unterstützt die Rücktransformation für {} nicht. Nearest ist möglich",
+                if settings.resampling == Resampling::Lanczos3 {
+                    "lanczos3"
+                } else {
+                    "smooth"
+                }
             );
         }
         let ext = extension(&destination);
@@ -1033,21 +1052,25 @@ fn resize_pixels(
         oriented.unwrap_or_else(|| source.pixels.copy())
     } else {
         let mut output = Image::new(content_width, content_height, pixel_type);
-        let mut options = ResizeOptions::new();
+        let mut options = ResizeOptions::new()
+            .resize_alg(resampling.algorithm())
+            .use_alpha(false);
         if geometry.crop {
             options = options.fit_into_destination(None);
         }
         let mut resizer = Resizer::new();
         match (resampling, icc) {
             (Resampling::Nearest, _) => {
-                let options = options.resize_alg(ResizeAlg::Nearest).use_alpha(false);
                 resizer.resize(input, &mut output, &options)?;
             }
-            (Resampling::Smooth, Some(profile)) => profile.smooth(input, &mut output, &options)?,
-            (Resampling::Smooth, None) if pixel_type == PixelType::U16x4 => {
-                smooth_rgba16(input, &mut output, &options, gamma.map(|g| g.into_value()))?;
+            (_, Some(profile)) => profile.filter(input, &mut output, &options)?,
+            (_, None) if pixel_type == PixelType::U16x4 => {
+                filter_float::<2>(input, &mut output, &options, gamma.map(|g| g.into_value()))?;
             }
-            (Resampling::Smooth, None) => {
+            (Resampling::Lanczos3, None) => {
+                filter_float::<1>(input, &mut output, &options, gamma.map(|g| g.into_value()))?;
+            }
+            (_, None) => {
                 let mapper = if let Some(gamma) = gamma {
                     let g = gamma.into_value();
                     fast_image_resize::PixelComponentMapper::new(|v| v.powf(1.0 / g), |v| v.powf(g))
@@ -1057,9 +1080,7 @@ fn resize_pixels(
                 let mut linear = Image::new(input.width(), input.height(), PixelType::U16x4);
                 mapper.forward_map(input, &mut linear)?;
                 let mut filtered = Image::new(content_width, content_height, PixelType::U16x4);
-                let options = options
-                    .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-                    .use_alpha(true);
+                let options = options.use_alpha(true);
                 resizer.resize(&linear, &mut filtered, &options)?;
                 mapper.backward_map(&filtered, &mut output)?;
                 for pixel in output.buffer_mut().chunks_exact_mut(4) {
@@ -1093,54 +1114,80 @@ fn resize_pixels(
     })
 }
 
-fn smooth_rgba16(
+pub(crate) fn read_sample(bytes: &[u8]) -> u16 {
+    if bytes.len() == 1 {
+        u16::from(bytes[0])
+    } else {
+        u16::from_ne_bytes([bytes[0], bytes[1]])
+    }
+}
+
+pub(crate) fn write_sample(bytes: &mut [u8], value: u16) {
+    if bytes.len() == 1 {
+        bytes[0] = value.min(255) as u8;
+    } else {
+        bytes.copy_from_slice(&value.to_ne_bytes());
+    }
+}
+
+fn filter_float<const SAMPLE_BYTES: usize>(
     input: &Image,
     output: &mut Image,
     options: &ResizeOptions,
     gamma: Option<f32>,
 ) -> Result<()> {
-    const MAX: f32 = u16::MAX as f32;
-    // Float premultiplication preserves dark colors at low coverage. Keeping alpha
-    // in 16-bit sample units also represents every input coverage exactly.
+    let max = if SAMPLE_BYTES == 1 { 255.0 } else { 65535.0 };
+    // Both convolution passes need signed samples: the negative lobes of Lanczos
+    // can push even an opaque diagonal edge outside the nominal range between passes.
+    // Alpha in source sample units also preserves faint color in 16-bit images.
+    let to_light = |v: f32| {
+        let srgb = v / max;
+        if let Some(g) = gamma {
+            srgb.powf(1.0 / g)
+        } else if srgb <= 0.04045 {
+            srgb / 12.92
+        } else {
+            ((srgb + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let light8 = if SAMPLE_BYTES == 1 {
+        std::array::from_fn::<_, 256, _>(|v| to_light(v as f32))
+    } else {
+        [0.0; 256]
+    };
     let mut linear = Image::new(input.width(), input.height(), PixelType::F32x4);
-    let source = input.typed_image::<U16x4>().expect("RGBA16-Quelle");
-    for (pixel, dst) in source
-        .pixels()
-        .iter()
+    for (pixel, dst) in input
+        .buffer()
+        .chunks_exact(4 * SAMPLE_BYTES)
         .zip(linear.typed_image_mut::<F32x4>().unwrap().pixels_mut())
     {
-        let alpha = f32::from(pixel.0[3]);
-        for (color, dst) in pixel.0[..3].iter().zip(&mut dst.0[..3]) {
-            let srgb = f32::from(*color) / MAX;
-            let light = if let Some(g) = gamma {
-                srgb.powf(1.0 / g)
-            } else if srgb <= 0.04045 {
-                srgb / 12.92
+        let alpha = f32::from(read_sample(&pixel[3 * SAMPLE_BYTES..]));
+        for (color, dst) in pixel.chunks_exact(SAMPLE_BYTES).zip(&mut dst.0[..3]) {
+            let light = if SAMPLE_BYTES == 1 {
+                light8[usize::from(color[0])]
             } else {
-                ((srgb + 0.055) / 1.055).powf(2.4)
+                to_light(f32::from(read_sample(color)))
             };
             *dst = light * alpha;
         }
         dst.0[3] = alpha;
     }
     let mut filtered = Image::new(output.width(), output.height(), PixelType::F32x4);
-    let options = options
-        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-        .use_alpha(false);
-    Resizer::new().resize(&linear, &mut filtered, &options)?;
+    Resizer::new().resize(&linear, &mut filtered, options)?;
+    drop(linear);
     let filtered = filtered.typed_image::<F32x4>().unwrap();
     for (pixel, dst) in filtered
         .pixels()
         .iter()
-        .zip(output.typed_image_mut::<U16x4>().unwrap().pixels_mut())
+        .zip(output.buffer_mut().chunks_exact_mut(4 * SAMPLE_BYTES))
     {
         let alpha = pixel.0[3];
-        let alpha16 = alpha.clamp(0.0, MAX).round() as u16;
-        if alpha16 == 0 {
-            dst.0 = [0; 4];
+        let coverage = alpha.clamp(0.0, max).round() as u16;
+        if coverage == 0 {
+            dst.fill(0);
             continue;
         }
-        for (color, dst) in pixel.0[..3].iter().zip(&mut dst.0[..3]) {
+        for (color, dst) in pixel.0[..3].iter().zip(dst.chunks_exact_mut(SAMPLE_BYTES)) {
             let light = (*color / alpha).clamp(0.0, 1.0);
             let srgb = if let Some(g) = gamma {
                 light.powf(g)
@@ -1149,9 +1196,9 @@ fn smooth_rgba16(
             } else {
                 1.055 * light.powf(1.0 / 2.4) - 0.055
             };
-            *dst = (srgb * MAX).round() as u16;
+            write_sample(dst, (srgb * max).round() as u16);
         }
-        dst.0[3] = alpha16;
+        write_sample(&mut dst[3 * SAMPLE_BYTES..], coverage);
     }
     Ok(())
 }

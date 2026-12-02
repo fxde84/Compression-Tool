@@ -20,7 +20,7 @@ pub fn capabilities() -> Value {
             "tiff": {"pages": 1, "bit_depths": [8, 16], "color": ["gray", "gray_alpha", "rgb", "rgba"], "alpha": "unassociated", "write_compression": "deflate", "orientation": true, "icc": true, "xmp": true, "exif_copy": false},
             "jpeg_quality": {"min": 1, "max": 100}, "max_jpeg_axis": 65500,
             "box_fits": ["contain", "pad", "crop", "stretch"], "default_fit": "contain",
-            "allow_upscale": false, "resampling": ["smooth", "nearest"], "default_resampling": "smooth",
+            "allow_upscale": false, "resampling": ["smooth", "nearest", "lanczos3"], "default_resampling": "smooth",
             "working_color_space": "linear_srgb", "resizer": "fast_image_resize 6.2.0",
             "exif": {"orientations": [1, 2, 3, 4, 5, 6, 7, 8], "orientation_action": "apply_before_resize", "output_exif": "omit_by_default"},
             "metadata": {"per_output": true, "default": {"exif": false, "xmp": false}, "xmp_conflict": {"default": "error", "values": ["error", "prefer_native", "prefer_tag_700"]}, "xmp_conflict_details": true, "source_orientation_priority": ["exif", "xmp"], "retained_orientation": 1, "jpeg_extended_xmp": true, "reads_exif_xmp_tag_700": true, "merges_native_and_exif_xmp": true, "max_xmp_bytes": 8388608},

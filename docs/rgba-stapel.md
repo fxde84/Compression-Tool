@@ -25,18 +25,33 @@ Wer vier getrennte Kanäle in jeder PNG-Ausgabe braucht, kann `fast_rgba` im Rez
 
 ## Welcher Filter passt für 64 Pixel?
 
-An einem freigegebenen Button und einem synthetischen Testmotiv wurde ausschließlich der Filter im RGBA8-Pfad gewechselt. Beide Rust-Varianten verwendeten denselben linearen Farbraum und dieselbe Alpha-Verarbeitung. Die bilineare Kontrollrechnung war pixelgleich mit `smooth` aus der Release-CLI. Das Vergleichsziel war der vom Katalog gewählte 64er-Nachtrag mit Pillow 13.0.0, `Image.resize((64, 64), Image.Resampling.LANCZOS)` auf dem RGBA-Master.
+Der Vorversuch vom 1. Dezember 2026 verglich an einem freigegebenen Button und einem synthetischen Testmotiv zwei Filter mit demselben linearen 16-Bit-Arbeitspuffer. Die bilineare Kontrollrechnung war pixelgleich mit `smooth` aus der Release-CLI. Das Vergleichsziel war der vom Katalog gewählte 64er-Nachtrag mit Pillow 13.0.0, `Image.resize((64, 64), Image.Resampling.LANCZOS)` auf dem RGBA-Master.
 
-| Vergleich mit dem gewählten 64er-Button | `smooth` (bilinear) | Lanczos3 im linearen App-Farbraum |
+| Vorversuch mit dem gewählten 64er-Button | `smooth` (bilinear) | Lanczos3-Prototyp (U16) |
 |---|---:|---:|
 | Mittlerer RGB-Kanalabstand auf Weiß und Schwarz (Skala 0–255) | 2,58 | 1,44 |
 | Größter einzelner Kanalabstand | 44 | 51 |
 | Pixel mit Alpha-Abweichung über vier Stufen | 281 | 0 |
 | Sichtbar abweichende Pixel von 4.096 | 3.498 | 3.340 |
 
-Der Detailkontrast des synthetischen Streifenmusters stieg mit Lanczos3 von 66 auf 88 Graustufen. An einem Helligkeitssprung von 80 auf 176 traten Werte von 77 bis 177 auf. Eine wählbare Lanczos-Option ist für feine 64er-Details sinnvoll. Vor dem Einsatz in allgemeinen Rezepten brauchen auch gegensätzliche Motive, 16-Bit- und ICC-Bilder eigene Referenzen.
+Der Detailkontrast des synthetischen Streifenmusters stieg im Vorversuch mit Lanczos3 von 66 auf 88 Graustufen. An einem Helligkeitssprung von 80 auf 176 traten Werte von 77 bis 177 auf.
 
-Für eine pixelgenaue Katalogabnahme ein freigegebenes Sollbild in Zielgröße verwenden oder die Referenz mit exakt demselben Verfahren berechnen. Dazu gehören Filter, Farbraum, Alpha-Verarbeitung, Bittiefe und Rundung. Der lineare Lanczos3-Prototyp erzeugte auf dem gemessenen Button andere Pixel als Pillow. Eine spätere Katalog-Kompatibilitätsoption braucht deshalb einen eigenen Test gegen freigegebene RGBA-Raster. Der Versuch begründet die Filterwahl für diese Motive. [Filterbeschreibung von Pillow](https://pillow.readthedocs.io/en/stable/handbook/concepts.html#filters)
+### Lanczos3 in der App
+
+Im Rezepteditor lässt sich **Detailbetont (Lanczos 3)** pro Ausgabegröße wählen. Der Bildkern führt beide Filterdurchgänge mit vorzeichenbehafteten Gleitkommazahlen aus. So bleiben an schrägen Konturen auch Zwischenwerte erhalten, die nach der ersten Filterrichtung außerhalb des darstellbaren Bereichs liegen. Eine unabhängige Rechnung prüft den vollständigen zweidimensionalen Filter. Weitere Referenzen prüfen Teiltransparenz, RGB unter Alpha null, gAMA, 16-Bit-Unterbits sowie ICC-Profile mit Tonwertkurven und Farbtabellen. [Filtertest](../tests/integration/lanczos_cli.py) · [Mischrezept für 64, 128 und 256 Pixel](../examples/icon-katalog-lanczos-64.json)
+
+Am 2. Dezember 2026 wurden alle 1.296 freigegebenen 512er-Master direkt mit der fertigen CLI auf 64 Pixel verkleinert. Die Vergleichsgruppe waren die bereits gelieferten 64er mit `smooth`. Die Prüfsummen ordneten jeder Quelle ihre Lieferung zu. Als Sollbild diente jeweils der tatsächlich freigegebene Pillow-64er. Ein erneuter Lauf mit Pillow 13.0.0 bestätigte dessen RGBA-Raster. Der Vergleich umfasst 5.308.416 Pixel.
+
+| Vergleich mit den freigegebenen Pillow-64ern | `smooth` | `lanczos3` |
+|---|---:|---:|
+| Vollständig pixelgleiche RGBA-Dateien | 0 von 1.296 | 0 von 1.296 |
+| Mittlerer absoluter RGB-Kanalabstand auf Weiß und Schwarz (0–255) | 2,89 | 1,70 |
+| Größte einzelne RGB-Kanalabweichung auf Weiß oder Schwarz | 97 | 75 |
+| Größte Alpha-Abweichung (0–255) | 21 | 8 |
+| Pixel mit Alpha-Abweichung über vier Stufen | 364.176 (6,86 %) | 22.032 (0,42 %) |
+| Sichtbare Pixel außerhalb des vom Katalog zugelassenen Kontursaums | 0 | 0 |
+
+Der mittlere RGB-Abstand sank um 41 %. Alle finalen Lanczos-64er hatten gegenüber ihrem jeweiligen Sollbild noch Pixelabweichungen. Für eine pixelgenaue Katalogabnahme bleibt der freigegebene Pillow-Nachtrag die Referenz. Eine passende Neuberechnung muss zusätzlich zum Filter auch Farbraum, Alpha-Verarbeitung, Bittiefe und Rundung nachbilden. [Filterbeschreibung von Pillow](https://pillow.readthedocs.io/en/stable/handbook/concepts.html#filters)
 
 ## Windows-Freigaben
 

@@ -27,6 +27,8 @@ Bei „Verlustfrei optimieren“ in Originalgröße müssen alle Farb- und Alpha
 
 Beim Verkleinern berechnet der Kern jede frei gewählte Zielgröße direkt aus der Quelle. Die geglättete Skalierung gewichtet Farben mit der Deckkraft und filtert in linearem Licht. Der PNG-Encoder sichert die neu berechneten Pixel verlustfrei. Ein Testauftrag erzeugt aus einem 512er-Motiv mit weicher Rundung und einem dünnen Strich die Beispielgrößen 256, 128 und 64. Für jede Größe prüft er die Deckkraft gegen eine unabhängig direkt aus dem Master skalierte Maske. Unsichtbares Magenta darf die blaue Motivkante nirgends verfärben. Indizierte und RGBA-Quellen mit identischen Bildwerten müssen pixelgleiche Ausgaben liefern. [Skalierungstest](../tests/integration/resize_cli.py)
 
+Der Windows-Rezepteditor, die CLI und MCP unterstützen `lanczos3` je Ausgabegröße. Die Abnahme verwendet einen 512er-Master aus Ordner und ZIP mit Lanczos für 64 Pixel und bilinearer Glättung für 128 und 256 Pixel. Sie vergleicht Filterwahl in der Vorschau, Zielpfade, PNG-Bytes und dekodierte RGBA-Werte. [Unabhängige Filterreferenz](../tests/integration/lanczos_cli.py) · [Vollvergleich mit 1.296 freigegebenen 64ern](rgba-stapel.md#lanczos3-in-der-app)
+
 Für den späteren Rückimport mit freigegebener Referenz soll die Prüfung neu sichtbare Pixel, verschwundene Pixel und geänderte Teiltransparenz gegen die passende Größe und Designrevision melden. Eine Prüfung allein darf keine Kante verändern. Erfordert der Auftrag eine Maskenkorrektur oder ausdrücklich RGBA, soll der Bericht die Änderung sowie Farbtyp und Bytes vor und nach dem Export ausweisen.
 
 ### Beschlossene Reihenfolge für weitere Formate

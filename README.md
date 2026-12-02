@@ -25,6 +25,8 @@ Für den gesamten Auftrag zählt jedes Original, von dem mindestens eine Ausgabe
 
 Im Rezeptmenü „Rezepteditor“ wählen und für jede gewünschte Ausgabe eine Variante anlegen. Für zwei Webgrößen zum Beispiel PNG mit 256 Pixeln Breite im Unterordner `Gross` und PNG mit 128 Pixeln Breite in `Klein` einstellen. Mit der Namensvorlage `{name}_{width}x{height}` zeigt die Vorschau für ein 512 × 384 Pixel großes Bild namens `motiv.png` die Ziele `Gross/motiv_256x192.png` und `Klein/motiv_128x96.png`. Die Bausteine für die Maße lassen sich direkt im Editor in die Vorlage einfügen.
 
+Unter **Skalierungsfilter** kannst du für jede Ausgabegröße zwischen **Geglättet**, **Detailbetont (Lanczos 3)** und **Nächster Nachbar** wählen. Das Beispielrezept verwendet Lanczos für feine Konturen bei 64 Pixeln und die bilineare Glättung bei 128 und 256 Pixeln. Jede Größe entsteht direkt aus dem Original. [Beispielrezept](examples/icon-katalog-lanczos-64.json) · [Vergleich an 64er-Icons](docs/rgba-stapel.md#welcher-filter-passt-für-64-pixel)
+
 „Speichern unter …“ schreibt das Rezept als JSON, auch schon vor der Bildauswahl. Mit „Öffnen …“ lässt es sich für einen weiteren Stapel bearbeiten. Einstellungen aus einem vorhandenen Rezept wie Metadatenregeln oder eine eigene Namensvorlage je Variante werden beim Bearbeiten mitgeführt. Dieselbe Datei funktioniert in der CLI mit `plan --recipe` und `run --recipe`. [CLI-Beispiele für Rezepte](docs/cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
 
 „Neuer Auftrag“ leert die Bildauswahl. Wenn du danach wieder „Rezepteditor“ wählst, steht dein letzter Entwurf in derselben Sitzung zur Verfügung. „Neu“ im Editor beginnt ein leeres Rezept mit einer PNG-Ausgabe.

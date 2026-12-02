@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { createRecipeEditor, pngPresets, type OriginalAction } from "./editor";
+import { createRecipeEditor, pngPresets, resamplingFilters, type OriginalAction } from "./editor";
 import "./style.css";
 
 interface CopyrightChange {
@@ -21,7 +21,7 @@ interface PlanRow {
   skip_if_larger?: boolean;
   width: number;
   height: number;
-  resize?: { output_width: number; output_height: number };
+  resize?: { output_width: number; output_height: number; settings: { resampling: string } };
   copyright?: CopyrightChange;
 }
 interface Preview {
@@ -570,6 +570,10 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
       names.title = [p.source, p.archive_member, p.destination].filter(Boolean).join("\n");
       const presetLabel = pngPresets.get(p.preset);
       if (presetLabel) names.append(part("small", presetLabel, "png-preset"));
+      if (p.resize) {
+        const filter = resamplingFilters.get(p.resize.settings.resampling);
+        if (filter) names.append(part("small", "Skalierungsfilter · " + filter, "resize-filter"));
+      }
       showCopyright(names, p.copyright, "preview");
       tr.insertCell().textContent =
         (p.resize?.output_width ?? p.width) + " × " + (p.resize?.output_height ?? p.height);

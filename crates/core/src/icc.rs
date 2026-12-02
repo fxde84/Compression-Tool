@@ -1,3 +1,4 @@
+use crate::resize::{read_sample, write_sample};
 use anyhow::{Context, Result, ensure};
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image, pixels::F32x4,
@@ -18,22 +19,6 @@ enum LinearTransform {
         forward: Transform<u8, [f32; 3]>,
         inverse: Option<Transform<[f32; 3], u8>>,
     },
-}
-
-fn read_sample(bytes: &[u8]) -> u16 {
-    if bytes.len() == 1 {
-        u16::from(bytes[0])
-    } else {
-        u16::from_ne_bytes([bytes[0], bytes[1]])
-    }
-}
-
-fn write_sample(bytes: &mut [u8], value: u16) {
-    if bytes.len() == 1 {
-        bytes[0] = value.min(255) as u8;
-    } else {
-        bytes.copy_from_slice(&value.to_ne_bytes());
-    }
 }
 
 // A linear primary matrix commutes with the weighted filter. Omitting the
@@ -190,7 +175,7 @@ impl IccProfile {
         !matches!(self.transform, LinearTransform::Xyz { inverse: None, .. })
     }
 
-    pub fn smooth(&self, input: &Image, output: &mut Image, options: &ResizeOptions) -> Result<()> {
+    pub fn filter(&self, input: &Image, output: &mut Image, options: &ResizeOptions) -> Result<()> {
         let sample_bytes = self.sample_bytes;
         let color_bytes = if self.gray {
             sample_bytes
@@ -221,11 +206,10 @@ impl IccProfile {
             }
         }
         let mut filtered = Image::new(output.width(), output.height(), PixelType::F32x4);
-        let options = options
-            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-            .use_alpha(false);
-        Resizer::new().resize(&linear, &mut filtered, &options)?;
+        Resizer::new().resize(&linear, &mut filtered, options)?;
         drop(linear);
+        let clamp_xyz = options.algorithm == ResizeAlg::Convolution(FilterType::Lanczos3)
+            && matches!(self.transform, LinearTransform::Xyz { .. });
         let width = output.width() as usize;
         packed.resize(width * color_bytes, 0);
         colors.resize(width, [0.0; 3]);
@@ -242,8 +226,14 @@ impl IccProfile {
         {
             for (p, color) in work.iter().zip(&mut colors) {
                 let [x, y, z, a] = p.0;
-                *color = if a > 0.0 {
-                    [x / a, y / a, z / a]
+                *color = if a.round() > 0.0 {
+                    let straight = [x / a, y / a, z / a];
+                    if clamp_xyz {
+                        // Negative lobes can leave the ICC XYZ PCS range (u1.15).
+                        straight.map(|v| v.clamp(0.0, 65535.0 / 32768.0))
+                    } else {
+                        straight
+                    }
                 } else {
                     [0.0; 3]
                 };

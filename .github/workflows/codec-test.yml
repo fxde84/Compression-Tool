@@ -77,6 +77,8 @@ jobs:
         run: python tests/integration/icc_resize_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Einseitige TIFFs mit 8 und 16 Bit unabhängig prüfen
         run: python tests/integration/tiff_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Lanczos3 auf Kontrast, Farbtiefe, Gamma, ICC und Alphakanten prüfen
+        run: python tests/integration/lanczos_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: AVIF-Farbwerte, Transparenz und Qualitätsstufen unabhängig prüfen
         run: python tests/integration/avif_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Zwei öffentliche Kameraoriginale aus festgelegter Version laden
@@ -119,7 +121,7 @@ jobs:
         run: |
           import json, shutil, subprocess
           from pathlib import Path
-          for relative in ("docs/mcp.md", "docs/rgba-stapel.md", "examples/icon-katalog.json", "examples/icon-katalog-128.json", "examples/icon-katalog-kleingroessen-schnell.json"):
+          for relative in (Path("docs/mcp.md"), Path("docs/rgba-stapel.md"), *sorted(Path("examples").glob("icon-katalog*.json"))):
               dest = Path("target/release") / relative
               dest.parent.mkdir(parents=True, exist_ok=True)
               shutil.copyfile(relative, dest)

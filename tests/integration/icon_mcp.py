@@ -203,6 +203,7 @@ def exercise(cli, server, checker):
         full = Path("lieferung") / "teststil"
         with McpClient([server, "--source-root", sources, "--output-root", mcp_root]) as client:
             assert {"plan_job", "run_job", "get_job_status", "get_report", "check_images"} <= {t["name"] for t in client.tools()}
+            assert "lanczos3" in client.call("get_capabilities", {})["core"]["resize"]["resampling"]
             source_samples = check_images(client, sources, inventory(sources), "source")
             wanted = [(m, v, s) for m, v in identities for s in SIZES]
             report = execute(client, cli, sources, mcp_root, cli_root, {"input": "master"}, full, "icon-katalog.json")
@@ -249,7 +250,24 @@ def exercise(cli, server, checker):
                     for size in (64, 128, 256):
                         check_pixels(master_root / relative, mcp_root / target / f"PNG-{size}" / relative, size, *identity)
             assert inventory(mcp_root / "schnell/master") == inventory(mcp_root / "schnell/master.zip")
-    print("MCP/CLI icon export verified: 16 RGBA PNGs and one targeted 128px update; the other 15 files retain their hashes.")
+            for container in ("master", "master.zip"):
+                target = Path("filter") / container
+                report = execute(client, cli, sources, mcp_root, cli_root, {"input": container}, target,
+                                 "icon-katalog-lanczos-64.json")
+                assert len(report["outputs"]) == 3 * len(original_hashes)
+                for row in report["outputs"]:
+                    plan = row["plan"]
+                    resize = plan["resize"]
+                    size = resize["output_width"]
+                    assert size in (64, 128, 256) and size == resize["output_height"]
+                    assert resize["settings"]["resampling"] == ("lanczos3" if size == 64 else "smooth")
+                    relative = relative_path(plan["destination"], mcp_root / target)
+                    baseline = mcp_root / "schnell" / container / relative
+                    with Image.open(plan["destination"]) as actual, Image.open(baseline) as smooth:
+                        assert actual.mode == "RGBA" and actual.size == (size, size)
+                        assert (actual.tobytes() == smooth.tobytes()) == (size != 64)
+            assert inventory(mcp_root / "filter/master") == inventory(mcp_root / "filter/master.zip")
+    print("MCP and CLI verified: full RGBA delivery, targeted 128px update and per-size Lanczos3 for folder and ZIP.")
 
 
 if __name__ == "__main__":

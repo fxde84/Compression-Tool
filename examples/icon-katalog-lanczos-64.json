@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "preserve_folders": true,
+  "outputs": [
+    {"folder": "PNG-256", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "width", "width": 256}, "resampling": "smooth"}},
+    {"folder": "PNG-128", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "width", "width": 128}, "resampling": "smooth"}},
+    {"folder": "PNG-64", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "width", "width": 64}, "resampling": "lanczos3"}}
+  ]
+}
