@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, resamplingFilters, type OriginalAction } from "./editor";
+import { createImageComparison } from "./comparison";
 import "./style.css";
 
 interface CopyrightChange {
@@ -21,7 +22,10 @@ interface PlanRow {
   skip_if_larger?: boolean;
   width: number;
   height: number;
-  resize?: { output_width: number; output_height: number; settings: { resampling: string } };
+  resize?: {
+    output_width: number; output_height: number; settings: { resampling: string };
+    exif_orientation?: number; applied_orientation?: number;
+  };
   copyright?: CopyrightChange;
 }
 interface Preview {
@@ -85,6 +89,7 @@ interface Report {
   status: string;
   size_totals: SizeTotals;
   outputs: ResultRow[];
+  comparison_reasons: (string | null)[];
   original_actions?: Original[];
   completion: CompletionResult;
 }
@@ -105,6 +110,7 @@ const recipe = el<HTMLSelectElement>("recipe");
 const sourceFormat = el<HTMLSelectElement>("source-format");
 const completionEnd = el<HTMLSelectElement>("completion-end");
 const table = el<HTMLTableSectionElement>("rows");
+const comparison = createImageComparison();
 const meter = el<HTMLProgressElement>("progress");
 const integers = new Intl.NumberFormat("de-DE");
 const percentages = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
@@ -232,6 +238,7 @@ function showError(error: unknown) {
   notice([detail?.message ?? String(error), ...(blocked ?? [])].join("\n"));
 }
 function resetView() {
+  comparison.close();
   reviewed = undefined;
   table.replaceChildren();
   el("view-title").textContent = "Exportvorschau";
@@ -708,7 +715,7 @@ function showSizeTotals(totals: SizeTotals, written: number) {
   el("size-totals").hidden = false;
 }
 
-function showReport(report: Report) {
+function showReport(report: Report, id: number) {
   el("view-title").textContent = "Exportergebnis";
   el("content").classList.add("reported");
   el("size-column").hidden = false;
@@ -734,6 +741,21 @@ function showReport(report: Report) {
     }
     showOutputSizes(tr, row);
     showCopyright(tr.cells[0], row.plan.copyright, row.size_change ? "written" : "unwritten");
+    const reason = report.comparison_reasons[i];
+    if (reason === null) {
+      const { source, destination, archive_member, resize } = row.plan;
+      const orientation = (resize?.exif_orientation ?? 1) === 1 ? resize?.applied_orientation ?? 1 : 1;
+      const compare = document.createElement("button");
+      compare.className = "compare-open";
+      compare.textContent = "Bilder vergleichen";
+      compare.setAttribute("aria-haspopup", "dialog");
+      compare.onclick = () => {
+        void comparison.open(id, i, displayPath(source), displayPath(destination), orientation, archive_member);
+      };
+      tr.cells[0].append(compare);
+    } else if (reason && row.size_change) {
+      tr.cells[0].append(part("small", reason, "compare-unavailable"));
+    }
   }
   showSizeTotals(report.size_totals, written);
   const titles: Record<string, string> = {
@@ -836,7 +858,7 @@ async function run() {
   };
   try {
     const report = await invoke<Report>("export", { id, progress, actions });
-    showReport(report);
+    showReport(report, id);
     showCompletion(report.completion, actions);
   } catch (error) {
     showError(error);
@@ -905,7 +927,7 @@ button("reset").onclick = () => {
   input("source").focus();
 };
 async function pasteFiles() {
-  if (phase !== "idle" || picking || readingClipboard) return;
+  if (phase !== "idle" || picking || readingClipboard || comparison.visible) return;
   readingClipboard = true;
   try {
     const paths = await invoke<string[]>("clipboard_files");
@@ -942,7 +964,7 @@ button("cancel").onclick = async () => {
 };
 getCurrentWebview()
   .onDragDropEvent(({ payload }) => {
-    if (phase !== "idle" || picking) return;
+    if (phase !== "idle" || picking || comparison.visible) return;
     el("dropzone").classList.toggle("over", payload.type === "enter" || payload.type === "over");
     if (payload.type !== "drop") return;
     void pick(() => selectPaths(payload.paths, true));

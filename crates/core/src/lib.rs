@@ -1,6 +1,8 @@
 mod avif_image;
 mod capabilities;
 pub use capabilities::capabilities;
+mod comparison;
+pub use comparison::{ComparisonImage, ComparisonPair};
 mod copyright;
 mod exif;
 mod gif_image;
@@ -29,7 +31,7 @@ pub use copyright::{CopyrightAction, CopyrightChange, CopyrightEdit, CopyrightMo
 pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
     PlanningFailures, SizeTotals, plan_job, plan_job_cancellable, run_job,
-    run_job_with_diagnostics, run_job_with_progress,
+    run_job_with_diagnostics, run_job_with_output_digests, run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
@@ -263,12 +265,16 @@ pub fn prepare_with_quality(
 }
 
 fn read_source(source: &Path) -> Result<Source> {
+    read_source_sized(source, None)
+}
+
+fn read_source_sized(source: &Path, expected_len: Option<usize>) -> Result<Source> {
     let source = std::path::absolute(source)?;
     let file =
         File::open(&source).with_context(|| format!("Quelle öffnen: {}", source.display()))?;
     let metadata = file.metadata()?;
     ensure!(metadata.is_file(), "Quelle ist keine reguläre Datei");
-    source_from_reader(source, None, file, metadata.len())
+    source_from_reader(source, None, file, metadata.len(), expected_len)
 }
 
 fn source_from_reader(
@@ -276,12 +282,21 @@ fn source_from_reader(
     archive_member: Option<String>,
     reader: impl Read,
     size: u64,
+    expected_len: Option<usize>,
 ) -> Result<Source> {
     ensure!(size <= MAX_BYTES as u64, "Quelldatei überschreitet 128 MiB");
+    ensure!(
+        expected_len.is_none_or(|n| n as u64 == size),
+        "Dateigröße geändert"
+    );
     let mut source_bytes = Vec::with_capacity(size as usize);
     reader
-        .take(MAX_BYTES as u64 + 1)
+        .take(expected_len.unwrap_or(MAX_BYTES) as u64 + 1)
         .read_to_end(&mut source_bytes)?;
+    ensure!(
+        expected_len.is_none_or(|n| n == source_bytes.len()),
+        "Dateigröße geändert"
+    );
     ensure!(
         source_bytes.len() <= MAX_BYTES,
         "Quelldatei überschreitet 128 MiB"
@@ -698,7 +713,7 @@ pub fn run(job: Prepared) -> Result<Report> {
 
 enum Publication<'a> {
     Normal,
-    CheckBeforeOriginalAction,
+    WithDigest,
     Replacement(&'a mut NamedTempFile),
 }
 

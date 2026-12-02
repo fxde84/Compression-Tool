@@ -507,14 +507,15 @@ fn run_output(
     expected: &Plan,
     action: OriginalAction,
     staged: &mut Option<tempfile::NamedTempFile>,
+    output_digests: bool,
 ) -> Result<Report> {
     let publication = match action {
-        OriginalAction::Keep => crate::Publication::Normal,
+        OriginalAction::Keep if !output_digests => crate::Publication::Normal,
         OriginalAction::Replace if expected.source == expected.destination => {
             let parent = expected.source.parent().context("Quellordner fehlt")?;
             crate::Publication::Replacement(staged.insert(tempfile::NamedTempFile::new_in(parent)?))
         }
-        _ => crate::Publication::CheckBeforeOriginalAction,
+        _ => crate::Publication::WithDigest,
     };
     let target = Target {
         allow_replacement: matches!(publication, crate::Publication::Replacement(_)),
@@ -568,6 +569,17 @@ pub fn run_job_with_progress(
 pub fn run_job_with_diagnostics(
     plan: JobPlan,
     cancelled: &AtomicBool,
+    progress: impl FnMut(JobProgress<'_>),
+    on_original: impl FnMut(&OriginalReport),
+) -> Result<JobReport> {
+    run_job_with_output_digests(plan, cancelled, false, progress, on_original)
+}
+
+/// Optionally retain fingerprints of the exact published bytes for later image comparisons.
+pub fn run_job_with_output_digests(
+    plan: JobPlan,
+    cancelled: &AtomicBool,
+    output_digests: bool,
     mut progress: impl FnMut(JobProgress<'_>),
     mut on_original: impl FnMut(&OriginalReport),
 ) -> Result<JobReport> {
@@ -663,6 +675,7 @@ pub fn run_job_with_diagnostics(
                     expected,
                     input.original_action,
                     &mut staged,
+                    output_digests,
                 ),
             };
             notify(

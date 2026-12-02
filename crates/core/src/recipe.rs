@@ -2,7 +2,7 @@ mod file_info;
 
 use crate::{
     JobPlan, Output, Preset, Resampling, ResizeSettings, Size, Source, check_destination,
-    extension, job, read_source, source_from_reader,
+    extension, job, read_source_sized, source_from_reader,
 };
 use anyhow::{Context, Result, bail, ensure};
 use file_info::FileDates;
@@ -538,8 +538,17 @@ impl SourceReader {
         Ok(&mut self.archive.as_mut().unwrap().1)
     }
     pub fn read(&mut self, path: &Path, member: Option<&str>) -> Result<Source> {
+        self.read_sized(path, member, None)
+    }
+
+    pub(crate) fn read_sized(
+        &mut self,
+        path: &Path,
+        member: Option<&str>,
+        expected_len: Option<usize>,
+    ) -> Result<Source> {
         let Some(member) = member else {
-            return read_source(path);
+            return read_source_sized(path, expected_len);
         };
         let archive = self.archive(path)?;
         let index = if let Some(index) = archive.legacy_names.get(member) {
@@ -559,8 +568,14 @@ impl SourceReader {
             "ZIP-Eintrag ist keine Bilddatei: {member}"
         );
         let size = file.size();
-        let source = source_from_reader(path.to_owned(), Some(member.to_owned()), file, size)
-            .with_context(|| format!("ZIP-Eintrag lesen: {member}"))?;
+        let source = source_from_reader(
+            path.to_owned(),
+            Some(member.to_owned()),
+            file,
+            size,
+            expected_len,
+        )
+        .with_context(|| format!("ZIP-Eintrag lesen: {member}"))?;
         ensure!(
             source.bytes.len() as u64 == size,
             "ZIP-Eintrag ist unvollständig: {member}"

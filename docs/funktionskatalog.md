@@ -80,6 +80,14 @@ Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordne
 
 Die Auftragsliste zeigt schon vor der Vorschau Dateiname und vollständigen Quellpfad jedes Bildes. Bei ZIP-Einträgen enthält der Quellpfad sowohl den Archivpfad als auch den Originalpfad im Archiv einschließlich eines gemeinsamen obersten Ordners. Beide Spalten lassen sich auf- und absteigend sortieren. Der Fenstertest sortiert unter anderem zwei gleichnamige Fotos aus verschiedenen Ordnern und vergleicht ihre Rezeptnummern, Zielpfade und exportierten Dateien mit der CLI.
 
+#### Visueller Bildvergleich
+
+Nach einem Export lassen sich die Originaldatei bzw. der ursprüngliche ZIP-Eintrag und die gewählte Ausgabe nebeneinander auf weißem, schwarzem oder kariertem Hintergrund ansehen. Beide Ansichten verwenden denselben Zoom. Der Maßstab 1:1 berücksichtigt die Skalierung des Bildschirms. Die Ansicht zeigt die Namen und die tatsächlich dargestellten Maße beider Bilder.
+
+Der Vergleich unterstützt geprüfte Ausgaben aus statischen PNG-, JPEG- und WebP-Bildern. Die App liest die Dateien bei Bedarf und gleicht ihre SHA-256 mit dem Export ab. Für ein beim Export ersetztes, gelöschtes oder in den Papierkorb verschobenes Original steht die Ursache an der Ausgabe. Wie beim Bildkern gelten für die Datei und ihren berechneten RGBA-Pixelpuffer je Bild 128 MiB als Obergrenze. Die Windows-Ansicht zeichnet die Bilder auf einer sRGB-Zeichenfläche mit 8 Bit je Kanal. Der Exportbericht beschreibt die tatsächlich gespeicherte Bittiefe.
+
+Der Fenstertest vergleicht die angezeigten Pixel mit dem Original und einer separaten CLI-Ausgabe. Er prüft Teiltransparenz auf Weiß und Schwarz, den Schachbretthintergrund, Zoom, Tastaturbedienung sowie geänderte und fehlende Dateien. Gleichnamige Bilder in verschiedenen Ordnern eines ZIPs müssen der richtigen Ergebniszeile zugeordnet bleiben. [Windows-Abnahme](../tests/integration/desktop_comparison.py)
+
 #### Dateigrößen im Exportergebnis
 
 Der Bericht zeigt je geschriebener Ausgabe und für den Auftrag die Größe vorher und nachher sowie die Differenz in Byte und Prozent. Bei Skalierung und Formatwechsel steht die ausgeführte Änderung bei der Variante. Für die Stapelsumme zählt jedes Original mit mindestens einer geschriebenen Ausgabe einmal. Bei ZIPs zählt jedes verwendete Bild mit seiner entpackten Dateigröße. Jede geschriebene Variante geht einmal in die Ausgangssumme ein. Übersprungene, fehlgeschlagene und abgebrochene Ausgaben behalten ihren Status.

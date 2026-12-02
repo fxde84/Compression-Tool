@@ -21,6 +21,12 @@ Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpa
 
 Für den gesamten Auftrag zählt jedes Original, von dem mindestens eine Ausgabe geschrieben wurde, genau einmal. Bei ZIPs zählt die unkomprimierte Dateigröße des jeweiligen Bildes im Archiv. Werden aus einem Original von 1.000 Byte zwei Varianten mit je 600 Byte, ist jede Variante 40 % kleiner als das Original. Zusammen belegen sie 1.200 Byte, also 200 Byte bzw. 20 % mehr.
 
+### Original und Export ansehen
+
+Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile das Original und die geschriebene Variante nebeneinander. Bei einem ZIP liest die App den zugehörigen Eintrag im Archiv. Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder, auch beim Wechsel zwischen diesen Formaten.
+
+Wähle für transparente Motive einen weißen, schwarzen oder karierten Hintergrund. Bei **1:1** entspricht ein Bildpixel einem Bildschirmpixel. Die Vergrößerung gilt für beide Seiten. So siehst du ein 64er-Icon in seiner tatsächlichen Größe oder kannst einzelne Pixel an der Kontur untersuchen. Die App prüft beim Öffnen die Dateien anhand ihrer Prüfsummen. Fehlt das Original oder wurde eine Datei inzwischen geändert, nennt der Dialog den Grund. [Abnahme des Bildvergleichs](docs/funktionskatalog.md#visueller-bildvergleich)
+
 ### Eigene Ausgabegrößen im Rezepteditor
 
 Im Rezeptmenü „Rezepteditor“ wählen und für jede gewünschte Ausgabe eine Variante anlegen. Für zwei Webgrößen zum Beispiel PNG mit 256 Pixeln Breite im Unterordner `Gross` und PNG mit 128 Pixeln Breite in `Klein` einstellen. Mit der Namensvorlage `{name}_{width}x{height}` zeigt die Vorschau für ein 512 × 384 Pixel großes Bild namens `motiv.png` die Ziele `Gross/motiv_256x192.png` und `Klein/motiv_128x96.png`. Die Bausteine für die Maße lassen sich direkt im Editor in die Vorlage einfügen.

@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 import copyright_cli
 import desktop_completion as completion
+import desktop_comparison as comparison
 from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
 from png_cli import chunk, write_savings_example
@@ -1482,6 +1483,8 @@ def main():
             exact_export_sizes(page, args.cli.resolve(), root / "Bytebeispiele")
             selected_files(page, process, args.cli.resolve(), root / "Einzeldateien", args.test_clipboard)
             filtered_sources(page, process, args.cli.resolve(), root / "Quellenauswahl")
+            comparison.exercise(page, args.cli.resolve(), root / "Bildvergleich", choose=choose,
+                                drop_file=lambda path: native_files("windows_drop.ps1", process.pid, path))
             for name, zipped in [("Ordner", False), ("Archiv", True)]:
                 successful(page, process, args.cli.resolve(), root / name, zipped)
             partial_root = root / "Teilfehler"
@@ -1505,7 +1508,7 @@ def main():
                 process.wait(timeout=15)
     methods = "Dialog, Drag-and-drop und Strg+V" if args.test_clipboard else "Dialog und Drag-and-drop"
     print(f"Windows-Fenster: Rezepteditor, Einzeldateien ({methods}), sortierbare Quellenliste, "
-          "Formatauswahl für Einzeldateien, Ordner und ZIP, Vorschau, Export, Teilfehler, Abbruch, "
+          "Formatauswahl für Einzeldateien, Ordner und ZIP, Vorher-Nachher-Vergleich, Export, Teilfehler, Abbruch, "
           "Abschlussaktionen und Live-Protokoll geprüft.")
 
 

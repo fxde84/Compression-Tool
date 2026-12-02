@@ -2,9 +2,10 @@ use crate::completion::{Actions, Completion};
 use crate::diagnostics::Log;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    BlockedOutput, JobPlan, JobReport, PlanningFailures, Recipe, RecipeSourceRow, is_recipe_image,
-    list_recipe_sources, plan_recipe_files_with_diagnostics,
-    plan_recipe_selection_with_diagnostics, recipe_source_selection_key, run_job_with_diagnostics,
+    BlockedOutput, ComparisonImage, ComparisonPair, JobPlan, JobReport, PlanningFailures, Recipe,
+    RecipeSourceRow, is_recipe_image, list_recipe_sources, plan_recipe_files_with_diagnostics,
+    plan_recipe_selection_with_diagnostics, recipe_source_selection_key,
+    run_job_with_output_digests,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -18,6 +19,7 @@ use tauri::{AppHandle, Manager, State, ipc::Channel};
 struct Session {
     id: u64,
     preview: Option<JobPlan>,
+    comparisons: Vec<Result<ComparisonPair, &'static str>>,
     active: Option<Arc<AtomicBool>>,
     list_request: u64,
     list_cancel: Option<Arc<AtomicBool>>,
@@ -34,6 +36,30 @@ impl Session {
         self.active = Some(cancel);
         Some(plan)
     }
+
+    fn comparison(
+        &self,
+        id: u64,
+        index: usize,
+        side: ComparisonSide,
+    ) -> Result<ComparisonImage, String> {
+        if self.id != id || self.active.is_some() {
+            return Err(
+                "Dieser Exportbericht ist nicht mehr für den Bildvergleich verfügbar.".into(),
+            );
+        }
+        let pair = self
+            .comparisons
+            .get(index)
+            .ok_or("Keine Vergleichsbilder für diese Berichtszeile.")?
+            .as_ref()
+            .map_err(|reason| reason.to_string())?;
+        Ok(match side {
+            ComparisonSide::Before => &pair.before,
+            ComparisonSide::After => &pair.after,
+        }
+        .clone())
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -41,6 +67,36 @@ struct ExportResult {
     #[serde(flatten)]
     report: JobReport,
     completion: Completion,
+    comparison_reasons: Vec<Option<&'static str>>,
+}
+
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum ComparisonSide {
+    Before,
+    After,
+}
+
+#[tauri::command]
+async fn comparison_image(
+    id: u64,
+    index: usize,
+    side: ComparisonSide,
+    state: State<'_, SharedSession>,
+    reader: State<'_, tauri::async_runtime::Mutex<()>>,
+) -> Result<tauri::ipc::Response, String> {
+    // A rapid sequence of row changes must not allocate a full-size native
+    // image buffer or a blocking worker for every queued request.
+    let _slot = reader.lock().await;
+    let image = state.lock().unwrap().comparison(id, index, side)?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || image.read())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))?;
+    if state.lock().unwrap().id != id {
+        return Err("Dieser Exportbericht ist nicht mehr für den Bildvergleich verfügbar.".into());
+    }
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 fn failure(error: anyhow::Error) -> Value {
@@ -279,6 +335,7 @@ async fn preview(
             return Err(detail);
         }
         session.preview = None;
+        session.comparisons.clear();
         session.active = Some(cancel.clone());
         session.id += 1;
         session.id
@@ -375,13 +432,14 @@ async fn export(
         json!({"output":plan.output_root}),
     );
     let worker = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || -> Result<ExportResult> {
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
         let log = worker.state::<Log>();
         let output_root = plan.output_root.clone();
         let expected = plan.inputs.iter().map(|input| input.outputs.len()).sum();
-        let report = run_job_with_diagnostics(
+        let report = run_job_with_output_digests(
             plan,
             &cancel,
+            true,
             |event| {
                 let level = if event.status == "error" {
                     "error"
@@ -426,13 +484,30 @@ async fn export(
             &report,
             &cancel,
         );
-        Ok(ExportResult { report, completion })
+        let comparisons = report.comparison_pairs();
+        let comparison_reasons = comparisons
+            .iter()
+            .map(|pair| pair.as_ref().err().copied())
+            .collect();
+        Ok((
+            ExportResult {
+                report,
+                completion,
+                comparison_reasons,
+            },
+            comparisons,
+        ))
     })
     .await;
-    state.lock().unwrap().active = None;
+    let mut session = state.lock().unwrap();
+    session.active = None;
     result
         .context("Stapelexport ausführen")
         .and_then(|v| v)
+        .map(|(response, comparisons)| {
+            session.comparisons = comparisons;
+            response
+        })
         .map_err(|error| {
             log.record(
                 &app,
@@ -464,6 +539,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SharedSession::default())
+        .manage(tauri::async_runtime::Mutex::new(()))
         .setup(|app| {
             let directory = match std::env::var_os("COMPRESSION_TOOL_LOG_DIR") {
                 Some(path) => Ok(PathBuf::from(path)),
@@ -490,7 +566,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, export, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, export, comparison_image, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }
@@ -498,6 +574,44 @@ pub fn run() {
 #[cfg(test)]
 mod completion_session_tests {
     use super::*;
+
+    #[test]
+    fn image_access_requires_the_current_idle_report_and_a_supported_row() {
+        let mut session = Session {
+            id: 8,
+            comparisons: vec![Err("Übersprungen")],
+            ..Default::default()
+        };
+        assert!(
+            session
+                .comparison(7, 0, ComparisonSide::Before)
+                .err()
+                .unwrap()
+                .contains("Exportbericht")
+        );
+        assert!(
+            session
+                .comparison(8, 1, ComparisonSide::After)
+                .err()
+                .unwrap()
+                .contains("Berichtszeile")
+        );
+        assert_eq!(
+            session
+                .comparison(8, 0, ComparisonSide::After)
+                .err()
+                .unwrap(),
+            "Übersprungen"
+        );
+        session.active = Some(Arc::new(AtomicBool::new(false)));
+        assert!(
+            session
+                .comparison(8, 0, ComparisonSide::Before)
+                .err()
+                .unwrap()
+                .contains("Exportbericht")
+        );
+    }
 
     #[test]
     fn export_id_can_only_consume_the_preview_once() {

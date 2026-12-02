@@ -771,6 +771,118 @@ progress {
   background: #e2ebe5;
   border-color: #d9e4dd;
 }
+.compare-open {
+  display: block;
+  margin-top: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.compare-unavailable {
+  margin-top: 6px;
+}
+#image-comparison {
+  width: min(1120px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  padding: 0;
+  color: inherit;
+  border: 1px solid #acbdb2;
+  border-radius: 12px;
+  box-shadow: 0 16px 60px #10231b38;
+}
+#image-comparison::backdrop {
+  background: #14251ec2;
+}
+.compare-heading, .compare-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.compare-heading {
+  justify-content: space-between;
+}
+.compare-controls {
+  flex-wrap: wrap;
+  background: #f5f8f6;
+}
+.compare-controls label {
+  margin: 0;
+}
+.compare-controls select {
+  display: block;
+  margin-top: 4px;
+}
+#compare-scale-note {
+  flex: 1 1 180px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#compare-status {
+  padding: 20px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#compare-status[data-state="error"] {
+  color: #983f34;
+}
+#compare-images {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px 20px 20px;
+}
+#compare-images figure {
+  min-width: 0;
+  margin: 0;
+}
+#compare-images figcaption {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 3px 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#compare-images figcaption strong {
+  font-size: 15px;
+}
+.compare-name {
+  grid-column: span 2;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compare-viewport {
+  height: clamp(180px, 52vh, 550px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #aebcb2;
+  border-radius: 6px;
+  background: white;
+}
+#compare-images[data-background="dark"] .compare-viewport {
+  background: black;
+}
+#compare-images[data-background="checker"] .compare-viewport {
+  background: repeating-conic-gradient(#fff 0 25%, #c4ccc7 0 50%) 0 0 / 16px 16px;
+}
+.compare-mat {
+  display: grid;
+  place-items: center;
+  width: max-content;
+  height: max-content;
+  min-width: 100%;
+  min-height: 100%;
+}
+.compare-mat canvas {
+  display: block;
+  image-rendering: pixelated;
+}
 @media (max-width: 900px) {
   main {
     padding: 18px;
