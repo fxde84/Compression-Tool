@@ -36,6 +36,25 @@ impl<'a> Decoder<'a> {
     fn next(&mut self) -> Status {
         unsafe { jxl::JxlDecoderProcessInput(self.0.as_ptr()) }
     }
+
+    fn basic_info(&self) -> Result<JxlBasicInfo> {
+        let mut info = MaybeUninit::<JxlBasicInfo>::zeroed();
+        ensure!(
+            unsafe { jxl::JxlDecoderGetBasicInfo(self.0.as_ptr(), info.as_mut_ptr()) }
+                == Status::SUCCESS,
+            "Ungültiger JPEG-XL-Bildkopf"
+        );
+        Ok(unsafe { info.assume_init() })
+    }
+}
+
+pub(crate) fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut decoder = Decoder::new(bytes, Status::BASIC_INFO.0).ok()?;
+    if decoder.next() != Status::BASIC_INFO {
+        return None;
+    }
+    let info = decoder.basic_info().ok()?;
+    Some((info.xsize, info.ysize))
 }
 
 pub(super) fn check_color_header(bytes: &[u8]) -> Result<()> {
@@ -58,13 +77,7 @@ pub fn restore(bytes: &[u8]) -> Result<Vec<u8>> {
     loop {
         match decoder.next() {
             Status::BASIC_INFO => {
-                let mut info = MaybeUninit::<JxlBasicInfo>::zeroed();
-                ensure!(
-                    unsafe { jxl::JxlDecoderGetBasicInfo(handle, info.as_mut_ptr()) }
-                        == Status::SUCCESS,
-                    "Ungültiger JPEG-XL-Bildkopf"
-                );
-                let info = unsafe { info.assume_init() };
+                let info = decoder.basic_info()?;
                 let channels =
                     u64::from(info.num_color_channels) + u64::from(info.num_extra_channels);
                 ensure!(

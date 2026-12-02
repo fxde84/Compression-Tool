@@ -504,6 +504,24 @@ struct MemberArchive {
     legacy_names: HashMap<String, Option<usize>>,
 }
 
+impl MemberArchive {
+    fn image_index(&self, member: &str) -> Result<usize> {
+        let index = if let Some(index) = self.legacy_names.get(member) {
+            index.with_context(|| format!("Mehrdeutiger Eintragsname im ZIP: {member}"))?
+        } else {
+            self.zip
+                .index_for_name_raw(member.as_bytes())
+                .with_context(|| format!("ZIP-Eintrag fehlt: {member}"))?
+        };
+        let entry = self.zip.by_index_data(index)?;
+        ensure!(
+            entry.is_file() && !entry.is_symlink(),
+            "ZIP-Eintrag ist keine Bilddatei: {member}"
+        );
+        Ok(index)
+    }
+}
+
 fn open_archive<R: Read + Seek>(reader: R) -> Result<ZipArchive<R>> {
     let archive = ZipArchive::new(reader).context("ZIP-Verzeichnis lesen")?;
     ensure!(
@@ -541,6 +559,18 @@ impl SourceReader {
         self.read_sized(path, member, None)
     }
 
+    pub(crate) fn byte_len(&mut self, path: &Path, member: Option<&str>) -> Result<u64> {
+        if let Some(member) = member {
+            let archive = self.archive(path)?;
+            let index = archive.image_index(member)?;
+            return Ok(archive.zip.by_index_data(index)?.size());
+        }
+        let metadata =
+            fs::metadata(path).with_context(|| format!("Quelle öffnen: {}", path.display()))?;
+        ensure!(metadata.is_file(), "Quelle ist keine reguläre Datei");
+        Ok(metadata.len())
+    }
+
     pub(crate) fn read_sized(
         &mut self,
         path: &Path,
@@ -551,22 +581,11 @@ impl SourceReader {
             return read_source_sized(path, expected_len);
         };
         let archive = self.archive(path)?;
-        let index = if let Some(index) = archive.legacy_names.get(member) {
-            index.with_context(|| format!("Mehrdeutiger Eintragsname im ZIP: {member}"))?
-        } else {
-            archive
-                .zip
-                .index_for_name_raw(member.as_bytes())
-                .with_context(|| format!("ZIP-Eintrag fehlt: {member}"))?
-        };
+        let index = archive.image_index(member)?;
         let file = archive
             .zip
             .by_index(index)
             .with_context(|| format!("ZIP-Eintrag öffnen: {member}"))?;
-        ensure!(
-            file.is_file() && !file.is_symlink(),
-            "ZIP-Eintrag ist keine Bilddatei: {member}"
-        );
         let size = file.size();
         let source = source_from_reader(
             path.to_owned(),

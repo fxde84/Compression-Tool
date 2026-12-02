@@ -31,7 +31,14 @@ interface PlanRow {
 interface Preview {
   id: number;
   source_keys: string[] | null;
-  plan: { output_root: string; inputs: { original_action: OriginalAction; outputs: PlanRow[] }[] };
+  plan: {
+    output_root: string;
+    performance: {
+      max_threads: number; logical_cpus: number; ram_budget_bytes: number;
+      total_memory_bytes: number; available_memory_bytes: number; estimated_parallel_inputs: number;
+    };
+    inputs: { original_action: OriginalAction; estimated_ram_bytes: number; outputs: PlanRow[] }[];
+  };
 }
 interface SourceRow {
   selection_key: string;
@@ -87,6 +94,7 @@ interface CompletionResult {
 }
 interface Report {
   status: string;
+  performance: { peak_active_inputs: number; peak_reserved_bytes: number };
   size_totals: SizeTotals;
   outputs: ResultRow[];
   comparison_reasons: (string | null)[];
@@ -113,6 +121,7 @@ const table = el<HTMLTableSectionElement>("rows");
 const comparison = createImageComparison();
 const meter = el<HTMLProgressElement>("progress");
 const integers = new Intl.NumberFormat("de-DE");
+const mib = (bytes: number) => integers.format(Math.ceil(bytes / 1048576)) + " MiB";
 const percentages = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const pngColorNames: Record<string, string> = {
   Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
@@ -218,7 +227,7 @@ function controls() {
     (usesEditor() && !editor.valid);
   button("run").disabled = busy || !reviewed;
   button("reset").disabled =
-    busy || !(selectedFiles.size || input("source").value || input("output").value || recipe.value !== "original" ||
+    busy || !(selectedFiles.size || input("source").value || input("output").value || input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
       el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length);
   button("cancel").hidden = phase === "idle";
 }
@@ -244,7 +253,7 @@ function resetView() {
   el("view-title").textContent = "Exportvorschau";
   el("summary").textContent = "Vorschau ausstehend";
   el("count").textContent = "";
-  for (const id of ["content", "actions", "base", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
+  for (const id of ["content", "actions", "base", "performance-preview", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
   el("report-path").textContent = "";
   el("completion-status").textContent = "";
   el("content").classList.remove("reported");
@@ -556,6 +565,12 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   const base = view.plan.output_root;
   el("base").textContent = "Zielordner · " + displayPath(base);
   el("base").hidden = false;
+  const limits = view.plan.performance;
+  const concurrency = limits.estimated_parallel_inputs;
+  const performance = el("performance-preview");
+  performance.textContent = `Geschätzt bis zu ${concurrency} ${concurrency === 1 ? "Bild" : "Bilder"} gleichzeitig · Threadlimit ${limits.max_threads} · RAM-Budget ${mib(limits.ram_budget_bytes)}`;
+  performance.title = `${limits.logical_cpus} logische Prozessoren · ${mib(limits.available_memory_bytes)} verfügbar von ${mib(limits.total_memory_bytes)} RAM`;
+  performance.hidden = false;
   el("empty").hidden = true;
   el("content").hidden = false;
   const rows = document.createDocumentFragment();
@@ -577,6 +592,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
       names.title = [p.source, p.archive_member, p.destination].filter(Boolean).join("\n");
       const presetLabel = pngPresets.get(p.preset);
       if (presetLabel) names.append(part("small", presetLabel, "png-preset"));
+      if (p === first) names.append(part("small", "Geschätzter RAM je Quelle · " + mib(group.estimated_ram_bytes), "estimated-ram"));
       if (p.resize) {
         const filter = resamplingFilters.get(p.resize.settings.resampling);
         if (filter) names.append(part("small", "Skalierungsfilter · " + filter, "resize-filter"));
@@ -613,6 +629,13 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
 
 async function preview() {
   if (button("preview").disabled) return;
+  for (const field of [input("thread-limit"), input("ram-limit")]) {
+    if (!field.validity.valid) {
+      el<HTMLDetailsElement>("performance-options").open = true;
+      field.reportValidity();
+      return;
+    }
+  }
   const active = sourceRows.filter(isIncluded);
   const restrictedContainer = !selectedFiles.size && (sourceFormat.value !== "" || uncheckedSources.size > 0);
   resetView();
@@ -627,6 +650,7 @@ async function preview() {
       includedSources: restrictedContainer ? active.map(row => row.selection_key) : null,
       ...recipeOptions(),
       output: input("output").value.trim() || null,
+      performance: { threads: input("thread-limit").valueAsNumber || null, ram_mib: input("ram-limit").valueAsNumber || null },
     });
     showPlan(view, restrictedContainer);
     reviewed = view;
@@ -717,6 +741,10 @@ function showSizeTotals(totals: SizeTotals, written: number) {
 
 function showReport(report: Report, id: number) {
   el("view-title").textContent = "Exportergebnis";
+  const active = report.performance.peak_active_inputs;
+  const performance = el("performance-preview");
+  performance.textContent = `Höchstens ${active} ${active === 1 ? "Bild" : "Bilder"} gleichzeitig verarbeitet · Höchste RAM-Reservierung ${mib(report.performance.peak_reserved_bytes)}`;
+  performance.removeAttribute("title");
   el("content").classList.add("reported");
   el("size-column").hidden = false;
   let written = 0,
@@ -841,6 +869,7 @@ async function run() {
   el("summary").textContent = "Export läuft …";
   controls();
   const progress = new Channel<Progress>();
+  let completed = 0;
   progress.onmessage = (event) => {
     if (phase !== "export") return;
     const row = table.rows[event.index - 1];
@@ -852,9 +881,9 @@ async function run() {
         staged: "Vorbereitet",
       };
       flag(row.cells[2], label[event.status] ?? "Geschrieben");
-      meter.value = event.index;
+      meter.value = ++completed;
     }
-    el("summary").textContent = "Ausgabe " + event.index + " von " + event.total;
+    el("summary").textContent = completed + " von " + event.total + " Ausgaben abgeschlossen";
   };
   try {
     const report = await invoke<Report>("export", { id, progress, actions });
@@ -872,6 +901,8 @@ async function run() {
 }
 
 const editor = createRecipeEditor(() => recipeSettingsChanged(250), pick);
+
+for (const id of ["thread-limit", "ram-limit"]) input(id).addEventListener("input", resetView);
 
 el("completion-options").addEventListener("change", () => {
   showCompletionSelection();
@@ -918,7 +949,7 @@ button("reset").onclick = () => {
   selectedFiles.clear();
   resetSourceSelection();
   sortOrder = undefined;
-  for (const id of ["source", "output", "file"]) input(id).value = "";
+  for (const id of ["source", "output", "file", "thread-limit", "ram-limit"]) input(id).value = "";
   recipe.value = "original";
   el("custom").hidden = true;
   el("recipe-editor").hidden = true;

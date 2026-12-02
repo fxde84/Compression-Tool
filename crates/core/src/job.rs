@@ -1,6 +1,7 @@
 use crate::{
     OriginalAction, OriginalReport, Plan, Preset, Report, ResizeSettings, SizeChange, Source,
     Target, XmpConflictDetail, XmpConflictError, XmpOrientationConflict, originals,
+    performance::{self, PerformanceLimits, PerformanceOptions},
     prepare_original,
     recipe::{PackName, SourceReader},
     resize::ResizeSource,
@@ -14,6 +15,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+mod scheduler;
+use scheduler::{JobUsage, Reservation};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,12 +61,54 @@ pub struct JobPlan {
     pub schema_version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_root: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "default_options")]
+    pub performance_options: PerformanceOptions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance: Option<PerformancePreview>,
     pub inputs: Vec<InputPlan>,
+}
+
+fn default_options(options: &PerformanceOptions) -> bool {
+    *options == PerformanceOptions::default()
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PerformancePreview {
+    #[serde(flatten)]
+    pub limits: PerformanceLimits,
+    pub estimated_parallel_inputs: usize,
+}
+
+impl PerformancePreview {
+    fn new(limits: PerformanceLimits, weights: &[u64], inputs: &[InputPlan]) -> Self {
+        let estimated_parallel_inputs = if inputs
+            .iter()
+            .any(|i| i.original_action != OriginalAction::Keep)
+        {
+            1
+        } else {
+            performance::estimated_parallel_inputs(weights, &limits)
+        };
+        Self {
+            limits,
+            estimated_parallel_inputs,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ExecutionPerformance {
+    #[serde(flatten)]
+    pub preview: PerformancePreview,
+    pub peak_active_inputs: usize,
+    pub peak_reserved_bytes: u64,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputPlan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_ram_bytes: Option<u64>,
     #[serde(default)]
     pub original_action: OriginalAction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -126,6 +172,7 @@ impl fmt::Display for PlanningFailures {
 
 #[derive(Serialize)]
 pub struct JobReport {
+    pub performance: ExecutionPerformance,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub original_actions: Vec<OriginalReport>,
     pub schema_version: u32,
@@ -351,6 +398,7 @@ pub(crate) fn plan_inputs(
     output_root: Option<PathBuf>,
     mut on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
+    scheduler::check_entry()?;
     ensure!(!batch.is_empty(), "Auftrag enthält keine Quellen");
     let mut paths = Vec::with_capacity(batch.len());
     for input in &batch {
@@ -392,11 +440,22 @@ pub(crate) fn plan_inputs(
     let mut inputs = Vec::with_capacity(batch.len());
     let mut blocked_outputs = Vec::new();
     let mut first_error = None;
+    let options = PerformanceOptions::current()?;
+    let limits = PerformanceLimits::for_plan(options)?;
+    let mut weights = Vec::with_capacity(batch.len());
     for (mut input, (source_path, destinations)) in batch.into_iter().zip(paths) {
-        if cancelled.load(Ordering::Relaxed) {
+        // The size of an unplanned raster is not known when opening the source.
+        // Reserve the budget exclusively for this preflight before reading it.
+        let Some(_reservation) =
+            Reservation::acquire(&limits, limits.ram_budget_bytes, cancelled, None)
+        else {
             return Ok(None);
-        }
-        let source = reader.read(&source_path, input.archive_member.as_deref());
+        };
+        let member = input.archive_member.as_deref();
+        let source = reader.byte_len(&source_path, member).and_then(|length| {
+            limits.check_input(performance::estimate_read_bytes(length))?;
+            reader.read_sized(&source_path, member, Some(length.try_into()?))
+        });
         if let Ok(ref source) = source {
             for (output, _) in &mut input.outputs {
                 if output.resize.is_none() {
@@ -408,6 +467,13 @@ pub(crate) fn plan_inputs(
                 }
             }
         }
+        let source = source.and_then(|source| {
+            limits.check_input(performance::estimate_batch_planning_bytes(
+                &source.bytes,
+                &input.outputs,
+            ))?;
+            Ok(source)
+        });
         let resize_source = read_resize_source(
             &source,
             input.outputs.iter().any(|(o, _)| o.resize.is_some()),
@@ -451,13 +517,21 @@ pub(crate) fn plan_inputs(
                         destination,
                         &mut error,
                     );
-                    on_blocked(&blocked);
+                    scheduler::call_listener(|| on_blocked(&blocked));
                     blocked_outputs.push(blocked);
                     first_error.get_or_insert(error);
                 }
             }
         }
+        let bytes = performance::estimate_input_bytes(&outputs);
+        if !outputs.is_empty() {
+            limits
+                .check_input(bytes)
+                .with_context(|| format!("RAM-Budget für {}", source_path.display()))?;
+        }
+        weights.push(bytes);
         inputs.push(InputPlan {
+            estimated_ram_bytes: Some(bytes),
             original_action: input.original_action,
             original_output_count: (input.original_action != OriginalAction::Keep)
                 .then_some(outputs.len()),
@@ -471,6 +545,8 @@ pub(crate) fn plan_inputs(
         return Err(error.context(PlanningFailures { blocked_outputs }));
     }
     let plan = JobPlan {
+        performance: Some(PerformancePreview::new(limits, &weights, &inputs)),
+        performance_options: options,
         schema_version: 1,
         inputs,
         output_root,
@@ -575,6 +651,183 @@ pub fn run_job_with_diagnostics(
     run_job_with_output_digests(plan, cancelled, false, progress, on_original)
 }
 
+struct InputResult {
+    outputs: Vec<OutputReport>,
+    original: Option<OriginalReport>,
+}
+
+struct ExportWork<'a> {
+    limits: &'a PerformanceLimits,
+    weights: &'a [u64],
+    offsets: &'a [usize],
+    inputs: &'a [InputPlan],
+    total: usize,
+    cancelled: &'a AtomicBool,
+    output_digests: bool,
+    usage: JobUsage,
+    archive: std::sync::Mutex<SourceReader>,
+}
+
+impl<'a> ExportWork<'a> {
+    fn read_source(&self, first: &Plan) -> Result<Source> {
+        let length = Some(first.input_bytes);
+        if let Some(member) = first.archive_member.as_deref() {
+            // Share the ZIP directory. Only the seek/read of a member needs the archive cursor.
+            self.archive
+                .lock()
+                .unwrap()
+                .read_sized(&first.source, Some(member), length)
+        } else {
+            crate::read_source_sized(&first.source, length)
+        }
+    }
+
+    fn run_input(&self, index: usize, mut progress: impl FnMut(JobProgress<'a>)) -> InputResult {
+        let input = &self.inputs[index];
+        let reserved = self.weights[index];
+        let reservation =
+            Reservation::acquire(self.limits, reserved, self.cancelled, Some(&self.usage));
+        let mut staged = None;
+        let mut outputs = Vec::with_capacity(input.outputs.len());
+        if reservation.is_some() {
+            let first = &input.outputs[0];
+            let source = self
+                .read_source(first)
+                .context("Quelle geändert oder nicht mehr lesbar. Auftrag neu planen")
+                .and_then(|source| {
+                    ensure!(
+                        source.sha256 == first.source_sha256,
+                        "Quelle geändert. Auftrag neu planen"
+                    );
+                    ensure!(
+                        performance::estimate_execution_bytes(&source.bytes, &input.outputs)?
+                            <= reserved,
+                        "RAM-Schätzung passt nicht zur Quelle. Auftrag neu planen"
+                    );
+                    Ok(source)
+                });
+            let resize_source =
+                read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
+            for (variant, expected) in input.outputs.iter().enumerate() {
+                if self.cancelled.load(Ordering::Acquire) {
+                    break;
+                }
+                let mut notify = |status, message| {
+                    progress(JobProgress {
+                        schema_version: 1,
+                        index: self.offsets[index] + variant + 1,
+                        total: self.total,
+                        source: &expected.source,
+                        archive_member: expected.archive_member.as_deref(),
+                        destination: &expected.destination,
+                        status,
+                        message,
+                    })
+                };
+                notify("started", None);
+                let result = match (&source, &resize_source) {
+                    (Err(error), _) => Err(anyhow::anyhow!("{error:#}")),
+                    (_, Err(error)) if expected.resize.is_some() => {
+                        Err(anyhow::anyhow!("{error:#}"))
+                    }
+                    (Ok(source), resize_source) => run_output(
+                        source,
+                        resize_source.as_ref().ok().and_then(Option::as_ref),
+                        expected,
+                        input.original_action,
+                        &mut staged,
+                        self.output_digests,
+                    ),
+                };
+                outputs.push(match result {
+                    Ok(report) => {
+                        let status = if report.verified && expected.source == expected.destination {
+                            "staged"
+                        } else {
+                            report.status
+                        };
+                        notify(status, None);
+                        OutputReport::Success(report)
+                    }
+                    Err(error) => {
+                        let message = format!("{error:#}");
+                        notify("error", Some(message.clone()));
+                        OutputReport::Error {
+                            plan: expected.clone(),
+                            status: "error",
+                            message,
+                        }
+                    }
+                });
+            }
+        }
+        for expected in &input.outputs[outputs.len()..] {
+            outputs.push(OutputReport::Cancelled {
+                plan: expected.clone(),
+                status: "cancelled",
+            });
+        }
+        let original = (input.original_action != OriginalAction::Keep)
+            .then(|| originals::finish(input, &mut outputs, staged, self.cancelled));
+        InputResult { outputs, original }
+    }
+
+    fn run_parallel(&self, mut progress: impl FnMut(JobProgress<'_>)) -> Result<Vec<InputResult>> {
+        use std::{
+            sync::{atomic::AtomicUsize, mpsc},
+            thread,
+        };
+        enum Event<'a> {
+            Progress(JobProgress<'a>),
+            Finished(usize, InputResult),
+        }
+        let cursor = AtomicUsize::new(0);
+        let cursor = &cursor;
+        let mut groups: Vec<Option<InputResult>> = (0..self.inputs.len()).map(|_| None).collect();
+        let workers = self.limits.max_threads.min(self.inputs.len());
+        thread::scope(|scope| -> Result<()> {
+            let (send, receive) = mpsc::sync_channel(workers.saturating_mul(2));
+            for worker in 0..workers {
+                let sender = send.clone();
+                let result = thread::Builder::new()
+                    .name(format!("bildkern-{worker}"))
+                    .spawn_scoped(scope, move || {
+                        loop {
+                            let index = cursor.fetch_add(1, Ordering::Relaxed);
+                            if index >= self.inputs.len() {
+                                break;
+                            }
+                            let group = self.run_input(index, |p| {
+                                let _ = sender.send(Event::Progress(p));
+                            });
+                            if sender.send(Event::Finished(index, group)).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                if let Err(error) = result {
+                    if worker == 0 {
+                        return Err(error).context("Export-Thread starten");
+                    }
+                    break;
+                }
+            }
+            drop(send);
+            for event in receive {
+                match event {
+                    Event::Progress(p) => progress(p),
+                    Event::Finished(index, group) => groups[index] = Some(group),
+                }
+            }
+            Ok(())
+        })?;
+        groups
+            .into_iter()
+            .map(|group| group.context("Ergebnis einer Quelle fehlt"))
+            .collect()
+    }
+}
+
 /// Optionally retain fingerprints of the exact published bytes for later image comparisons.
 pub fn run_job_with_output_digests(
     plan: JobPlan,
@@ -583,6 +836,7 @@ pub fn run_job_with_output_digests(
     mut progress: impl FnMut(JobProgress<'_>),
     mut on_original: impl FnMut(&OriginalReport),
 ) -> Result<JobReport> {
+    scheduler::check_entry()?;
     ensure!(plan.schema_version == 1, "Unbekannte Planversion");
     ensure!(!plan.inputs.is_empty(), "Plan enthält keine Quellen");
     for input in &plan.inputs {
@@ -599,115 +853,50 @@ pub fn run_job_with_output_digests(
         );
     }
     let source_keys = check_plan_paths(&plan)?;
-    let mut reader = SourceReader::default();
-    let total: usize = plan.inputs.iter().map(|input| input.outputs.len()).sum();
-    let mut notify = |index, plan: &Plan, status, message| {
-        progress(JobProgress {
-            schema_version: 1,
-            index,
-            total,
-            source: &plan.source,
-            archive_member: plan.archive_member.as_deref(),
-            destination: &plan.destination,
-            status,
-            message,
-        })
+    let limits = PerformanceLimits::for_plan(plan.performance_options)?;
+    let mut weights = Vec::with_capacity(plan.inputs.len());
+    let mut offsets = Vec::with_capacity(plan.inputs.len());
+    let mut total = 0;
+    for input in &plan.inputs {
+        // Recompute on this host. Stored previews and estimates are informational.
+        let bytes = performance::estimate_input_bytes(&input.outputs);
+        limits
+            .check_input(bytes)
+            .with_context(|| format!("RAM-Budget für {}", input.outputs[0].source.display()))?;
+        weights.push(bytes);
+        offsets.push(total);
+        total += input.outputs.len();
+    }
+    let preview = PerformancePreview::new(limits, &weights, &plan.inputs);
+    let work = ExportWork {
+        limits: &preview.limits,
+        weights: &weights,
+        offsets: &offsets,
+        inputs: &plan.inputs,
+        total,
+        cancelled,
+        output_digests,
+        usage: JobUsage::default(),
+        archive: std::sync::Mutex::default(),
     };
     let mut outputs = Vec::with_capacity(total);
     let mut original_actions = Vec::new();
-    let mut record_original = |action: OriginalReport| {
-        on_original(&action);
-        original_actions.push(action);
-    };
-    for input in &plan.inputs {
-        if cancelled.load(Ordering::Relaxed) {
-            let start = outputs.len();
-            outputs.extend(
-                input
-                    .outputs
-                    .iter()
-                    .cloned()
-                    .map(|plan| OutputReport::Cancelled {
-                        plan,
-                        status: "cancelled",
-                    }),
-            );
-            if input.original_action != OriginalAction::Keep {
-                record_original(originals::finish(
-                    input,
-                    &mut outputs[start..],
-                    None,
-                    cancelled,
-                ));
+    if preview.estimated_parallel_inputs <= 1 {
+        for index in 0..work.inputs.len() {
+            let group = work.run_input(index, |event| scheduler::call_listener(|| progress(event)));
+            outputs.extend(group.outputs);
+            if let Some(action) = group.original {
+                scheduler::call_listener(|| on_original(&action));
+                original_actions.push(action);
             }
-            continue;
         }
-        let first = &input.outputs[0];
-        let source = reader
-            .read(&first.source, first.archive_member.as_deref())
-            .and_then(|source| {
-                ensure!(
-                    source.sha256 == first.source_sha256,
-                    "Quelle geändert. Auftrag neu planen"
-                );
-                Ok(source)
-            });
-        let resize_source =
-            read_resize_source(&source, input.outputs.iter().any(|o| o.resize.is_some()));
-        let start = outputs.len();
-        let mut staged = None;
-        for expected in &input.outputs {
-            if cancelled.load(Ordering::Relaxed) {
-                outputs.push(OutputReport::Cancelled {
-                    plan: expected.clone(),
-                    status: "cancelled",
-                });
-                continue;
-            }
-            let index = outputs.len() + 1;
-            notify(index, expected, "started", None);
-            let result = match (&source, &resize_source) {
-                (Err(error), _) => Err(anyhow::anyhow!("{error:#}")),
-                (_, Err(error)) if expected.resize.is_some() => Err(anyhow::anyhow!("{error:#}")),
-                (Ok(source), resize_source) => run_output(
-                    source,
-                    resize_source.as_ref().ok().and_then(Option::as_ref),
-                    expected,
-                    input.original_action,
-                    &mut staged,
-                    output_digests,
-                ),
-            };
-            notify(
-                index,
-                expected,
-                result.as_ref().map_or("error", |report| {
-                    if report.verified && expected.source == expected.destination {
-                        "staged"
-                    } else {
-                        report.status
-                    }
-                }),
-                result.as_ref().err().map(|error| format!("{error:#}")),
-            );
-            outputs.push(match result {
-                Ok(report) => OutputReport::Success(report),
-                Err(error) => OutputReport::Error {
-                    plan: expected.clone(),
-                    status: "error",
-                    message: format!("{error:#}"),
-                },
-            });
-        }
-        if input.original_action != OriginalAction::Keep {
-            record_original(originals::finish(
-                input,
-                &mut outputs[start..],
-                staged,
-                cancelled,
-            ));
+    } else {
+        for group in work.run_parallel(|event| scheduler::call_listener(|| progress(event)))? {
+            outputs.extend(group.outputs);
         }
     }
+    let peak_active_inputs = work.usage.peak_active.load(Ordering::Relaxed);
+    let peak_reserved_bytes = work.usage.peak_bytes.load(Ordering::Relaxed);
     let status = if cancelled.load(Ordering::Relaxed) {
         "cancelled"
     } else if outputs
@@ -729,6 +918,11 @@ pub fn run_job_with_output_digests(
     // Original actions finalize staged replacements and can revise earlier success rows.
     let size_totals = SizeTotals::from_outputs(&outputs, &source_keys);
     Ok(JobReport {
+        performance: ExecutionPerformance {
+            preview,
+            peak_active_inputs,
+            peak_reserved_bytes,
+        },
         original_actions,
         schema_version: 1,
         status,
@@ -740,6 +934,40 @@ pub fn run_job_with_output_digests(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn synchronous_callbacks_reject_nested_batches_and_release_the_guard() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        fs::write(
+            root.path().join("Foto.png"),
+            include_bytes!("../../../tests/fixtures/avif-astronaut.png"),
+        )?;
+        let job = serde_json::from_value(serde_json::json!({"schema_version": 1, "inputs": [
+            {"source": "Foto.png", "outputs": [{"destination": "Export.png"}]}
+        ]}))?;
+        let plan = plan_job(job, root.path())?;
+        let mut checked = false;
+        let report = run_job_with_progress(plan, &AtomicBool::new(false), |event| {
+            if event.status == "started" {
+                // Empty calls fail promptly even if this guard regresses, keeping the test bounded.
+                let job = Job {
+                    schema_version: 1,
+                    inputs: vec![],
+                };
+                let error = plan_job(job, root.path()).err().unwrap();
+                assert!(error.to_string().contains("Stapel-Callback"));
+                let nested =
+                    serde_json::from_value(serde_json::json!({"schema_version": 1, "inputs": []}))
+                        .unwrap();
+                let error = run_job(nested).err().unwrap();
+                assert!(error.to_string().contains("Stapel-Callback"));
+                checked = true;
+            }
+        })?;
+        assert!(checked);
+        assert_eq!(report.status, "completed");
+        scheduler::check_entry()
+    }
 
     #[test]
     fn repeated_source_across_job_groups_counts_once_in_size_totals() -> Result<()> {

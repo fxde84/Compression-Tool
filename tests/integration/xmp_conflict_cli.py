@@ -381,7 +381,12 @@ def check_subjects_and_types(binary, root):
         output_spec["resize"]["size"] = {"mode": "width", "width": width}
     write_json(recipe, job((src.name, targets)))
     plan = invoke(binary, "plan", "--job", recipe)
-    assert plan == invoke(binary, "plan", "--job", recipe)
+    repeat = invoke(binary, "plan", "--job", recipe)
+    # Available RAM is sampled afresh; the planned image operations and XMP
+    # decisions must be identical.
+    assert {k: v for k, v in plan.items() if k != "performance"} == {
+        k: v for k, v in repeat.items() if k != "performance"
+    }
 
     # A changed detail is rejected on replay. Version-1 plans with only the count still run.
     altered = deepcopy(plan)

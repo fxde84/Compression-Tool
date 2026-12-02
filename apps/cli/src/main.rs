@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, Plan, Preset, Recipe, plan_job, plan_job_cancellable,
+    JobPlan, PerformanceOptions, Plan, Preset, Recipe, plan_job, plan_job_cancellable,
     plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
-    prepare_with_quality, reopen, run, run_job_with_progress,
+    prepare_with_quality, reopen, run, run_job_with_progress, with_performance,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit --recipe, --job oder --plan erlauben [--threads N] [--ram-mib M]. Ohne Angaben gelten automatische Obergrenzen.\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -47,6 +47,54 @@ fn progress_option(options: &[OsString]) -> Result<bool> {
 }
 
 fn dispatch(args: &[OsString]) -> Result<Value> {
+    let tail = match args {
+        [cmd, kind, _, source, _, ..]
+            if (cmd == "plan" || cmd == "run")
+                && kind == "--recipe"
+                && (source == "--input" || source == "--file") =>
+        {
+            5
+        }
+        [cmd, kind, _, ..] if (cmd == "plan" || cmd == "run") && kind == "--job" => 3,
+        [cmd, kind, _, ..] if cmd == "run" && kind == "--plan" => 3,
+        _ => return dispatch_command(args, false),
+    };
+    let mut command = args[..tail].to_vec();
+    let mut limits = PerformanceOptions::default();
+    let mut options = args[tail..].iter();
+    while let Some(flag) = options.next() {
+        if flag == "--threads" || flag == "--ram-mib" {
+            let value = options
+                .next()
+                .and_then(|value| value.to_str())
+                .and_then(|value| value.parse::<u64>().ok())
+                .filter(|value| *value > 0)
+                .with_context(|| {
+                    format!(
+                        "{} erwartet eine positive ganze Zahl",
+                        flag.to_string_lossy()
+                    )
+                })?;
+            if flag == "--threads" {
+                ensure!(limits.threads.is_none(), "--threads mehrfach angegeben");
+                limits.threads = Some(usize::try_from(value)?);
+            } else {
+                ensure!(limits.ram_mib.is_none(), "--ram-mib mehrfach angegeben");
+                limits.ram_mib = Some(value);
+            }
+        } else {
+            command.push(flag.clone());
+            // These flags consume one argument even when its filename starts with "--".
+            if flag == "--output" || flag == "--include-source" || flag == "--file" {
+                command.push(options.next().context(USAGE)?.clone());
+            }
+        }
+    }
+    let explicit = limits.threads.is_some() || limits.ram_mib.is_some();
+    with_performance(limits, || dispatch_command(&command, explicit))
+}
+
+fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(compression_core::capabilities()),
         [cmd, flag, path, source_flag, first, rest @ ..]
@@ -126,6 +174,10 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
             match serde_json::from_reader(file).context("Plandatei lesen")? {
                 SavedPlan::Single(plan) => {
                     ensure!(!progress, "--progress erfordert einen Stapelplan");
+                    ensure!(
+                        !explicit_limits,
+                        "--threads und --ram-mib erfordern einen Stapelplan"
+                    );
                     Ok(serde_json::to_value(run(reopen(plan)?)?)?)
                 }
                 SavedPlan::Batch(plan) => {

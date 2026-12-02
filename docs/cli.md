@@ -16,6 +16,21 @@ compression-tool run "input/Original.webp" "output/Original.webp" --preset thoro
 
 Den gespeicherten Plan als UTF-8 ohne BOM schreiben (z. B. mit PowerShell 7 oder Bash). `plan` liest und prüft die Quelle. Er legt keine Zielordner an. `run --plan` überprüft die Quelldaten mit SHA-256 und kontrolliert den Zielzustand erneut. Wird das Ziel nach der Planung belegt, wird die Ausgabe übersprungen. Wird ein ursprünglich belegtes Ziel frei, muss der Auftrag neu geplant werden.
 
+## Parallelverarbeitung und RAM-Budget
+
+Bei Stapelaufträgen ermittelt der Bildkern die nutzbaren Prozessoren und das RAM-Budget des Rechners. Mit `--threads` und `--ram-mib` lassen sich beide Obergrenzen für einen Auftrag setzen. Ein MiB entspricht 1.048.576 Byte. Beide Schalter erwarten eine positive ganze Zahl und funktionieren bei `plan` und `run` mit Rezept oder Auftragsdatei sowie bei `run --plan` mit einem gespeicherten Stapelplan.
+
+```sh
+compression-tool plan --recipe rezept.json --input Bilder --output Lieferung --threads 8 --ram-mib 4096 > plan.json
+compression-tool run --plan plan.json
+```
+
+In der Vorschau enthält `performance` die verfügbaren logischen Prozessoren (`logical_cpus`), die Threadobergrenze (`max_threads`), gesamten und verfügbaren RAM (`total_memory_bytes`, `available_memory_bytes`), das wirksame Budget (`ram_budget_bytes`) und die geschätzte Zahl gleichzeitig verarbeiteter Quellen (`estimated_parallel_inputs`). Bei jeder Quelle steht der geschätzte Speicherbedarf in `inputs[].estimated_ram_bytes`. Das Budget steuert über diese Schätzungen, wann ein weiteres Bild starten kann. Betriebssystem, Bibliotheken und Verwaltungsdaten können den gemessenen Arbeitssatz des Prozesses zusätzlich beeinflussen.
+
+Die optionalen Umgebungsvariablen `BILDKERN_THREADS` und `BILDKERN_RAM_MIB` gelten für den Prozess. Ein gespeicherter Stapelplan behält seine angeforderten Obergrenzen. Der ausführende Rechner wendet beim Start die aktuell verfügbaren Ressourcen und gegebenenfalls engere lokale Grenzen an. Ältere Stapelpläne erhalten beim Export die aktuellen Schätzungen. Im Windows-Fenster stehen die Eingabefelder unter **Leistung und Arbeitsspeicher**. Leere Felder wählen die automatische Einstellung.
+
+Der Abschlussbericht enthält unter `performance.peak_active_inputs` die höchste Zahl gleichzeitig bearbeiteter Quellen und unter `performance.peak_reserved_bytes` die höchste Summe ihrer reservierten Speicherbudgets. Der tatsächlich vom Betriebssystem gemessene höchste Arbeitssatz wird separat im Leistungsvergleich ausgewiesen. [Messverfahren](leistung-stapel.md)
+
 ## JSON-Vertrag 1
 
 Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. `--help` gibt eine Textübersicht aus. Exitcode 0 bedeutet abgeschlossener Auftrag, gültiger Plan, Funktionsauskunft oder übersprungene Datei. Exitcode 1 bedeutet Eingabe-, Auftrags- oder Ausgabefehler. Exitcode 130 kennzeichnet einen abgebrochenen Stapel.

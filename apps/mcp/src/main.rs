@@ -2,6 +2,7 @@ mod access;
 mod jobs;
 
 use anyhow::{Context, Result, bail, ensure};
+use compression_core::{PerformanceOptions, with_performance};
 use jobs::Jobs;
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -36,6 +37,12 @@ struct PlanArgs {
     input: Option<PathBuf>,
     /// Destination directory relative to the configured output root.
     output: PathBuf,
+    /// Optional maximum number of compute threads for this batch.
+    #[schemars(range(min = 1))]
+    threads: Option<usize>,
+    /// Optional RAM budget in MiB for this batch.
+    #[schemars(range(min = 1))]
+    ram_mib: Option<u64>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -103,16 +110,22 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Preview a CLI recipe. Provide exactly one of files (images in order) or input (one folder/ZIP). Returns a plan ID, planned outputs and a workload summary with pending PNG counts by compression preset."
+        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, planned outputs, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
         self.execute(move |jobs| {
-            jobs.plan_job(
-                Value::Object(args.recipe),
-                args.files,
-                args.input,
-                args.output,
-            )
+            let limits = PerformanceOptions {
+                threads: args.threads,
+                ram_mib: args.ram_mib,
+            };
+            with_performance(limits, || {
+                jobs.plan_job(
+                    Value::Object(args.recipe),
+                    args.files,
+                    args.input,
+                    args.output,
+                )
+            })
         })
         .await
     }

@@ -684,6 +684,25 @@ def editor_output_options(page, app, cli, root):
     default_dest = album / "Export"
     check_preview(page, invoke(cli, "plan", "--recipe", default_recipe, "--input", album, "--output", default_dest), default_dest)
     assert Path(page.locator("#base").inner_text().split(" · ", 1)[1]) == default_dest
+    settings_panel = page.locator("#performance-options")
+    settings_panel.locator("summary").click()
+    threads = page.locator("#thread-limit")
+    ram = page.locator("#ram-limit")
+    threads.fill("1")
+    ram.fill("256")
+    expect(page.locator("#run")).to_be_disabled()
+    expect(page.locator("#performance-preview")).to_be_hidden()
+    preview(page)
+    limits_view = page.locator("#performance-preview")
+    expect(limits_view).to_contain_text("1 Bild gleichzeitig · Threadlimit 1 · RAM-Budget 256 MiB")
+    restricted = invoke(cli, "plan", "--recipe", default_recipe, "--input", album, "--output", default_dest,
+                        "--threads", "1", "--ram-mib", "256")
+    cost = restricted["inputs"][0]["estimated_ram_bytes"]
+    expect(page.locator("#rows .estimated-ram")).to_have_text(f"Geschätzter RAM je Quelle · {(cost + 1048575) // 1048576} MiB")
+    threads.fill("")
+    ram.fill("")
+    settings_panel.locator("summary").click()
+    expect(page.locator("#run")).to_be_disabled()
     use_input.check()
     expect(page.locator("#run")).to_be_disabled()
     skip.check()
@@ -796,7 +815,13 @@ def editor_output_options(page, app, cli, root):
     del final["outputs"][-1]["skip_if_larger"]
     compare(second_album, root / "Anderes Ordnerziel", False, final)
     assert original.read_bytes() == data
+    settings_panel.locator("summary").click()
+    threads.fill("2")
+    ram.fill("512")
     page.locator("#reset").click()
+    expect(threads).to_have_value("")
+    expect(ram).to_have_value("")
+    settings_panel.locator("summary").click()
 
 
 def change_label(before, after):
@@ -1413,6 +1438,8 @@ def completion_exports(page, app, cli, root, log_file, test_sound, test_explorer
         (album / f"Foto-{index}.png").write_bytes(original_bytes)
     cancelled_dest = root / "Abbruch"
     page.locator("#output").fill(str(cancelled_dest))
+    page.locator("#performance-options summary").click()
+    page.locator("#thread-limit").fill("1")
     preview(page)
     expect(page.locator("#rows tr")).to_have_count(20)
     completion.select_actions(page, sound=True, folder=True, clear=True, quit_after=True)

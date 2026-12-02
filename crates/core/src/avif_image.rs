@@ -131,6 +131,7 @@ pub fn encode(
 
         let mut encoder = Handle::new(avif::avifEncoderCreate(), avif::avifEncoderDestroy)?;
         let settings = encoder.ptr.as_mut();
+        settings.maxThreads = 1;
         settings.speed = match preset {
             Preset::Fast => 8,
             _ => 4,
@@ -167,6 +168,7 @@ fn verify(
     unsafe {
         let mut decoder = Handle::new(avif::avifDecoderCreate(), avif::avifDecoderDestroy)?;
         let reader = decoder.ptr.as_mut();
+        reader.maxThreads = 1;
         let (width, height) = (raster.pixels.width(), raster.pixels.height());
         reader.imageDimensionLimit = width.max(height);
         reader.imageSizeLimit = width * height;

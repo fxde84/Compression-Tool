@@ -2,10 +2,10 @@ use crate::completion::{Actions, Completion};
 use crate::diagnostics::Log;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    BlockedOutput, ComparisonImage, ComparisonPair, JobPlan, JobReport, PlanningFailures, Recipe,
-    RecipeSourceRow, is_recipe_image, list_recipe_sources, plan_recipe_files_with_diagnostics,
-    plan_recipe_selection_with_diagnostics, recipe_source_selection_key,
-    run_job_with_output_digests,
+    BlockedOutput, ComparisonImage, ComparisonPair, JobPlan, JobReport, PerformanceOptions,
+    PlanningFailures, Recipe, RecipeSourceRow, is_recipe_image, list_recipe_sources,
+    plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
+    recipe_source_selection_key, run_job_with_output_digests, with_performance,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -317,6 +317,7 @@ async fn preview(
     file: Option<PathBuf>,
     draft: Option<Value>,
     output: Option<PathBuf>,
+    performance: Option<PerformanceOptions>,
     state: State<'_, SharedSession>,
     app: AppHandle,
 ) -> Result<Value, Value> {
@@ -352,9 +353,11 @@ async fn preview(
     let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let log = worker.state::<Log>();
-        prepare(input, files, included_sources, selection, file, draft, output, &cancel, |row| {
-            log.record(&worker, Some(id), "preview.blocked", "error",
-                json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
+        with_performance(performance.unwrap_or_default(), || {
+            prepare(input, files, included_sources, selection, file, draft, output, &cancel, |row| {
+                log.record(&worker, Some(id), "preview.blocked", "error",
+                    json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
+            })
         })
     })
     .await;
@@ -621,6 +624,8 @@ mod completion_session_tests {
                 schema_version: 1,
                 output_root: None,
                 inputs: vec![],
+                performance_options: PerformanceOptions::default(),
+                performance: None,
             }),
             ..Default::default()
         };

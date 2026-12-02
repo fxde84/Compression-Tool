@@ -46,7 +46,7 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 |---|---|---|
 | `get_capabilities` | `{}` | Freigegebene Verzeichnisse, MCP-Funktionen und gemeinsame Bildkern-Fähigkeiten unter `core`. |
 | `check_images` | `files` mit relativen Dateipfaden, optional `root` als `source` oder `output` | Tatsächliche Dateigröße, SHA-256, Format, Maße, Farbtyp und Bittiefe. Bei PNG zusätzlich SHA-256 der dekodierten RGBA-Pixel als vier 16-Bit-Kanäle in Big-Endian-Reihenfolge. |
-| `plan_job` | `recipe`, genau eines von `input` (Ordner oder ZIP) und `files` (Dateiliste), sowie `output` | `plan_id`, CLI-kompatibler `plan` mit Quellen und Einzelzielen sowie `workload` mit dem geplanten PNG-Kompressionsaufwand. Die Vorschau schreibt keine Bilder. |
+| `plan_job` | `recipe`, genau eines von `input` (Ordner oder ZIP) und `files` (Dateiliste), sowie `output`. Optional `threads` und `ram_mib` als positive ganze Zahlen. | `plan_id`, CLI-kompatibler `plan` mit Quellen, Einzelzielen und Leistungsschätzungen sowie `workload` mit dem geplanten PNG-Kompressionsaufwand. |
 | `run_job` | `plan_id` | Startet den geprüften Auftrag im Hintergrund und liefert `job_id`. Erneutes Starten derselben Plan-ID liefert denselben Lauf. |
 | `get_job_status` | `job_id` | Status und Fortschritt über `completed_outputs` und `total_outputs`. |
 | `get_report` | `job_id` | Schlussbericht unter `report` mit Einzelstatus, Zielpfaden, Dateigrößen und Prüfergebnis. |
@@ -61,6 +61,10 @@ Für detailbetonte 64er gibt es ein [Rezept mit Lanczos 3](../examples/icon-kata
 Der Server bewahrt die Originale. Bereits belegte reguläre Zieldateien werden übersprungen. Pro Serververbindung kann ein Export laufen. Die Sitzung behält bis zu 32 Pläne einschließlich ihrer Berichte. Für einen weiteren Plan gibt sie den ältesten inaktiven Eintrag frei. Wer Ergebnisse später benötigt, speichert den Schlussbericht vor dem Beenden der Verbindung.
 
 Für `check_images` werden PNG, JPEG, WebP, TIFF, HEIC und GIF unterstützt. Die Pixelprüfsumme bei PNG berücksichtigt auch unsichtbares RGB und die unteren Bits von 16-Bit-Mastern. Sie beschreibt die gespeicherten Pixel vor Anwendung von ICC oder EXIF-Ausrichtung. Farbprofile und Orientierung sind eigene Bildeigenschaften.
+
+## Ressourcen im Stapelplan
+
+Bei jedem neuen Stapel zeigt `plan.performance` das wirksame Threadlimit, das RAM-Budget in Bytes und die geschätzte Anzahl gleichzeitig verarbeiteter Eingaben. `plan.inputs[].estimated_ram_bytes` gibt die Schätzung für jede einzelne Quelle an. Beispielsweise begrenzen `"threads": 8` und `"ram_mib": 4096` als Argumente von `plan_job` diesen Auftrag. Ohne Angaben verwendet der Server die automatische Ermittlung und etwaige lokal gesetzte Umgebungsgrenzen. Die Grenzen des bestätigten Plans gelten beim späteren `run_job`. [Felder und Verhalten des Bildkerns](cli.md#parallelverarbeitung-und-ram-budget)
 
 ## Prüfung ohne Katalogdaten
 

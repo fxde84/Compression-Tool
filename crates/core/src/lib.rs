@@ -15,6 +15,8 @@ mod job;
 mod jpeg_image;
 mod jxl_image;
 mod originals;
+pub mod performance;
+pub use performance::{PerformanceLimits, PerformanceOptions, with_performance};
 mod photo;
 mod png_image;
 mod recipe;

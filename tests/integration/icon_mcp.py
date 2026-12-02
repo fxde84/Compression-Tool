@@ -92,6 +92,10 @@ def normalized(value, source_root, output_root):
         return value
     result = {}
     for key, item in value.items():
+        # Memory available at the time of each call and actual task overlap
+        # can differ between the persistent server and a fresh CLI process.
+        if key in ("available_memory_bytes", "ram_budget_bytes", "peak_active_inputs", "peak_reserved_bytes"):
+            continue
         if key == "source":
             result[key] = relative_path(item, source_root)
         elif key in ("output_root", "destination"):

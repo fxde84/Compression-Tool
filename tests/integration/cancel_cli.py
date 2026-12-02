@@ -26,7 +26,9 @@ def check(binary, root, mode):
                         {"destination": targets[2]}]),
     ))
     write_json(saved, invoke(binary, "plan", "--job", recipe))
-    command = [binary, "run", mode, {"--job": recipe, "--plan": saved}[mode], "--progress"]
+    # Target an exact output boundary with one active input. The parallel case
+    # checks per-source event order independently of other workers.
+    command = [binary, "run", mode, {"--job": recipe, "--plan": saved}[mode], "--progress", "--threads", "1"]
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     with subprocess.Popen(command, creationflags=flags, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True, encoding="utf-8") as child:
@@ -75,8 +77,50 @@ def main():
     for mode in ("--job", "--plan"):
         with tempfile.TemporaryDirectory() as temp:
             check(binary, Path(temp), mode)
+    with tempfile.TemporaryDirectory() as temp:
+        check_parallel(binary, Path(temp))
     print("Stapelabbruch, Fortschrittskanal und Wiederaufnahme mit beiden Startwegen geprüft.")
     return 0
+
+
+def check_parallel(binary, root):
+    source = root / "detail.png"
+    pixels = random.Random(37).randbytes(384 * 384 * 4)
+    Image.frombytes("RGBA", (384, 384), pixels).save(source, compress_level=0)
+    spec, saved = root / "job.json", root / "plan.json"
+    targets = [f"out/image-{i}.png" for i in range(10)]
+    write_json(spec, job(*[(source.name, [{"destination": name, "preset": "thorough"}]) for name in targets]))
+    write_json(saved, invoke(binary, "plan", "--job", spec, "--threads", "2"))
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    report_file = root / "cancelled.json"
+    with report_file.open("wb") as stream, subprocess.Popen(
+        [binary, "run", "--plan", saved, "--progress"], creationflags=flags,
+        stdout=stream, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+    ) as child:
+        per_output = {}
+        interrupted = False
+        for line in child.stderr:
+            event = json.loads(line)
+            per_output.setdefault(event["index"], []).append(event["status"])
+            if not interrupted and event["status"] == "started":
+                child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+                interrupted = True
+        child.wait(timeout=60)
+    assert interrupted and child.returncode == 130
+    report = json.loads(report_file.read_text(encoding="utf-8"))
+    assert report["status"] == "cancelled" and len(report["outputs"]) == len(targets)
+    assert 1 <= report["performance"]["peak_active_inputs"] <= 2
+    written = 0
+    for index, (row, name) in enumerate(zip(report["outputs"], targets, strict=True), start=1):
+        destination = root / name
+        if row["status"] == "cancelled":
+            assert not destination.exists()
+        else:
+            assert row["verified"] and per_output[index] == ["started", row["status"]]
+            with Image.open(destination) as result:
+                assert result.tobytes() == pixels
+            written += 1
+    assert 0 < written < len(targets)
 
 
 if __name__ == "__main__":

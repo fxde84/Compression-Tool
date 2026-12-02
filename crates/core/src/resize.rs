@@ -212,6 +212,13 @@ fn check_axis(value: u32) -> Result<()> {
 }
 
 impl ResizeSettings {
+    /// Use the same geometry rules for memory admission and for the actual resize.
+    pub(crate) fn estimated_dimensions(self, width: u32, height: u32) -> Option<(u32, u32)> {
+        self.geometry(width, height, PixelType::U8x4, false)
+            .ok()
+            .map(|geometry| geometry.output)
+    }
+
     pub(crate) fn for_conversion(
         source: &[u8],
         destination: &std::path::Path,

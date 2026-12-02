@@ -102,6 +102,9 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--expected-inputs", type=int, required=True)
     parser.add_argument("--outputs-per-input", type=int, required=True)
+    parser.add_argument("--threads", type=int, help="Upper bound on batch threads")
+    parser.add_argument("--ram-mib", type=int, help="Memory budget for the batch in MiB")
+    parser.add_argument("--expected-output-sha256", help="Require the same paths and bytes as a reference run")
     args = parser.parse_args()
     if os.name != "nt" and sys.platform != "linux":
         parser.error("Use CPython on Windows or Linux.")
@@ -115,12 +118,16 @@ def main():
     recipe = args.recipe.resolve(strict=True)
     run_dir.mkdir(parents=True, exist_ok=False)
     export = run_dir / "export"
-    elapsed, peak, counter = measure(
-        [cli, "run", "--recipe", recipe, "--input", source, "--output", export], run_dir
-    )
+    command = [cli, "run", "--recipe", recipe, "--input", source, "--output", export]
+    for flag, limit in [("--threads", args.threads), ("--ram-mib", args.ram_mib)]:
+        if limit is not None:
+            command.extend([flag, str(limit)])
+    elapsed, peak, counter = measure(command, run_dir)
     with (run_dir / "cli-report.json").open(encoding="utf-8") as stream:
         report = json.load(stream)
     inputs, outputs, unique, output_digest = verify(report, export, args.expected_inputs, args.outputs_per_input)
+    if args.expected_output_sha256 and output_digest != args.expected_output_sha256.lower():
+        raise ValueError(f"Different export set: expected {args.expected_output_sha256}, got {output_digest}")
     result = {
         "inputs": inputs,
         "distinct_source_sha256_count": unique,
@@ -137,6 +144,8 @@ def main():
         "cli_sha256": sha256(cli),
         "recipe_sha256": sha256(recipe),
     }
+    if "performance" in report:
+        result["performance"] = report["performance"]
     summary = json.dumps(result, indent=2)
     (run_dir / "metrics.json").write_text(summary + "\n", encoding="utf-8")
     print(summary)

@@ -69,6 +69,8 @@ def run(server, source, output):
         rejected(client, "check_images", {"files": ["../extern.png"]})
         rejected(client, "plan_job", {**selected, "output": "../extern"})
         rejected(client, "plan_job", {**selected, "input": "."})
+        rejected(client, "plan_job", {**selected, "threads": 0})
+        rejected(client, "plan_job", {**selected, "ram_mib": 0})
         rejected(client, "plan_job", {**selected, "recipe": {**recipe, "original_action": "delete"}})
         rejected(client, "run_job", {"plan_id": "unbekannt"})
         assert not list(output.iterdir())
@@ -103,7 +105,11 @@ def run(server, source, output):
         assert not (output / "lieferung/A.png").exists()
         image.write_bytes(png_bytes)
 
-        plan = client.call("plan_job", {"input": "pack.zip", "recipe": recipe, "output": "zip"})
+        plan = client.call("plan_job", {"input": "pack.zip", "recipe": recipe, "output": "zip",
+                                        "threads": 1, "ram_mib": 256})
+        limits = plan["plan"]["performance"]
+        assert limits["max_threads"] == limits["estimated_parallel_inputs"] == 1
+        assert 0 < plan["plan"]["inputs"][0]["estimated_ram_bytes"] <= limits["ram_budget_bytes"] <= 256 * 1024**2
         assert plan["workload"]["pending_png"]["fast"] == 1 and "hint" not in plan["workload"]
         reference = client.call("run_job", {"plan_id": plan["plan_id"]})
         key = reference["job_id"]
@@ -112,6 +118,8 @@ def run(server, source, output):
         assert again["job_id"] == key
         report = client.call("get_report", {"job_id": key})["report"]
         assert report["outputs"][0]["verified"]
+        assert report["performance"]["max_threads"] == report["performance"]["peak_active_inputs"] == 1
+        assert 0 < report["performance"]["peak_reserved_bytes"] <= limits["ram_budget_bytes"]
         stored = Path(report["outputs"][0]["plan"]["destination"]).relative_to(output)
         exported, = client.call("check_images", {"root": "output", "files": [stored.as_posix()]})["images"]
         assert exported["sha256"] == fingerprint((output / stored).read_bytes())

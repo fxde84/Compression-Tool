@@ -10,6 +10,7 @@ use jxl_oxide::{AllocTracker, AuxBoxData, FrameBufferSample, InitializeResult, J
 use png::ColorType;
 mod decoder;
 mod icc;
+pub(crate) use decoder::dimensions;
 pub use decoder::restore;
 
 pub fn has_signature(bytes: &[u8]) -> bool {

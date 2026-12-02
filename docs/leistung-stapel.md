@@ -1,5 +1,26 @@
 # Laufzeit und RAM für 1.000 Icons und 1.000 Fotos
 
+## Parallelverarbeitung mit 1, 8 und 16 Threads
+
+Ein kompletter Ordnerexport pro Tabellenzeile, am 2. Dezember 2026 auf demselben Ryzen 7 7800X3D unter Windows 11. Alle sechs Messungen nutzten dieselbe Release-EXE, dieselben Quelldateien und Rezepte wie unten beschrieben und jeweils einen neuen Ausgabeordner. Die EXE hat die SHA-256 `d0de7f329269c497714de69ba3597aa115b2186b1d360e4d1d2e2b9c7cd2d2bf`. Alle Läufe fanden nacheinander bei aktivem Dateicache statt. Das fest gewählte RAM-Budget von 12 GiB ließ bei beiden Rezepten alle 16 Worker zu. Pro Lauf entsprach die höchste gleichzeitig bearbeitete Bildzahl der angegebenen Threadzahl.
+
+| Stapel | Threads | Gesamtlaufzeit | Eingabebilder/s | Höchster Prozess-RAM | Höchste RAM-Reservierung | Durchsatz gegenüber 1 Thread |
+|---|---:|---:|---:|---:|---:|---:|
+| 1.000 Icons → 3.000 PNGs | 1 | 109,57 s | 9,13 | 41,61 MiB | 28,54 MiB | 1,00× |
+| 1.000 Icons → 3.000 PNGs | 8 | 38,48 s | 25,99 | 73,32 MiB | 228,00 MiB | 2,85× |
+| 1.000 Icons → 3.000 PNGs | 16 | 30,72 s | 32,55 | 137,75 MiB | 455,38 MiB | 3,57× |
+| 1.000 Fotoeingaben → 1.000 JPEGs | 1 | 633,50 s | 1,58 | 354,91 MiB | 534,04 MiB | 1,00× |
+| 1.000 Fotoeingaben → 1.000 JPEGs | 8 | 254,77 s | 3,93 | 1.210,89 MiB | 4.014,38 MiB | 2,49× |
+| 1.000 Fotoeingaben → 1.000 JPEGs | 16 | 224,65 s | 4,45 | 2.731,14 MiB | 8.028,76 MiB | 2,82× |
+
+Die Zeit schließt die serielle Planung sowie Dekodieren, Skalieren, Kodieren, Prüfen, Schreiben und Rückgabe des Berichts ein. Beim Fotoexport sparten 16 gegenüber acht Threads weitere 30,12 Sekunden. Dafür stieg die gemessene RAM-Spitze um 1.520,26 MiB. Der Fotostapel enthält dieselben zwei Kameramotive unter je 500 Namen. Die Ergebnisse beziehen sich auf einen vollständigen Durchgang je Einstellung und diese Hardware.
+
+**Bytevergleich.** Für alle sechs Läufe stimmten die relativen Ausgabepfade, die SHA-256 der Eingaben und die Rezeptprüfsummen mit der Ausgangsmessung überein. Alle 12.000 erzeugten Dateien wurden nach dem Zeitnehmen zusätzlich Datei für Datei direkt mit den Bytes der seriellen Referenz verglichen. Jede der sechs Ausgabenlisten war vollständig. Die beiden SHA-256-Werte der Ausgabesätze stehen unter „Kontrolle der Ausgaben“.
+
+**Test mit engem RAM-Budget.** Für die ersten 16 Fotoeingaben blieben 16 Threads erlaubt, das Budget wurde auf 768 MiB gesenkt. Die Vorschau ließ ein gleichzeitig aktives Bild erwarten, der Lauf bestätigte genau eines. Die größte Reservierung betrug 534,04 MiB, Windows maß 351,17 MiB Prozess-RAM. Alle 16 Ergebnisse entsprachen dem Referenzsatz. Das Budget begrenzt die Summe der geschätzten Bildpuffer. Der tatsächliche Arbeitssatz umfasst zusätzlich Programmcode, Verwaltungsdaten und Codec-Bibliotheken. [Bedienung und Grenzen](cli.md#parallelverarbeitung-und-ram-budget) · [Regression für Ordner, ZIP, gespeicherte Pläne und RAM-Limit](../tests/integration/parallel_cli.py)
+
+## Ausgangsmessung mit dem seriellen Bildkern
+
 | Ordnerexport | Eingaben | Verifizierte Ausgaben | Gesamtlaufzeit | Eingabebilder/s | Ausgaben/s | Maximaler Prozess-RAM |
 |---|---:|---:|---:|---:|---:|---:|
 | PNG-Icons von 512 px auf drei Größen | 1.000 | 3.000 PNGs | 110,53 s | 9,05 | 27,14 | 41,02 MiB |
@@ -53,3 +74,18 @@ python tests/benchmarks/cli_batch.py --cli $cli --recipe target/vergleich/kamera
 ```
 
 In jedem Laufordner liegen die Bilder unter `export`. `cli-report.json` enthält den vollständigen CLI-Bericht. Das Messskript prüft den Abschlussstatus, die Zahl der Quellen, die Zahl verifizierter Ausgaben je Quelle und die Dateigrößen auf dem Datenträger. Ein erfolgreicher Lauf enthält außerdem `metrics.json` mit Zeit, Durchsatz, Speichermaximum in Bytes und MiB sowie den SHA-256-Werten von CLI, Rezept und Ausgabesatz. [Messskript](../tests/benchmarks/cli_batch.py)
+
+## Parallelmessung wiederholen
+
+Mit dem neuen Release im selben Verzeichnis wie oben die vorbereiteten Quellen verwenden. Die Skriptoption `--expected-output-sha256` prüft alle geschriebenen Dateinamen und Inhalte gegen den Referenzsatz. Eine Abweichung beendet den jeweiligen Versuch mit einem Fehlercode.
+
+```powershell
+foreach ($n in 1, 8, 16) {
+    python tests/benchmarks/cli_batch.py --cli $cli --recipe examples/icon-katalog-kleingroessen-schnell.json --input target/vergleich/icons --run-dir "target/vergleich/icons-$n" --expected-inputs 1000 --outputs-per-input 3 --threads $n --ram-mib 12288 --expected-output-sha256 0bd1d022d67689abc474dabb64320a7f96a782dd8e10425de8be886bad7dd0b0
+    if ($LASTEXITCODE) { throw "Icon-Lauf fehlgeschlagen" }
+}
+foreach ($n in 1, 8, 16) {
+    python tests/benchmarks/cli_batch.py --cli $cli --recipe target/vergleich/kamera/recipe.json --input target/vergleich/kamera/inputs --run-dir "target/vergleich/fotos-$n" --expected-inputs 1000 --outputs-per-input 1 --threads $n --ram-mib 12288 --expected-output-sha256 34c1e4e942a8b2f39b1eb512fe31cfa61172c2ae5a3b215afd385f85616027f7
+    if ($LASTEXITCODE) { throw "Foto-Lauf fehlgeschlagen" }
+}
+```

@@ -75,6 +75,13 @@
               Ohne Auswahl wird „Export“ bei der Quelle verwendet. Rezepte mit „Eingabeordner verwenden“
               schreiben direkt dort.
             </p>
+            <details id="performance-options">
+              <summary>Leistung und Arbeitsspeicher</summary>
+              <label for="thread-limit">Maximale Threads</label>
+              <input id="thread-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
+              <label for="ram-limit">RAM-Budget (MiB)</label>
+              <input id="ram-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
+            </details>
             <details id="completion-options">
               <summary>Nach dem Export<span id="completion-selection">Keine Aktion</span></summary>
               <p class="hint">Die Auswahl gilt einmal, wenn alle Ausgaben erfolgreich geschrieben wurden.</p>
@@ -219,6 +226,7 @@
               <span id="count"></span>
             </div>
             <p id="base" hidden></p>
+              <p id="performance-preview" hidden></p>
             <div id="notice" role="status" aria-live="polite" hidden></div>
             <div id="completion-result" hidden>
               <p id="completion-status" role="status" hidden></p>
