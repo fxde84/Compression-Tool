@@ -1,0 +1,425 @@
+{
+  "date": "2026-12-04",
+  "commit": "9c07933d3ac986fa7e108871c3929afdd586bc06",
+  "binary_sha256": {
+    "compression-tool.exe": "10b6a6dc922cf99aafac7d230cbea214f61290f1d07abceb2138b06478f25b42",
+    "caesium.dll": "edac239814ad7506992c4bc7afa97fef02efa273ed26ad970092b698b7e36fcf",
+    "optipng.exe": "252acfe9ad477672df1b9c92c944e22b3980c1276de81d0978e900e56255cdbc",
+    "pngout.exe": "777f8144f2bbfb91b5334cf34e307a7835ad16425d1df74b976db00bcc1377e3",
+    "DeflOpt.exe": "af675e098c8884af0310cbecee2c5ec6ff7214a5dc5560833c51d9dc82c81bdc"
+  },
+  "cli_wall_seconds_single_run": {
+    "fast": 0.273,
+    "smallest_pixel_exact": 28.205
+  },
+  "images": [
+    {
+      "file": "01-photo.png",
+      "source_sha256": "7856c4356775616ca8c961853e6b1dea50e6b0223adc05783d82da4775878530",
+      "width": 192,
+      "height": 192,
+      "input_bytes": 67843,
+      "input_bit_depth": 8,
+      "input_color_type": 2,
+      "outputs": {
+        "fast": {
+          "bytes": 66650,
+          "sha256": "694c6a8b1353051bc1d59842c4cf0f9f37e0196670e68e2723b16da18b214615",
+          "color_type": 2,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "smallest_pixel_exact": {
+          "bytes": 66099,
+          "sha256": "96a24e18925bc95b6b1216b85ac14a82a6ebe4f301e8cf75cc4432b207153f07",
+          "color_type": 2,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_level6": {
+          "bytes": 66556,
+          "sha256": "cc769cac68bff89c0f2b9fa4731c5a35ba26acfecab17c825c42351986ae15e7",
+          "color_type": 2,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_zopfli": {
+          "bytes": 66023,
+          "sha256": "2e3107fd8f478d5c44eba64d425ea547bd593d48fffe3373a13083c4ae091e0c",
+          "color_type": 2,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "gauntlet_keep": {
+          "bytes": 66623,
+          "sha256": "01871a1d927b46ef930377a99476432e3f71659258ea7ed51ceb14d04ff519f3",
+          "color_type": 2,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        }
+      }
+    },
+    {
+      "file": "02-app-icon.png",
+      "source_sha256": "7d9c07ee67f4b15037b76874096e7481a65b09faacb1131455e55fa6d0f239f7",
+      "width": 256,
+      "height": 256,
+      "input_bytes": 2469,
+      "input_bit_depth": 8,
+      "input_color_type": 6,
+      "outputs": {
+        "fast": {
+          "bytes": 2443,
+          "sha256": "e4cfa313cc4f495e1288e2044a52e117ff0e8002db59da335bedda526a2125fe",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "smallest_pixel_exact": {
+          "bytes": 1000,
+          "sha256": "fc239622f32fe7efe3738585fbd17d47e94715359e77087f05c5d9963b0f0a49",
+          "color_type": 3,
+          "bit_depth": 2,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_level6": {
+          "bytes": 1038,
+          "sha256": "cb223c875f413f01a241344869473a851d31ab1e1440be57b6b47a53aa37a07a",
+          "color_type": 3,
+          "bit_depth": 2,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_zopfli": {
+          "bytes": 1005,
+          "sha256": "1ac91ecdc72cb6d76f3303f59a3242e1dc18aa2b3a69ae7a417ea9fbe0775481",
+          "color_type": 3,
+          "bit_depth": 2,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "gauntlet_keep": {
+          "bytes": 1035,
+          "sha256": "178c1b719a62e8f6e8ef6fd7e0731a729203bf1979c164203439cf09f887f417",
+          "color_type": 3,
+          "bit_depth": 2,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        }
+      }
+    },
+    {
+      "file": "03-stream-icon.png",
+      "source_sha256": "5980466ed45c679254e465acd0731a5c0983fa3e1d9f6fe54999bade74047f41",
+      "width": 512,
+      "height": 512,
+      "input_bytes": 115229,
+      "input_bit_depth": 8,
+      "input_color_type": 6,
+      "outputs": {
+        "fast": {
+          "bytes": 110858,
+          "sha256": "d74d7d7a0fda3eb68489383129c34c0789b943e945d9aca717b7ff3fd2b4d506",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "smallest_pixel_exact": {
+          "bytes": 94156,
+          "sha256": "892c8c498a0d522b1ba40e7609209a86f678269319199d9de2f624c32a7975ea",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_level6": {
+          "bytes": 95051,
+          "sha256": "2f69a443c91a1dd224e983607e9e0858b1ea7c438842f22fe9e263eca8b373ab",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_zopfli": {
+          "bytes": 94156,
+          "sha256": "892c8c498a0d522b1ba40e7609209a86f678269319199d9de2f624c32a7975ea",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "gauntlet_keep": {
+          "bytes": 94504,
+          "sha256": "756644db5ab17f287dfde552efb3c40399d414b5daf02b42070249b5c124f966",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        }
+      }
+    },
+    {
+      "file": "04-flat-rgba.png",
+      "source_sha256": "36b5d3d682ed01aa92d4c8a3b9541b4c4840e66fce339f0acfd2b0697eeb670a",
+      "width": 256,
+      "height": 256,
+      "input_bytes": 4467,
+      "input_bit_depth": 8,
+      "input_color_type": 6,
+      "outputs": {
+        "fast": {
+          "bytes": 3988,
+          "sha256": "f9704bf84d42075e8c1237211b2cec1cefda9e5802c7dbe516e0c9bc99a1fbaf",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "smallest_pixel_exact": {
+          "bytes": 1727,
+          "sha256": "60f7cefb1e5d18e475b3f00643f255022d372ec7c96a07684f4dac823e074d5a",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_level6": {
+          "bytes": 1727,
+          "sha256": "e510a8eedee6d97e27071ae5093d1b3b60760a2f6768e7ccbe569801d9a35836",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_zopfli": {
+          "bytes": 1767,
+          "sha256": "5105902d378c5cec7cc8c653bcb9fdd06f708928dfdb8e8034ce5a4e59e9bce0",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "gauntlet_keep": {
+          "bytes": 1901,
+          "sha256": "8f2a4e0dd2fea82d69f808bc22ddb8e867cd4eecf5461f364b15869ad02730b2",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        }
+      }
+    },
+    {
+      "file": "05-flat-indexed.png",
+      "source_sha256": "933e8b4c7c77c4b8ca966e02f96c3257a78607c83792f1f39481a88f196051c4",
+      "width": 256,
+      "height": 256,
+      "input_bytes": 2263,
+      "input_bit_depth": 8,
+      "input_color_type": 3,
+      "outputs": {
+        "fast": {
+          "bytes": 1783,
+          "sha256": "ea559e4292f7784f7fbf4052c4ae27a9b1b1f726654dc3137c289e3c1c710287",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "smallest_pixel_exact": {
+          "bytes": 1727,
+          "sha256": "60f7cefb1e5d18e475b3f00643f255022d372ec7c96a07684f4dac823e074d5a",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_level6": {
+          "bytes": 1727,
+          "sha256": "e510a8eedee6d97e27071ae5093d1b3b60760a2f6768e7ccbe569801d9a35836",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_zopfli": {
+          "bytes": 1767,
+          "sha256": "5105902d378c5cec7cc8c653bcb9fdd06f708928dfdb8e8034ce5a4e59e9bce0",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "gauntlet_keep": {
+          "bytes": 1923,
+          "sha256": "1acda795c577042fdb4f6a64b86a04fec42ecc1eb9f847c7cc61cae8b4362e1d",
+          "color_type": 3,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        }
+      }
+    },
+    {
+      "file": "06-glow.png",
+      "source_sha256": "1020a6d444fe737a43f0bbdf77ba200f52dda4189a89ea2f4459b84015f5cbcb",
+      "width": 256,
+      "height": 160,
+      "input_bytes": 12874,
+      "input_bit_depth": 8,
+      "input_color_type": 6,
+      "outputs": {
+        "fast": {
+          "bytes": 9162,
+          "sha256": "2518e6e8accba9f81cc4b4d55550ebdf7bb19b1792ade77008e628e79647b534",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "smallest_pixel_exact": {
+          "bytes": 8302,
+          "sha256": "556edb9c76cf3fbcbe7ddac9fd343b6e7735b0251ec7e9f4faf43d565936c741",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_level6": {
+          "bytes": 8485,
+          "sha256": "a63e8d62714df09273625b62bddfa43e9ec6f42a68bc839bb9ceae81d0988eda",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_zopfli": {
+          "bytes": 8490,
+          "sha256": "6e63da7a5045902af80271cd0d34bec5889a2b421bc45358d5ecd8a61acdbe19",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "gauntlet_keep": {
+          "bytes": 9230,
+          "sha256": "a8a38af4693d6e6eff24e2df2758a4af5cad21633ada2fba449f6922b6db091c",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        }
+      }
+    },
+    {
+      "file": "07-metadata.png",
+      "source_sha256": "40ea83ed0d39f885477b16a330467d25229db30967148dffcd895258ec6c4edf",
+      "width": 256,
+      "height": 160,
+      "input_bytes": 13580,
+      "input_bit_depth": 8,
+      "input_color_type": 6,
+      "outputs": {
+        "fast": {
+          "bytes": 9868,
+          "sha256": "6728f77fafb37474c790e4d1c9f4e7eac707a7bd4fe9c6a6461006b4758d2e50",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true,
+          "icc_keyword": "ICC Profile"
+        },
+        "smallest_pixel_exact": {
+          "bytes": 9008,
+          "sha256": "93e37ce618c33645c9568239b722b317a8f99e106e70294c92c0b8b50c3d5840",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true,
+          "icc_keyword": "ICC Profile"
+        },
+        "caesium_level6": {
+          "bytes": 9171,
+          "sha256": "4722968de4791410b40bce09b37f1f133315da6a281bca0878211968804c3c34",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true,
+          "icc_keyword": "icc"
+        },
+        "caesium_zopfli": {
+          "bytes": 9163,
+          "sha256": "06b1ea1089a7931b8d82d1b7d6e5e43617ba61e2af9ffc966f0ad588f87839e2",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true,
+          "icc_keyword": "icc"
+        },
+        "gauntlet_keep": {
+          "bytes": 9926,
+          "sha256": "8f6a9ec4d54969191276881f1239222ab4583f2c3775747840ef87ab7eb23f58",
+          "color_type": 6,
+          "bit_depth": 8,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true,
+          "icc_keyword": "ICC Profile"
+        }
+      }
+    },
+    {
+      "file": "08-rgba16.png",
+      "source_sha256": "24573fe3c9a21a89393b68ce0b288a31b449c1a49a6478823f2dbdb5202bb125",
+      "width": 167,
+      "height": 105,
+      "input_bytes": 118122,
+      "input_bit_depth": 16,
+      "input_color_type": 6,
+      "outputs": {
+        "fast": {
+          "bytes": 5237,
+          "sha256": "1d27c1187f4e43123ac948ae78f00b4d0302c96a090f362c9caf2cb32182f638",
+          "color_type": 6,
+          "bit_depth": 16,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "smallest_pixel_exact": {
+          "bytes": 4296,
+          "sha256": "057f2aeb1ee21719c48ed04c65704a50061af128650b9fdbd372b5b35a6707df",
+          "color_type": 6,
+          "bit_depth": 16,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_level6": {
+          "bytes": 4426,
+          "sha256": "c94f38e905936ba9e50382ad065a1ed9a762ded3f877ad8ce46cdf8feaf6dc44",
+          "color_type": 6,
+          "bit_depth": 16,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "caesium_zopfli": {
+          "bytes": 4296,
+          "sha256": "057f2aeb1ee21719c48ed04c65704a50061af128650b9fdbd372b5b35a6707df",
+          "color_type": 6,
+          "bit_depth": 16,
+          "rgba16_equal": true,
+          "ancillary_equal_except_icc_name_and_compression": true
+        },
+        "gauntlet_keep": {
+          "status": "pngout_unsupported_format"
+        }
+      }
+    }
+  ]
+}

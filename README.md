@@ -8,6 +8,8 @@ Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP
 
 Für die Anbindung an einen lokalen KI-Client steht das separate Programm `compression-mcp` bereit. Es plant und verarbeitet Bildaufträge mit demselben Kern wie die CLI. Die Anleitung führt durch einen Icon-Katalog-Test mit vier Mastern, 16 Ausgaben und einem gezielten 128er-Nachtrag. [MCP-Server einrichten und testen](docs/mcp.md)
 
+Der Marktvergleich ordnet die Funktionen anderer Bildwerkzeuge ein, vergleicht acht PNGs mit Caesium und der PNGGauntlet-Werkzeugkette und begründet die nächsten Entwicklungsvorschläge. [Marktvergleich und Messdaten](docs/marktvergleich.md)
+
 Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen sich unter **Leistung und Arbeitsspeicher** die Threadzahl und das RAM-Budget begrenzen. Die Vorschau zeigt den geschätzten Speicherbedarf je Quelle und wie viele Bilder voraussichtlich gleichzeitig verarbeitet werden. Leere Felder verwenden die Automatik. [Einstellungen für CLI und Desktop](docs/cli.md#parallelverarbeitung-und-ram-budget) · [Messung mit Icons und Fotos](docs/leistung-stapel.md)
 
 ## Windows-Oberfläche starten
