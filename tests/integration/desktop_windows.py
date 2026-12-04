@@ -74,6 +74,21 @@ def wait_for_app_page(browser):
     raise RuntimeError(f"App-Seite in WebView2 fehlt. Sichtbare URLs: {[p.url for p in context.pages]}")
 
 
+def check_workspace_layout(page):
+    cards = page.locator(".workspace > section")
+    expect(cards.locator("h2")).to_have_text(["Auftrag", "Rezeptauswahl", "Exportvorschau"])
+    bounds = [card.bounding_box() for card in cards.all()]
+    assert all(bounds), bounds
+    for left, right in zip(bounds, bounds[1:]):
+        assert abs(right["y"] - left["y"]) <= 1, bounds
+        assert left["x"] + left["width"] < right["x"], bounds
+    expect(cards.nth(0).locator(".drop-empty")).to_be_visible()
+    expect(cards.nth(1).locator("#recipe-editor .variant-mode")).to_be_visible()
+    expect(cards.nth(1).locator("#preview")).to_be_visible()
+    expect(cards.nth(2).locator("#run")).to_be_disabled()
+    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+
 def native_files(script, *args):
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
@@ -114,11 +129,14 @@ def choose(page, recipe, output, app=None):
 
 
 def source_rows(page, expected, archive=None):
-    rows = page.locator("#source-rows tr")
+    rows = page.locator("#dropzone #source-rows tr")
     expect(rows).to_have_count(len(expected))
     displayed = []
+    if archive:
+        with zipfile.ZipFile(archive) as source:
+            sizes = {entry.filename: entry.file_size for entry in source.infolist()}
     for row in rows.all():
-        name, location = row.locator("td").all()
+        name, location, size = row.locator("td").all()
         if archive is None:
             path = Path(location.inner_text())
             assert path.is_absolute(), path
@@ -128,6 +146,8 @@ def source_rows(page, expected, archive=None):
             assert path.is_absolute() and path.samefile(archive), path
             item = location.locator(".archive-member").inner_text()
         expect(name).to_have_text(Path(item).name)
+        input_bytes = sizes[item] if archive else item.stat().st_size
+        expect(size).to_have_attribute("title", byte_label(input_bytes))
         displayed.append(item)
     assert set(displayed) == set(expected), displayed
     return displayed
@@ -221,7 +241,7 @@ def copyright_editor(page, app, cli, root, test_clipboard=False):
             expect(page.locator("#preview")).to_be_disabled()
         else:
             page.locator("#recipe").select_option("editor")
-            page.locator("#editor-new").click()
+            new_recipe(page)
             page.locator(".variant-format").select_option("")  # Keep the source format.
             page.locator("#editor-copyright-enabled").check()
         page.locator("#editor-copyright-value").fill(copyright_cli.VALUE)
@@ -278,6 +298,22 @@ def copyright_editor(page, app, cli, root, test_clipboard=False):
     page.locator("#reset").click()
 
 
+def expand_recipe_fields(page):
+    for details in page.locator("#editor-advanced, #editor-variants .variant-options").all():
+        if details.get_attribute("open") is None:
+            details.locator("summary").click()
+
+
+def new_recipe(page):
+    page.locator("#editor-new").click()
+    expand_recipe_fields(page)
+
+
+def add_variant(page):
+    page.locator("#editor-add").click()
+    expand_recipe_fields(page)
+
+
 def editor_dialog(page, app, button_id, path=None):
     button = page.locator("#" + button_id)
     button.click()
@@ -286,6 +322,8 @@ def editor_dialog(page, app, button_id, path=None):
     expect(button).to_be_enabled(timeout=15000)
     if path is not None:
         expect(page.locator("#editor-file-status")).to_contain_text(path.name, timeout=15000)
+        if button_id == "editor-open":
+            expand_recipe_fields(page)
 
 
 def editor_export(page, cli, recipe, source, dest, folders):
@@ -320,11 +358,29 @@ def recipe_editor(page, app, cli, root):
     dest = root / "Ordnerexport"
     page.locator("#source").fill(str(album))
     page.locator("#output").fill(str(dest))
-    page.locator("#recipe").select_option("editor")
+    page.locator("#recipe").select_option("sizes")
     expect(page.locator("#recipe-editor")).to_be_visible()
-    page.locator("#editor-new").click()
     variants = page.locator(".editor-variant")
-    expect(variants).to_have_count(1)
+    expect(variants).to_have_count(4)
+    assert [v.locator(".variant-width").input_value() for v in variants.all()] == ["256", "128", "64", "32"]
+    # Moving from an edited size template to a second edited template must keep both drafts.
+    selector = page.locator("#recipe")
+    variants.first.locator(".variant-width").fill("384")
+    selector.select_option("copyright")
+    page.locator("#editor-copyright-value").fill("Studio Nord")
+    widths_draft = selector.locator("optgroup option").filter(has_text="Vier Breiten")
+    selector.select_option(widths_draft.get_attribute("value"))
+    expect(variants.first.locator(".variant-width")).to_have_value("384")
+    copyright_draft = selector.locator("optgroup option").filter(has_text="Copyright")
+    selector.select_option(copyright_draft.get_attribute("value"))
+    expect(page.locator("#editor-copyright-value")).to_have_value("Studio Nord")
+    selector.select_option("sizes")
+    expect(variants.first.locator(".variant-width")).to_have_value("256")
+    # Compose two outputs from the example. Edits detach from the template.
+    for _ in range(2):
+        variants.last.locator(".variant-remove").click()
+    expect(page.locator("#recipe")).to_have_value("editor")
+    expand_recipe_fields(page)
     page.locator("#editor-preserve").uncheck()
     template = "{name}_{original_width}x{original_height}_{width}x{height}"
     name = page.locator("#editor-name")
@@ -334,32 +390,30 @@ def recipe_editor(page, app, cli, root):
     expect(name).to_have_value(template)
 
     folders = ["Web groß", "Mini"]
-    for i, (folder, width) in enumerate(zip(folders, ["256", "128"])):
-        if i:
-            page.locator("#editor-add").click()
+    for i, (folder, mode, size) in enumerate(zip(folders, ["width", "height"], ["256", "96"])):
         variant = variants.nth(i)
         variant.locator(".variant-folder").fill(folder)
         variant.locator(".variant-format").select_option("png")
-        variant.locator(".variant-mode").select_option("width")
-        variant.locator(".variant-width").fill(width)
+        variant.locator(".variant-mode").select_option(mode)
+        variant.locator(".variant-" + mode).fill(size)
 
-    page.locator("#editor-add").click()
+    add_variant(page)
     expect(variants).to_have_count(3)
     variants.last.locator(".variant-remove").click()
     expect(variants).to_have_count(2)
 
-    # Preview the unsaved draft, then invalidate it with an unusable width.
+    # Preview the unsaved draft, then invalidate it with an unusable height.
     preview(page)
     expect(page.locator("#rows .dest")).to_have_text([
         str(Path("Web groß/motiv_512x384_256x192.png")), str(Path("Mini/motiv_512x384_128x96.png"))])
-    width = variants.nth(1).locator(".variant-width")
-    width.fill("0")
+    height = variants.nth(1).locator(".variant-height")
+    height.fill("0")
     for control in ("run", "preview", "editor-save"):
         expect(page.locator("#" + control)).to_be_disabled()
     expect(page.locator("#rows tr")).to_have_count(0)
-    width.fill("128")
+    height.fill("96")
     editor_dialog(page, app, "editor-save")  # Cancel the native Save As dialog.
-    expect(width).to_have_value("128")
+    expect(height).to_have_value("96")
     assert not list(root.glob("*.json"))
 
     saved = root / "Eigene Größen.json"
@@ -369,15 +423,17 @@ def recipe_editor(page, app, cli, root):
     assert settings["schema_version"] == 1 and settings["name"] == template
     assert settings["preserve_folders"] is False
     assert [v["folder"] for v in settings["outputs"]] == folders
+    assert [v["resize"]["size"] for v in settings["outputs"]] == [
+        {"mode": "width", "width": 256}, {"mode": "height", "height": 96}]
     editor_export(page, cli, saved, album, dest, folders)
 
     # Generate a second recipe only after returning to an empty editor and
     # reopening the previously saved file through the native file chooser.
-    page.locator("#editor-new").click()
+    new_recipe(page)
     expect(variants).to_have_count(1)
     editor_dialog(page, app, "editor-open", saved)
     expect(name).to_have_value(template)
-    expect(width).to_have_value("128")
+    expect(height).to_have_value("96")
     expect(variants.nth(0).locator(".variant-width")).to_have_value("256")
     expect(page.locator("#editor-preserve")).not_to_be_checked()
     dest = root / "Archivexport"
@@ -428,7 +484,7 @@ def jpeg_editor(page, app, cli, root):
     original = photo.read_bytes()
     page.locator("#source").fill(str(album))
     page.locator("#output").fill(str(dest))
-    page.locator("#editor-new").click()
+    new_recipe(page)
     variant = page.locator(".editor-variant").first
     fmt, mode, quality = [variant.locator(".variant-" + suffix) for suffix in ("format", "mode", "quality")]
     fmt.select_option("jpg")
@@ -470,7 +526,7 @@ def jpeg_editor(page, app, cli, root):
     expect(quality).to_have_value("51")
     expect(page.locator("#editor-file-status")).to_contain_text("Ungespeicherte Änderungen")
     assert json.loads(saved.read_bytes())["outputs"][0]["quality"] == 64
-    page.locator("#editor-new").click()
+    new_recipe(page)
     expect(fmt).to_have_value("png")
     expect(mode).to_have_value("original")
 
@@ -520,7 +576,7 @@ def pixel_exact_png(page, app, cli, root):
     compare(PROJECT / "examples/kleinste-pixelgleiche-png.json", direct, [exact])
 
     page.locator("#recipe").select_option("editor")
-    page.locator("#editor-new").click()
+    new_recipe(page)
     variants = page.locator(".editor-variant")
     first = variants.first
     fmt, preset = first.locator(".variant-format"), first.locator(".variant-preset")
@@ -534,19 +590,19 @@ def pixel_exact_png(page, app, cli, root):
     fmt.select_option("")  # Source format; native planning checks that it is PNG.
     preset.select_option(exact)
     first.locator(".variant-folder").fill("Automatisch")
-    page.locator("#editor-add").click()
+    add_variant(page)
     variants.last.locator(".variant-preset").select_option(rgba)
     variants.last.locator(".variant-folder").fill("Vier Kanäle")
     variants.last.locator(".variant-mode").select_option("width")
     variants.last.locator(".variant-width").fill("48")
     variants.last.locator(".variant-filter").select_option("nearest")
-    page.locator("#editor-add").click()
+    add_variant(page)
     variants.last.locator(".variant-preset").select_option(fast)
     variants.last.locator(".variant-folder").fill("Schnell")
     saved = root / "Drei PNG-Varianten.json"
     editor_dialog(page, app, "editor-save", saved)
     assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba, fast]
-    page.locator("#editor-new").click()
+    new_recipe(page)
     editor_dialog(page, app, "editor-open", saved)
     expect(first.locator(".variant-preset")).to_have_value(exact)
     expect(variants.nth(1).locator(".variant-preset")).to_have_value(rgba)
@@ -592,11 +648,11 @@ def mixed_resize_filters(page, app, cli, root):
 
     sizes = [(64, "lanczos3"), (128, "smooth"), (256, "smooth")]
     page.locator("#recipe").select_option("editor")
-    page.locator("#editor-new").click()
+    new_recipe(page)
     variants = page.locator(".editor-variant")
     for i, (width, mode) in enumerate(sizes):
         if i:
-            page.locator("#editor-add").click()
+            add_variant(page)
         variant = variants.nth(i)
         variant.locator(".variant-folder").fill(f"PNG-{width}")
         variant.locator(".variant-preset").select_option("fast_rgba")
@@ -610,7 +666,7 @@ def mixed_resize_filters(page, app, cli, root):
     editor_dialog(page, app, "editor-save", recipe)
     outputs = json.loads(recipe.read_bytes())["outputs"]
     assert [(v["resize"]["size"]["width"], v["resize"].get("resampling", "smooth")) for v in outputs] == sizes
-    page.locator("#editor-new").click()
+    new_recipe(page)
     editor_dialog(page, app, "editor-open", recipe)
     expect(variants).to_have_count(len(sizes))
     for variant, (width, mode) in zip(variants.all(), sizes, strict=True):
@@ -669,7 +725,7 @@ def editor_output_options(page, app, cli, root):
 
     page.locator("#source").fill(str(album))
     page.locator("#recipe").select_option("editor")
-    page.locator("#editor-new").click()
+    new_recipe(page)
     use_input = page.locator("#editor-use-input-folder")
     skip = page.locator("#editor-skip-if-larger")
     action = page.locator("#editor-original-action")
@@ -710,7 +766,7 @@ def editor_output_options(page, app, cli, root):
     folders = ["Wie im Rezept", "Immer schreiben", "Groessere auslassen"]
     for i, (name, override) in enumerate(zip(folders, ["", "false", "true"], strict=True)):
         if i:
-            page.locator("#editor-add").click()
+            add_variant(page)
         variant = variants.nth(i)
         variant.locator(".variant-folder").fill(name)
         variant.locator(".variant-mode").select_option("width")
@@ -724,7 +780,7 @@ def editor_output_options(page, app, cli, root):
     assert settings["original_action"] == "delete"
     assert [v.get("skip_if_larger") for v in settings["outputs"]] == [None, False, True]
     assert "skip_if_larger" not in settings["outputs"][0]
-    page.locator("#editor-new").click()
+    new_recipe(page)
     editor_dialog(page, app, "editor-open", saved)
     expect(use_input).to_be_checked()
     expect(skip).to_be_checked()
@@ -874,6 +930,22 @@ def exact_export_sizes(page, cli, root):
         choose(page, recipe, dest)
         expect(page.locator("#size-totals")).to_be_hidden()
         rows = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+        estimate = page.locator("#estimate-result")
+        expect(estimate).to_be_empty()
+        page.locator("#estimate").click()
+        total = case * variant_count
+        expect(estimate).to_have_text(
+            f"Gemessen für 1 Quelle. {byte_label(before)} → {byte_label(total)} · {change_label(before, total)}",
+            timeout=30000,
+        )
+        assert not dest.exists() and photo.stat().st_size == before
+        # A changed plan must discard the measurement immediately, even before a new preview.
+        page.locator("#output").fill(str(directory / "Alternatives Ziel"))
+        expect(page.locator("#size-estimate")).to_be_hidden()
+        expect(estimate).to_be_empty()
+        expect(page.locator("#run")).to_be_disabled()
+        page.locator("#output").fill(str(dest))
+        preview(page)
         page.locator("#run").click()
         expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
         report = invoke(cli, "run", *args, ref)
@@ -890,6 +962,8 @@ def exact_export_sizes(page, cli, root):
         # A repeat encounters only occupied destinations. None are new output bytes.
         preview(page)
         expect(page.locator("#size-totals")).to_be_hidden()
+        page.locator("#estimate").click()
+        expect(estimate).to_contain_text("Alle gemessenen Varianten würden übersprungen.")
         page.locator("#run").click()
         expect(page.get_by_text("Übersprungen", exact=True)).to_have_count(variant_count)
         check_size_display(page, 0, [(before, None)] * variant_count)
@@ -1079,10 +1153,21 @@ def filtered_sources(page, app, cli, root):
 
     for name, source in [("Ordner", album), ("ZIP", archive)]:
         dest = root / name
-        page.locator("#source").fill(str(source))
+        if source == archive:
+            page.locator("#add-files").click()
+            native_files("windows_choose_files.ps1", app.pid, source)
+            field = page.locator("#source")
+            expect(field).to_have_value(re.compile(r"\.zip$", re.IGNORECASE))
+            assert Path(field.input_value()).samefile(source)
+        else:
+            page.locator("#source").fill(str(source))
         configure(page, recipe, dest)
         expect(format_filter).to_have_value("")
-        boxes = choices(originals, originals, source)
+        for direction in ("ascending", "descending"):
+            sort_sources(page, "size", direction)
+            boxes = choices(originals, originals, source)
+            sizes = [path.stat().st_size for path in boxes]
+            assert sizes == sorted(sizes, reverse=direction == "descending")
         boxes[broken].uncheck()
         format_filter.select_option("png")
         boxes = choices(pngs, [north, south, third], source)
@@ -1502,6 +1587,7 @@ def main():
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
+            check_workspace_layout(page)
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")
             mixed_resize_filters(page, process, args.cli.resolve(), root / "Skalierungsfilter")

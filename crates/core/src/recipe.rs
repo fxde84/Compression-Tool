@@ -605,6 +605,7 @@ impl SourceReader {
 
 struct Entry {
     dates: FileDates,
+    input_bytes: u64,
     path: PathBuf,
     relative: PathBuf,
     member: Option<String>,
@@ -714,13 +715,13 @@ fn folder_entries(
                     pending.push(path);
                 }
             } else if include_file && ty.is_file() && is_recipe_image(&path) {
+                let metadata = item
+                    .metadata()
+                    .with_context(|| format!("Dateiangaben lesen: {}", path.display()))?;
                 entries.push(Entry {
+                    input_bytes: metadata.len(),
                     dates: if need_dates {
-                        FileDates::from_metadata(
-                            &item.metadata().with_context(|| {
-                                format!("Dateiangaben lesen: {}", path.display())
-                            })?,
-                        )
+                        FileDates::from_metadata(&metadata)
                     } else {
                         FileDates::default()
                     },
@@ -784,6 +785,7 @@ fn zip_entries(
             relative.display()
         );
         entries.push(Entry {
+            input_bytes: item.size(),
             dates: if need_dates {
                 FileDates::from_zip(&mut zip, i, &file)
                     .with_context(|| format!("Dateiangaben im ZIP lesen: {member}"))?
@@ -872,6 +874,7 @@ fn container_entries(
 #[derive(Serialize)]
 pub struct RecipeSourceRow {
     pub name: String,
+    pub input_bytes: u64,
     pub selection_key: String,
     pub source: PathBuf,
     pub archive_member: Option<String>,
@@ -901,6 +904,7 @@ pub fn list_recipe_sources(
             return Ok(None);
         }
         rows.push(RecipeSourceRow {
+            input_bytes: entry.input_bytes,
             selection_key: recipe_source_selection_key(
                 input,
                 &entry.path,
@@ -942,6 +946,7 @@ fn file_entries(files: &[PathBuf], need_dates: bool, cancelled: &AtomicBool) -> 
         );
         if seen.insert(job::path_key(&path)?) {
             entries.push(Entry {
+                input_bytes: metadata.len(),
                 relative: path.file_name().context("Dateiname fehlt")?.into(),
                 dates: if need_dates {
                     FileDates::from_metadata(&metadata)
@@ -1180,6 +1185,10 @@ mod tests {
                 .context("Quellensuche abgebrochen")?;
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].name, "Motiv.PNG");
+            assert_eq!(
+                rows[0].input_bytes,
+                b"not decoded during discovery".len() as u64
+            );
             assert_eq!(rows[0].selection_key, "Motiv.PNG");
             assert_eq!(rows[0].source, input.join("Motiv.PNG"));
             assert!(rows[0].archive_member.is_none());
@@ -1217,6 +1226,10 @@ mod tests {
         fs::write(&archive, bytes)?;
         let rows = list_recipe_sources(&recipe, &archive, &output, &cancel)?.unwrap();
         assert_eq!(rows.len(), 3);
+        assert!(
+            rows.iter().all(|row| row.input_bytes
+                == b"image contents are not needed for discovery".len() as u64)
+        );
         assert!(rows.iter().any(|r| r.selection_key == "./Album/Bild.png"));
         let select = |keys: &[String], need_dates| {
             container_entries(

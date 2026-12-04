@@ -32,7 +32,7 @@ pub use xmp::report::{
 pub use copyright::{CopyrightAction, CopyrightChange, CopyrightEdit, CopyrightMode};
 pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
-    PlanningFailures, SizeTotals, plan_job, plan_job_cancellable, run_job,
+    PlanningFailures, SizeEstimate, SizeTotals, plan_job, plan_job_cancellable, run_job,
     run_job_with_diagnostics, run_job_with_output_digests, run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
@@ -717,16 +717,25 @@ enum Publication<'a> {
     Normal,
     WithDigest,
     Replacement(&'a mut NamedTempFile),
+    Measure { replacing: bool },
 }
 
 impl Publication<'_> {
+    fn replaces_original(&self) -> bool {
+        matches!(
+            self,
+            Self::Replacement(_) | Self::Measure { replacing: true }
+        )
+    }
+
     fn should_skip(&self, plan: &Plan) -> Result<bool> {
-        Ok(!matches!(self, Self::Replacement(_))
+        Ok(!self.replaces_original()
             && (plan.destination_exists || entry_exists(&plan.destination)?))
     }
 
     fn output_digest(&self, bytes: &[u8]) -> Option<[u8; 32]> {
-        (!matches!(self, Self::Normal)).then(|| Sha256::digest(bytes).into())
+        matches!(self, Self::WithDigest | Self::Replacement(_))
+            .then(|| Sha256::digest(bytes).into())
     }
 }
 
@@ -844,6 +853,9 @@ fn publish_or_skip(
             output_bytes: Some(bytes.len()),
             ..skipped(plan.clone())
         }));
+    }
+    if matches!(publication, Publication::Measure { .. }) {
+        return Ok(None);
     }
     let destination = &plan.destination;
     if let Publication::Replacement(file) = publication {

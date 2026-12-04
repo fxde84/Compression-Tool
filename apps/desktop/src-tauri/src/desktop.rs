@@ -262,7 +262,7 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
     if paths.is_empty() {
         return Err("Bitte mindestens eine Quelle wählen.".into());
     }
-    let mut keys = Vec::with_capacity(paths.len());
+    let mut images = Vec::with_capacity(paths.len());
     for path in &paths {
         let info = path
             .metadata()
@@ -288,9 +288,12 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
         let canonical = path
             .canonicalize()
             .map_err(|error| format!("Bildpfad prüfen: {}: {error}", path.display()))?;
-        keys.push(canonical.to_string_lossy().to_lowercase());
+        images.push(json!({
+            "selection_key": canonical.to_string_lossy().to_lowercase(),
+            "input_bytes": info.len(),
+        }));
     }
-    Ok(json!(keys))
+    Ok(json!(images))
 }
 
 #[tauri::command]
@@ -405,6 +408,29 @@ async fn preview(
     let view = json!({"id":id, "plan":&plan, "source_keys":source_keys});
     session.preview = Some(plan);
     Ok(view)
+}
+
+#[tauri::command]
+async fn estimate_size(
+    id: u64,
+    state: State<'_, SharedSession>,
+) -> Result<compression_core::SizeEstimate, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let plan = state
+        .lock()
+        .unwrap()
+        .begin_export(id, cancel.clone())
+        .ok_or("Bitte die Vorschau neu erstellen.")?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let result = plan.estimate_size(&cancel);
+        (plan, result)
+    })
+    .await;
+    let mut session = state.lock().unwrap();
+    session.active = None;
+    let (plan, estimate) = result.map_err(|error| error.to_string())?;
+    session.preview = Some(plan);
+    estimate.map_err(|error| format!("{error:#}"))
 }
 
 #[tauri::command]
@@ -569,7 +595,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, export, comparison_image, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { createRecipeEditor, pngPresets, resamplingFilters, type OriginalAction } from "./editor";
+import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createImageComparison } from "./comparison";
 import "./style.css";
 
@@ -42,11 +42,13 @@ interface Preview {
 }
 interface SourceRow {
   selection_key: string;
+  input_bytes: number;
   name: string;
   source: string;
   archive_member?: string | null;
 }
-type SortColumn = "name" | "path";
+const sortColumns = ["name", "path", "size"] as const;
+type SortColumn = typeof sortColumns[number];
 interface SizeChange {
   delta_bytes: number;
   delta_percent: number | null;
@@ -140,10 +142,11 @@ const reasons: Record<string, string> = {
   cancelled: "Auftrag abgebrochen.",
 };
 let reviewed: Preview | undefined;
-let phase: "idle" | "preview" | "export" = "idle";
+let phase: "idle" | "preview" | "estimate" | "export" = "idle";
+let cancelRecipeRead: (() => void) | undefined;
 let picking = false;
 let logAvailable = false;
-const selectedFiles = new Map<string, string>();
+const selectedFiles = new Map<string, SourceRow>();
 let readingClipboard = false;
 let sourceRows: SourceRow[] = [];
 const uncheckedSources = new Set<string>();
@@ -182,8 +185,49 @@ button("open-log").onclick = async () => {
   catch (error) { logUiError(error); notice(String(error)); }
 };
 
-function usesEditor() {
-  return recipe.value === "editor" || recipe.value === "copyright";
+let linkedRecipeRequest = 0;
+let linkedRecipePath = "";
+let linkedRecipeTimer: number | undefined;
+
+function currentRecipeReady() {
+  return editor.valid && (recipe.value !== "custom" ||
+    (!!linkedRecipePath && linkedRecipePath === input("file").value.trim()));
+}
+
+function showRecipeMode() {
+  const linked = recipe.value === "custom";
+  el("custom").hidden = !linked;
+  el("custom-status").hidden = true;
+  el("recipe-editor").hidden = linked;
+  linkedRecipeRequest++;
+  linkedRecipePath = "";
+  window.clearTimeout(linkedRecipeTimer);
+}
+
+function refreshLinkedRecipe(delay = 0) {
+  showRecipeMode();
+  const path = input("file").value.trim();
+  recipeSettingsChanged();
+  if (!path) return;
+  const request = linkedRecipeRequest;
+  const status = el("custom-status");
+  status.hidden = false;
+  status.textContent = "Rezept wird gelesen …";
+  const load = async () => {
+    try {
+      const loaded = await readEditorRecipe(path);
+      if (request !== linkedRecipeRequest) return;
+      editor.setFile(path, loaded);
+      linkedRecipePath = path;
+      el("recipe-editor").hidden = false;
+      status.hidden = true;
+      recipeSettingsChanged();
+    } catch (error) {
+      if (request === linkedRecipeRequest) status.textContent = String(error);
+    }
+  };
+  if (delay) linkedRecipeTimer = window.setTimeout(load, delay);
+  else void load();
 }
 function selectedCompletion(): CompletionActions {
   return {
@@ -219,13 +263,15 @@ function resetCompletionSelection() {
 function controls() {
   const busy = phase !== "idle" || picking;
   el<HTMLFieldSetElement>("settings").disabled = busy;
+  el<HTMLFieldSetElement>("job-settings").disabled = busy;
+  el<HTMLFieldSetElement>("destination-settings").disabled = busy;
   el<HTMLFieldSetElement>("editor-settings").disabled = busy;
   el<HTMLFieldSetElement>("source-settings").disabled = busy;
   button("preview").disabled =
     busy || !sourceRows.some(isIncluded) ||
-    (recipe.value === "custom" && !input("file").value.trim()) ||
-    (usesEditor() && !editor.valid);
+    !currentRecipeReady();
   button("run").disabled = busy || !reviewed;
+  button("estimate").disabled = busy || !reviewed;
   button("reset").disabled =
     busy || !(selectedFiles.size || input("source").value || input("output").value || input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
       el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length);
@@ -249,6 +295,8 @@ function showError(error: unknown) {
 function resetView() {
   comparison.close();
   reviewed = undefined;
+  el("size-estimate").hidden = true;
+  el("estimate-result").textContent = "";
   table.replaceChildren();
   el("view-title").textContent = "Exportvorschau";
   el("summary").textContent = "Vorschau ausstehend";
@@ -266,8 +314,8 @@ function showSources() {
   input("source").hidden = count > 0;
   el("file-selection").hidden = count === 0;
   el("output-hint").textContent = count > 0
-    ? "Ohne Zielauswahl liegt „Export“ neben dem ersten Bild. Rezepte mit „Eingabeordner verwenden“ benötigen bei Bildern aus verschiedenen Ordnern einen Zielordner."
-    : "Ohne Auswahl wird „Export“ bei der Quelle verwendet. Rezepte mit „Eingabeordner verwenden“ schreiben direkt dort.";
+    ? "Standardziel ist „Export“ neben dem ersten Bild, sofern das Rezept kein anderes Ziel vorgibt."
+    : "Standardziel ist „Export“ bei der Quelle, sofern das Rezept kein anderes Ziel vorgibt.";
   refreshSourceList();
 }
 function setSource(path: string) {
@@ -281,16 +329,18 @@ function setSource(path: string) {
 }
 async function selectPaths(paths: string[], allowContainer: boolean) {
   if (!paths.length) return;
-  const keys = await invoke<string[] | "container">("classify_sources", { paths });
-  if (keys === "container") {
+  const images = await invoke<Pick<SourceRow, "selection_key" | "input_bytes">[] | "container">("classify_sources", { paths });
+  if (images === "container") {
     if (allowContainer) setSource(paths[0]);
     else notice("Bitte im Explorer eine oder mehrere Bilddateien kopieren.");
     return;
   }
   const count = selectedFiles.size;
   if (!count) resetSourceSelection();
-  for (const [i, key] of keys.entries()) {
-    if (!selectedFiles.has(key)) selectedFiles.set(key, paths[i]);
+  for (const [i, { selection_key, input_bytes }] of images.entries()) {
+    if (!selectedFiles.has(selection_key)) {
+      selectedFiles.set(selection_key, sourceRow(paths[i], selection_key, input_bytes));
+    }
   }
   if (selectedFiles.size === count) return;
   const replaced = !!input("source").value.trim();
@@ -312,18 +362,18 @@ async function pick(action: () => Promise<void>) {
     controls();
   }
 }
-function browse(kind: "folder" | "zip" | "file" | "output" | "images") {
+function browse(kind: "folder" | "file" | "output" | "images") {
   return pick(async () => {
     if (kind === "images") {
       const paths = await open({
-        title: "Bilddateien hinzufügen",
+        title: "Bilder oder ein ZIP-Archiv wählen",
         multiple: true,
         filters: [{
-          name: "Bilddateien",
-          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif"],
+          name: "Bilder und ZIP-Archive",
+          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "zip"],
         }],
       });
-      if (paths) await selectPaths(paths, false);
+      if (paths) await selectPaths(paths, true);
       return;
     }
     const directory = kind === "folder" || kind === "output";
@@ -332,24 +382,16 @@ function browse(kind: "folder" | "zip" | "file" | "output" | "images") {
       multiple: false,
       title: {
         folder: "Quellordner wählen",
-        zip: "ZIP-Archiv wählen",
         file: "Rezeptdatei wählen",
         output: "Zielordner wählen",
       }[kind],
-      filters: directory
-        ? undefined
-        : [
-            {
-              name: kind === "zip" ? "ZIP-Archiv" : "JSON-Rezept",
-              extensions: [kind === "zip" ? "zip" : "json"],
-            },
-          ],
+      filters: directory ? undefined : [{ name: "JSON-Rezept", extensions: ["json"] }],
     });
     if (path) {
-      if (kind === "folder" || kind === "zip") setSource(path);
+      if (kind === "folder") setSource(path);
       else {
         input(kind).value = path;
-        recipeSettingsChanged();
+        input(kind).dispatchEvent(new Event("input"));
       }
     }
   });
@@ -413,8 +455,9 @@ function renderSourceRows() {
   if (sortOrder) {
     const { column, ascending } = sortOrder;
     ordered.sort((a, b) => {
-      const byName = column === "name" ? collator.compare(a.name, b.name) : 0;
-      const order = byName || collator.compare(a.source, b.source) ||
+      const byColumn = column === "size" ? a.input_bytes - b.input_bytes
+        : column === "name" ? collator.compare(a.name, b.name) : 0;
+      const order = byColumn || collator.compare(a.source, b.source) ||
         collator.compare(a.archive_member ?? "", b.archive_member ?? "");
       return ascending ? order : -order;
     });
@@ -429,18 +472,25 @@ function renderSourceRows() {
     choice.setAttribute("aria-label", entry.archive_member ?? entry.source);
     const label = document.createElement("label");
     label.className = "source-choice";
-    label.append(choice, entry.name);
+    label.title = entry.name;
+    label.append(choice, part("span", entry.name));
     row.insertCell().append(label);
     const path = row.insertCell();
+    const sourcePath = displayPath(entry.source);
+    path.title = entry.archive_member ? sourcePath + "\n" + entry.archive_member : sourcePath;
     if (entry.archive_member) {
-      path.append(part("span", entry.source, "archive-path"), part("span", entry.archive_member, "archive-member"));
+      path.append(part("span", sourcePath, "archive-path"), part("span", entry.archive_member, "archive-member"));
     } else {
-      path.textContent = entry.source;
+      path.textContent = sourcePath;
     }
+    const size = row.insertCell();
+    size.className = "source-bytes";
+    size.title = bytes(entry.input_bytes);
+    size.textContent = compactBytes(entry.input_bytes);
     rows.append(row);
   }
   el("source-rows").replaceChildren(rows);
-  for (const column of ["name", "path"] as const) {
+  for (const column of sortColumns) {
     const control = button("sort-" + column);
     const header = control.closest("th")!;
     if (sortOrder?.column === column) {
@@ -462,10 +512,16 @@ function setSourceRows(rows: SourceRow[], message?: string, error = false) {
   controls();
 }
 
-function sourceRow(path: string, selection_key: string, archive_member?: string): SourceRow {
-  const source = displayPath(path);
+function compactBytes(value: number) {
+  if (value < 1024) return integers.format(value) + " B";
+  if (value < 1048576) return percentages.format(value / 1024) + " KiB";
+  if (value < 1073741824) return percentages.format(value / 1048576) + " MiB";
+  return percentages.format(value / 1073741824) + " GiB";
+}
+
+function sourceRow(source: string, selection_key: string, input_bytes: number, archive_member?: string): SourceRow {
   const fullName = archive_member ?? source;
-  return { name: fullName.split(/[\\/]/).pop() || fullName, source, selection_key, archive_member };
+  return { name: fullName.split(/[\\/]/).pop() || fullName, source, selection_key, input_bytes, archive_member };
 }
 
 function cancelSourceScan(request: number) {
@@ -476,11 +532,7 @@ function cancelSourceScan(request: number) {
 }
 
 function recipeOptions() {
-  return {
-    selection: usesEditor() ? "editor" : recipe.value,
-    file: recipe.value === "custom" ? input("file").value.trim() || null : null,
-    draft: usesEditor() ? editor.draft : null,
-  };
+  return { selection: "editor", draft: editor.draft };
 }
 
 function refreshSourceList(delay = 0) {
@@ -488,18 +540,15 @@ function refreshSourceList(delay = 0) {
   window.clearTimeout(listTimer);
   const path = input("source").value.trim();
   const options = {
-    request, input: path, ...recipeOptions(),
+    request, input: path, ...(currentRecipeReady() ? recipeOptions() : { selection: "original" }),
     output: input("output").value.trim() || null,
   };
-  el("source-list").hidden = !path && !selectedFiles.size;
+  const hasSources = Boolean(path || selectedFiles.size);
+  el("dropzone").classList.toggle("has-sources", hasSources);
+  el("source-list").hidden = !hasSources;
   if (!path || selectedFiles.size) {
     cancelSourceScan(request);
-    setSourceRows(Array.from(selectedFiles, ([key, raw]) => sourceRow(raw, key)));
-    return;
-  }
-  if (usesEditor() && !editor.valid) {
-    cancelSourceScan(request);
-    setSourceRows([], "Zum Lesen der Quellen bitte die Rezeptangaben vervollständigen.");
+    setSourceRows(Array.from(selectedFiles.values()));
     return;
   }
   setSourceRows([], "Quellen werden gelesen …");
@@ -562,6 +611,7 @@ function showCopyright(cell: HTMLElement, change: CopyrightChange | undefined, s
   else cell.append(block);
 }
 function showPlan(view: Preview, restrictedContainer: boolean) {
+  el("size-estimate").hidden = false;
   const base = view.plan.output_root;
   el("base").textContent = "Zielordner · " + displayPath(base);
   el("base").hidden = false;
@@ -579,7 +629,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   for (const [index, group] of view.plan.inputs.entries()) {
     const first = group.outputs[0];
     if (!restrictedContainer && view.source_keys && first) {
-      plannedSources.push(sourceRow(first.source, view.source_keys[index], first.archive_member));
+      plannedSources.push(sourceRow(first.source, view.source_keys[index], first.input_bytes, first.archive_member));
     }
     actions.add(actionNames[group.original_action]);
     for (const p of group.outputs) {
@@ -644,9 +694,24 @@ async function preview() {
   el("summary").textContent = "Vorschau wird berechnet …";
   controls();
   try {
+    // A linked JSON file may have changed on disk since the last preview.
+    // Capture one snapshot for the editor and the plan that export will use.
+    if (recipe.value === "custom") {
+      const path = input("file").value.trim();
+      const loaded = await Promise.race([
+        readEditorRecipe(path),
+        new Promise<null>(resolve => { cancelRecipeRead = () => resolve(null); }),
+      ]);
+      cancelRecipeRead = undefined;
+      if (loaded === null) {
+        el("summary").textContent = "Vorschau abgebrochen";
+        return;
+      }
+      editor.setFile(path, loaded);
+    }
     const view = await invoke<Preview>("preview", {
       input: input("source").value.trim(),
-      files: selectedFiles.size ? active.map(row => selectedFiles.get(row.selection_key)!) : null,
+      files: selectedFiles.size ? active.map(row => row.source) : null,
       includedSources: restrictedContainer ? active.map(row => row.selection_key) : null,
       ...recipeOptions(),
       output: input("output").value.trim() || null,
@@ -659,6 +724,7 @@ async function preview() {
     if (restrictedContainer) refreshSourceList();
     el("summary").textContent = "Keine ausführbare Vorschau";
   } finally {
+    cancelRecipeRead = undefined;
     phase = "idle";
     controls();
   }
@@ -666,6 +732,35 @@ async function preview() {
 function bytes(value: number) {
   return integers.format(value) + " Byte";
 }
+
+button("estimate").onclick = async () => {
+  if (!reviewed || phase !== "idle") return;
+  const { id } = reviewed;
+  phase = "estimate";
+  button("cancel").disabled = false;
+  const result = el("estimate-result");
+  result.textContent = "Varianten werden zur Größenmessung im Arbeitsspeicher erzeugt …";
+  controls();
+  try {
+    const estimate = await invoke<{
+      sampled_sources: number; total_sources: number; sample_only: boolean; totals: SizeTotals;
+    }>("estimate_size", { id });
+    if (reviewed?.id !== id) return;
+    const { sampled_sources: measured, total_sources: total, totals } = estimate;
+    const label = measured === total
+      ? "Gemessen für " + (total === 1 ? "1 Quelle" : total + " Quellen")
+      : (estimate.sample_only ? "Nur Stichprobe" : "Hochrechnung") + " · " + measured + " von " + total + " Quellen gemessen";
+    const sizes = totals.input_bytes
+      ? bytes(totals.input_bytes) + " → " + bytes(totals.output_bytes) + " · " + sizeDifference(totals)
+      : "Alle gemessenen Varianten würden übersprungen.";
+    result.textContent = label + ". " + sizes;
+  } catch (error) {
+    if (reviewed?.id === id) result.textContent = String(error);
+  } finally {
+    phase = "idle";
+    controls();
+  }
+};
 
 function sizeDifference(change: SizeChange) {
   const difference = bytes(Math.abs(change.delta_bytes));
@@ -860,6 +955,7 @@ async function run() {
   const id = reviewed.id;
   const actions = selectedCompletion();
   reviewed = undefined;
+  el("size-estimate").hidden = true;
   phase = "export";
   button("cancel").disabled = false;
   meter.max = table.rows.length;
@@ -900,7 +996,10 @@ async function run() {
   }
 }
 
-const editor = createRecipeEditor(() => recipeSettingsChanged(250), pick);
+const editor = createRecipeEditor(() => recipeSettingsChanged(250), pick, () => {
+  recipe.value = "editor";
+  showRecipeMode();
+});
 
 for (const id of ["thread-limit", "ram-limit"]) input(id).addEventListener("input", resetView);
 
@@ -908,7 +1007,8 @@ el("completion-options").addEventListener("change", () => {
   showCompletionSelection();
   controls();
 });
-for (const id of ["source", "file", "output"]) {
+input("file").addEventListener("input", () => refreshLinkedRecipe(250));
+for (const id of ["source", "output"]) {
   input(id).addEventListener("input", () => {
     if (id === "source") resetSourceSelection();
     recipeSettingsChanged(250);
@@ -927,19 +1027,21 @@ el("source-rows").addEventListener("change", event => {
   updateSourceCounts();
   resetView();
 });
-for (const column of ["name", "path"] as const) {
+for (const column of sortColumns) {
   button("sort-" + column).onclick = () => {
     sortOrder = { column, ascending: sortOrder?.column !== column || !sortOrder.ascending };
     renderSourceRows();
   };
 }
 recipe.addEventListener("change", () => {
-  el("custom").hidden = recipe.value !== "custom";
-  el("recipe-editor").hidden = !usesEditor();
-  if (usesEditor()) editor.selectMode(recipe.value === "copyright" ? "copyright" : "editor");
-  recipeSettingsChanged();
+  editor.selectTemplate(recipe.value);
+  if (recipe.value === "custom") refreshLinkedRecipe();
+  else {
+    showRecipeMode();
+    recipeSettingsChanged();
+  }
 });
-for (const kind of ["folder", "zip", "file", "output"] as const) {
+for (const kind of ["folder", "file", "output"] as const) {
   button(kind === "file" || kind === "output" ? "browse-" + kind : kind).onclick = () => browse(kind);
 }
 button("add-files").onclick = () => browse("images");
@@ -951,8 +1053,8 @@ button("reset").onclick = () => {
   sortOrder = undefined;
   for (const id of ["source", "output", "file", "thread-limit", "ram-limit"]) input(id).value = "";
   recipe.value = "original";
-  el("custom").hidden = true;
-  el("recipe-editor").hidden = true;
+  editor.selectTemplate("original");
+  showRecipeMode();
   showSources();
   resetView();
   input("source").focus();
@@ -986,6 +1088,10 @@ button("preview").onclick = preview;
 button("run").onclick = run;
 button("cancel").onclick = async () => {
   button("cancel").disabled = true;
+  if (cancelRecipeRead) {
+    cancelRecipeRead();
+    return;
+  }
   try {
     await invoke("cancel");
   } catch (error) {

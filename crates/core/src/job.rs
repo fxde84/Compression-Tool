@@ -16,6 +16,8 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod estimate;
+pub use estimate::SizeEstimate;
 mod scheduler;
 use scheduler::{JobUsage, Reservation};
 
@@ -593,8 +595,17 @@ fn run_output(
         }
         _ => crate::Publication::WithDigest,
     };
+    encode_planned_output(source, resize_source, expected, publication)
+}
+
+fn encode_planned_output(
+    source: &Source,
+    resize_source: Option<&ResizeSource>,
+    expected: &Plan,
+    publication: crate::Publication,
+) -> Result<Report> {
     let target = Target {
-        allow_replacement: matches!(publication, crate::Publication::Replacement(_)),
+        allow_replacement: publication.replaces_original(),
         ..Target::from_plan(expected)
     };
     if let Some(resize) = &expected.resize {

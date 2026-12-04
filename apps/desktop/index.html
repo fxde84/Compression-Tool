@@ -13,186 +13,30 @@
       <button id="reset" class="reset" disabled>Neuer Auftrag</button>
     </header>
     <main>
-      <div class="title">
-        <h1>Stapelverarbeitung</h1>
-        <p>Quelle und Rezept wählen, Zielpfade prüfen und gemeinsam exportieren.</p>
-      </div>
+      <div class="title"><h1>Stapelverarbeitung</h1></div>
       <div class="workspace">
-        <section class="card settings" aria-labelledby="settings-title">
-          <h2 id="settings-title">Auftrag</h2>
-          <fieldset id="settings">
-            <label for="source">Quelle</label>
-            <div id="dropzone" class="dropzone">
-              <span class="folder" aria-hidden="true"></span>
-              <strong>Bilder, einen Ordner oder ein ZIP hier ablegen</strong>
-              <div class="choose">
-                <button id="add-files">Dateien hinzufügen</button>
-                <button id="folder">Ordner wählen</button><button id="zip">ZIP wählen</button>
-              </div>
+        <section class="card source-card" id="dropzone" aria-labelledby="settings-title">
+          <div class="card-heading"><h2 id="settings-title">Auftrag</h2></div>
+          <fieldset id="settings" aria-labelledby="settings-title">
+            <div class="choose">
+              <button id="add-files">Dateien oder ZIP öffnen</button>
+              <button id="folder">Ordner wählen</button>
             </div>
-            <p class="hint">Im Explorer kopierte Bilder mit Strg+V hinzufügen.</p>
             <div class="file-selection" id="file-selection" hidden>
               <span id="selected-files" role="status"></span>
               <button id="clear-files">Auswahl leeren</button>
             </div>
-            <input
-              id="source"
-              aria-label="Quellpfad"
-              placeholder="Ordner- oder ZIP-Pfad eingeben"
-              spellcheck="false"
-              autocomplete="off"
-            />
-            <label for="recipe">Rezept</label>
-            <select id="recipe">
-              <option value="original">Originalgröße optimieren</option>
-              <option value="smallest_pixel_exact">Kleinste pixelgleiche PNG</option>
-              <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
-              <option value="edges">Fotokanten · 1200 px</option>
-              <option value="copyright">Copyright in Fotos eintragen</option>
-              <option value="editor">Rezepteditor</option>
-              <option value="custom">Eigenes JSON-Rezept</option>
-            </select>
-            <div id="custom" class="input-group" hidden>
-              <input
-                id="file"
-                aria-label="Rezeptdatei"
-                placeholder="Pfad zur JSON-Datei"
-                spellcheck="false"
-              />
-              <button id="browse-file" aria-label="Rezeptdatei wählen">Wählen</button>
-            </div>
-            <label for="output">Zielordner</label>
-            <div class="input-group">
-              <input
-                id="output"
-                placeholder="Automatisch"
-                spellcheck="false"
-                aria-describedby="output-hint"
-              />
-              <button id="browse-output" aria-label="Zielordner wählen">Wählen</button>
-            </div>
-            <p class="hint" id="output-hint">
-              Ohne Auswahl wird „Export“ bei der Quelle verwendet. Rezepte mit „Eingabeordner verwenden“
-              schreiben direkt dort.
-            </p>
-            <details id="performance-options">
-              <summary>Leistung und Arbeitsspeicher</summary>
-              <label for="thread-limit">Maximale Threads</label>
-              <input id="thread-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
-              <label for="ram-limit">RAM-Budget (MiB)</label>
-              <input id="ram-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
-            </details>
-            <details id="completion-options">
-              <summary>Nach dem Export<span id="completion-selection">Keine Aktion</span></summary>
-              <p class="hint">Die Auswahl gilt einmal, wenn alle Ausgaben erfolgreich geschrieben wurden.</p>
-              <label class="completion-check"><input id="completion-sound" type="checkbox" />Abschlusston abspielen</label>
-              <label class="completion-check"><input id="completion-open-folder" type="checkbox" />Ausgabeordner öffnen</label>
-              <label class="completion-check"><input id="completion-clear-list" type="checkbox" />Eingabeliste leeren</label>
-              <label for="completion-end">Danach</label>
-              <select id="completion-end" aria-describedby="completion-end-hint">
-                <option value="none">App geöffnet lassen</option>
-                <option value="quit">App beenden</option>
-                <option value="shutdown">PC herunterfahren</option>
-              </select>
-              <p id="completion-end-hint" class="hint" hidden></p>
-            </details>
+            <input id="source" aria-label="Quellpfad" placeholder="Ordner- oder ZIP-Pfad eingeben"
+              spellcheck="false" autocomplete="off" />
           </fieldset>
-          <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
-        </section>
-        <div class="job-view">
-          <section class="card" id="recipe-editor" aria-labelledby="editor-title" hidden>
-            <fieldset id="editor-settings">
-              <header class="editor-header">
-                <h2 id="editor-title">Rezepteditor</h2>
-                <div class="editor-tools">
-                  <button type="button" id="editor-new">Neu</button>
-                  <button type="button" id="editor-open">Öffnen …</button>
-                  <button type="button" id="editor-save">Speichern unter …</button>
-                </div>
-              </header>
-              <p id="editor-file-status" class="hint" role="status"></p>
-              <div class="copyright-settings">
-                <label class="editor-check"><input id="editor-copyright-enabled" type="checkbox" />Copyright-Vermerk bearbeiten</label>
-                <div id="editor-copyright-fields" hidden>
-                  <div class="editor-fields">
-                    <label>Copyright-Vermerk<textarea id="editor-copyright-value" rows="2" placeholder="© Name"></textarea></label>
-                    <label>Vorhandene Vermerke<select id="editor-copyright-mode">
-                      <option value="fill_missing">Beibehalten, nur fehlende ergänzen</option>
-                      <option value="replace">Durch neuen Vermerk ersetzen</option>
-                    </select></label>
-                  </div>
-                  <p class="hint">Für JPEG, statisches PNG und statisches WebP. Zur reinen Metadatenbearbeitung „Wie Quelle“ und „Originalgröße“ wählen und die Qualität leer lassen.</p>
-                </div>
-              </div>
-              <div class="editor-fields editor-global">
-                <label>Namensvorlage<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
-                <select id="name-token" aria-label="Namensbaustein einfügen"></select>
-                <label id="editor-batch-label" hidden>Stapeltitel (optional)<input id="editor-batch-title" /></label>
-                <label class="editor-check"><input type="checkbox" id="editor-preserve" />Unterordner der Quellen erhalten</label>
-                <label class="editor-check"><input type="checkbox" id="editor-use-input-folder" />Eingabeordner als Standardziel verwenden</label>
-                <label class="editor-check"><input type="checkbox" id="editor-skip-if-larger" />Ausgaben größer als die Quelldatei überspringen</label>
-                <label>Originaldateien nach dem Export<select id="editor-original-action" aria-describedby="editor-original-hint">
-                  <option value="keep">Behalten</option>
-                  <option value="replace">Durch eine Ausgabe ersetzen</option>
-                  <option value="trash">In den Papierkorb verschieben</option>
-                  <option value="delete">Dauerhaft löschen</option>
-                </select></label>
-              </div>
-              <p id="editor-original-hint" class="hint" hidden>
-                <span id="editor-replace-hint" hidden>Zum Ersetzen muss genau eine Variante denselben Zielpfad wie das Original haben.</span>
-                Die Aktion erfolgt pro Original, sobald alle zugehörigen Ausgaben erfolgreich geprüft sind. Bei ZIP-Quellen ist nur „Behalten“ möglich.
-              </p>
-              <div id="editor-variants"></div>
-              <button type="button" id="editor-add">Variante hinzufügen</button>
-              <p id="editor-issue" class="hint" role="status" hidden></p>
-            </fieldset>
-          </section>
-          <template id="variant-template">
-            <section class="editor-variant">
-              <div class="variant-head">
-                <h3></h3>
-                <button type="button" class="variant-remove">Entfernen</button>
-              </div>
-              <div class="editor-fields">
-                <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
-                <label>Ausgabeformat<select class="variant-format">
-                  <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
-                  <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
-                  <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
-                </select></label>
-                <label>Komprimierung<select class="variant-preset">
-                  <option value="fast">Schnell</option>
-                  <option value="thorough">Gründlich</option>
-                </select></label>
-                <label>Größenmodus<select class="variant-mode">
-                  <option value="original">Originalgröße</option><option value="width">Breite</option>
-                  <option value="height">Höhe</option><option value="percent">Prozent</option>
-                  <option value="short_edge">Kurze Kante</option><option value="long_edge">Lange Kante</option><option value="box">Begrenzungsbox</option>
-                </select></label>
-                <label>Breite (px)<input class="variant-width" type="number" min="1" max="65535" step="1" required /></label>
-                <label>Höhe (px)<input class="variant-height" type="number" min="1" max="65535" step="1" required /></label>
-                <label>Kantenlänge (px)<input class="variant-length" type="number" min="1" max="65535" step="1" required /></label>
-                <label>Größe (%)<input class="variant-percent" type="number" min="0" step="any" required /></label>
-                <label>Einpassung<select class="variant-fit">
-                  <option value="contain">Proportional einpassen</option><option value="pad">Mit Rand auffüllen</option>
-                  <option value="crop">Zuschneiden</option><option value="stretch">Strecken</option>
-                </select></label>
-                <label>Skalierungsfilter<select class="variant-filter"></select></label>
-                <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
-                <label>Qualität (verlustbehaftet)<input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
-                <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
-                  <option value="">Rezeptregel übernehmen</option>
-                  <option value="true">Überspringen</option>
-                  <option value="false">Trotzdem ausgeben</option>
-                </select></label>
-              </div>
-              <p class="variant-hint hint" hidden></p>
-            </section>
-          </template>
-          <section class="card" id="source-list" aria-labelledby="source-title" hidden>
-            <fieldset id="source-settings" aria-labelledby="source-title">
+          <div class="drop-empty">
+            <span class="folder" aria-hidden="true"></span>
+            <strong>Bilder, Ordner oder ZIP hier ablegen</strong>
+            <p>Im Explorer kopierte Bilder mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
+          </div>
+          <section id="source-list" aria-label="Quelldateien" hidden>
+            <fieldset id="source-settings" aria-label="Bildauswahl">
               <header class="source-head">
-                <h2 id="source-title">Auftragsliste</h2>
                 <label class="source-filter">Dateiformat
                   <select id="source-format">
                     <option value="">Alle Formate</option>
@@ -208,11 +52,12 @@
                 <p id="source-status" role="status"></p>
               </header>
               <div class="source-scroll" id="source-table" hidden>
-                <table aria-labelledby="source-title">
+                <table aria-label="Quelldateien">
                   <thead>
                     <tr>
                       <th scope="col"><button id="sort-name">Dateiname <span aria-hidden="true">↕</span></button></th>
-                      <th scope="col"><button id="sort-path">Quellpfad <span aria-hidden="true">↕</span></button></th>
+                      <th scope="col"><button id="sort-path">Pfad <span aria-hidden="true">↕</span></button></th>
+                      <th scope="col"><button id="sort-size">Größe <span aria-hidden="true">↕</span></button></th>
                     </tr>
                   </thead>
                   <tbody id="source-rows"></tbody>
@@ -220,13 +65,139 @@
               </div>
             </fieldset>
           </section>
-          <section class="card results" aria-labelledby="view-title">
-            <div class="result-head">
-              <h2 id="view-title">Exportvorschau</h2>
-              <span id="count"></span>
-            </div>
+        </section>
+        <section class="card recipe-card" id="recipe-card" aria-labelledby="recipe-title">
+          <div class="card-heading"><h2 id="recipe-title">Rezeptauswahl</h2></div>
+          <div class="recipe-scroll">
+            <fieldset id="job-settings" aria-labelledby="recipe-title">
+              <label for="recipe">Vorlage</label>
+              <select id="recipe">
+                <option value="original">Originalgröße optimieren</option>
+                <option value="smallest_pixel_exact">Kleinste pixelgleiche PNG</option>
+                <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
+                <option value="edges">Fotokanten · 1200 px</option>
+                <option value="copyright">Copyright in Fotos eintragen</option>
+                <option value="editor">Eigener Entwurf</option>
+                <option value="custom">JSON-Datei verknüpfen</option>
+              </select>
+              <div id="custom" class="input-group" hidden>
+                <input
+                  id="file"
+                  aria-label="Rezeptdatei"
+                  placeholder="Pfad zur JSON-Datei"
+                  spellcheck="false"
+                />
+                <button id="browse-file" aria-label="Rezeptdatei wählen">Wählen</button>
+              </div>
+              <p id="custom-status" class="hint" role="status" hidden></p>
+              <section id="recipe-editor" aria-labelledby="editor-title">
+                <fieldset id="editor-settings" aria-labelledby="editor-title">
+                  <div class="editor-tools">
+                    <button type="button" id="editor-new">Neu</button>
+                    <button type="button" id="editor-open">Öffnen …</button>
+                    <button type="button" id="editor-save">Speichern unter …</button>
+                  </div>
+                  <p id="editor-file-status" class="hint" role="status"></p>
+                  <h3 id="editor-title">Ausgabevarianten</h3>
+                  <div id="editor-variants"></div>
+                  <button type="button" id="editor-add">Variante hinzufügen</button>
+                  <p id="editor-issue" class="hint" role="status" hidden></p>
+                  <details id="editor-advanced">
+                    <summary>Namen, Metadaten und Originale</summary>
+                    <div class="copyright-settings">
+                      <label class="editor-check"><input id="editor-copyright-enabled" type="checkbox" />Copyright-Vermerk bearbeiten</label>
+                      <div id="editor-copyright-fields" hidden>
+                        <div class="editor-fields">
+                          <label>Copyright-Vermerk<textarea id="editor-copyright-value" rows="2" placeholder="© Name"></textarea></label>
+                          <label>Vorhandene Vermerke<select id="editor-copyright-mode">
+                            <option value="fill_missing">Beibehalten, nur fehlende ergänzen</option>
+                            <option value="replace">Durch neuen Vermerk ersetzen</option>
+                          </select></label>
+                        </div>
+                        <p class="hint">Für JPEG, statisches PNG und statisches WebP. Zur reinen Metadatenbearbeitung „Wie Quelle“ und „Originalgröße“ wählen und die Qualität leer lassen.</p>
+                      </div>
+                    </div>
+                    <div class="editor-fields editor-global">
+                      <label>Namensvorlage<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
+                      <select id="name-token" aria-label="Namensbaustein einfügen"></select>
+                      <label id="editor-batch-label" hidden>Stapeltitel (optional)<input id="editor-batch-title" /></label>
+                      <label class="editor-check"><input type="checkbox" id="editor-preserve" />Unterordner der Quellen erhalten</label>
+                      <label class="editor-check"><input type="checkbox" id="editor-use-input-folder" />Eingabeordner als Standardziel verwenden</label>
+                      <label class="editor-check"><input type="checkbox" id="editor-skip-if-larger" />Ausgaben größer als die Quelldatei überspringen</label>
+                      <label>Originaldateien nach dem Export<select id="editor-original-action" aria-describedby="editor-original-hint">
+                        <option value="keep">Behalten</option>
+                        <option value="replace">Durch eine Ausgabe ersetzen</option>
+                        <option value="trash">In den Papierkorb verschieben</option>
+                        <option value="delete">Dauerhaft löschen</option>
+                      </select></label>
+                    </div>
+                    <p id="editor-original-hint" class="hint" hidden>
+                      <span id="editor-replace-hint" hidden>Zum Ersetzen muss genau eine Variante denselben Zielpfad wie das Original haben.</span>
+                      Die Aktion erfolgt pro Original, sobald alle zugehörigen Ausgaben erfolgreich geprüft sind. Bei ZIP-Quellen ist nur „Behalten“ möglich.
+                    </p>
+                  </details>
+                </fieldset>
+              </section>
+              <details id="completion-options">
+                <summary>Nach dem Export<span id="completion-selection">Keine Aktion</span></summary>
+                <p class="hint">Die Auswahl gilt einmal, wenn alle Ausgaben erfolgreich geschrieben wurden.</p>
+                <label class="completion-check"><input id="completion-sound" type="checkbox" />Abschlusston abspielen</label>
+                <label class="completion-check"><input id="completion-open-folder" type="checkbox" />Ausgabeordner öffnen</label>
+                <label class="completion-check"><input id="completion-clear-list" type="checkbox" />Eingabeliste leeren</label>
+                <label for="completion-end">Danach</label>
+                <select id="completion-end" aria-describedby="completion-end-hint">
+                  <option value="none">App geöffnet lassen</option>
+                  <option value="quit">App beenden</option>
+                  <option value="shutdown">PC herunterfahren</option>
+                </select>
+                <p id="completion-end-hint" class="hint" hidden></p>
+              </details>
+            </fieldset>
+          </div>
+          <div class="recipe-footer">
+            <fieldset id="destination-settings" aria-label="Exportziel">
+              <label for="output">Zielordner</label>
+              <div class="input-group">
+                <input
+                  id="output"
+                  placeholder="Automatisch"
+                  spellcheck="false"
+                  aria-describedby="output-hint"
+                />
+                <button id="browse-output" aria-label="Zielordner wählen">Wählen</button>
+              </div>
+              <p class="hint" id="output-hint">
+                Standardziel ist „Export“ bei der Quelle.
+              </p>
+              <details id="performance-options">
+                <summary>Leistung und Arbeitsspeicher</summary>
+                <div class="resource-fields">
+                  <div>
+                    <label for="thread-limit">Maximale Threads</label>
+                    <input id="thread-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
+                  </div>
+                  <div>
+                    <label for="ram-limit">RAM-Budget (MiB)</label>
+                    <input id="ram-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
+                  </div>
+                </div>
+              </details>
+            </fieldset>
+            <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
+          </div>
+        </section>
+        <section class="card results" aria-labelledby="view-title">
+          <div class="result-head">
+            <h2 id="view-title">Exportvorschau</h2>
+            <span id="count"></span>
+          </div>
+          <div class="result-body">
             <p id="base" hidden></p>
-              <p id="performance-preview" hidden></p>
+            <p id="performance-preview" hidden></p>
+            <div id="size-estimate" hidden>
+              <button type="button" id="estimate">Dateigröße schätzen</button>
+              <p id="estimate-result" role="status"></p>
+            </div>
             <div id="notice" role="status" aria-live="polite" hidden></div>
             <div id="completion-result" hidden>
               <p id="completion-status" role="status" hidden></p>
@@ -265,17 +236,64 @@
                 <ul></ul>
               </div>
             </div>
-            <footer>
-              <div class="progress-info">
-                <span id="summary" role="status">Vorschau ausstehend</span
-                ><progress id="progress" hidden></progress>
-              </div>
-              <button id="cancel" hidden>Abbrechen</button
-              ><button id="run" class="primary" disabled>Export starten</button>
-            </footer>
-          </section>
-        </div>
+          </div>
+          <footer>
+            <div class="progress-info">
+              <span id="summary" role="status">Vorschau ausstehend</span
+              ><progress id="progress" hidden></progress>
+            </div>
+            <button id="cancel" hidden>Abbrechen</button
+            ><button id="run" class="primary" disabled>Export starten</button>
+          </footer>
+        </section>
       </div>
+      <template id="variant-template">
+        <section class="editor-variant">
+          <div class="variant-head">
+            <h3></h3>
+            <button type="button" class="variant-remove">Entfernen</button>
+          </div>
+          <div class="editor-fields">
+            <label>Größenmodus<select class="variant-mode">
+              <option value="original">Originalgröße</option><option value="width">Breite</option>
+              <option value="height">Höhe</option><option value="percent">Prozent</option>
+              <option value="short_edge">Kurze Kante</option><option value="long_edge">Lange Kante</option><option value="box">Begrenzungsbox</option>
+            </select></label>
+            <label>Breite (px)<input class="variant-width" type="number" min="1" max="65535" step="1" required /></label>
+            <label>Höhe (px)<input class="variant-height" type="number" min="1" max="65535" step="1" required /></label>
+            <label>Kantenlänge (px)<input class="variant-length" type="number" min="1" max="65535" step="1" required /></label>
+            <label>Größe (%)<input class="variant-percent" type="number" min="0" step="any" required /></label>
+            <label>Einpassung<select class="variant-fit">
+              <option value="contain">Proportional einpassen</option><option value="pad">Mit Rand auffüllen</option>
+              <option value="crop">Zuschneiden</option><option value="stretch">Strecken</option>
+            </select></label>
+          </div>
+          <details class="variant-options">
+            <summary>Format und Ausgabe</summary>
+            <div class="editor-fields">
+              <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
+              <label>Ausgabeformat<select class="variant-format">
+                <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
+                <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
+                <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
+              </select></label>
+              <label>Komprimierung<select class="variant-preset">
+                <option value="fast">Schnell</option>
+                <option value="thorough">Gründlich</option>
+              </select></label>
+              <label>Skalierungsfilter<select class="variant-filter"></select></label>
+              <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
+              <label>Qualität (verlustbehaftet)<input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
+              <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
+                <option value="">Rezeptregel übernehmen</option>
+                <option value="true">Überspringen</option>
+                <option value="false">Trotzdem ausgeben</option>
+              </select></label>
+            </div>
+          </details>
+          <p class="variant-hint hint" hidden></p>
+        </section>
+      </template>
       <details class="diagnostics">
         <summary>Protokoll</summary>
         <p id="log-path" aria-live="polite">Protokollpfad wird geladen …</p>

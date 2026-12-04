@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { bindNameTokens } from "./name-tokens";
+import sizesTemplate from "../../../examples/mehrgroessen.json?raw";
+import edgesTemplate from "../../../examples/fotokanten.json?raw";
+import pixelExactTemplate from "../../../examples/kleinste-pixelgleiche-png.json?raw";
 
 type SizeMode = "original" | "width" | "height" | "percent" | "short_edge" | "long_edge" | "box";
 export type OriginalAction = "keep" | "replace" | "trash" | "delete";
@@ -48,6 +51,18 @@ interface RecipeDraft {
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fresh = (): RecipeDraft => ({ schema_version: 1, outputs: [{ format: "png" }] });
+const templates: Record<string, string> = {
+  sizes: sizesTemplate, edges: edgesTemplate, smallest_pixel_exact: pixelExactTemplate,
+};
+function templateDraft(template: string): RecipeDraft {
+  if (template === "copyright")
+    return { schema_version: 1, outputs: [{}], copyright: { value: "", mode: "fill_missing" } };
+  if (templates[template]) return JSON.parse(templates[template]);
+  return { schema_version: 1, outputs: [{}] };
+}
+export function readEditorRecipe(path: string) {
+  return invoke<RecipeDraft>("read_editor_recipe", { path });
+}
 const measures: Record<SizeMode, Measure[]> = {
   original: [], width: ["width"], height: ["height"], percent: ["percent"],
   short_edge: ["length"], long_edge: ["length"], box: ["width", "height"],
@@ -61,6 +76,7 @@ function isJpeg(format?: string | null) {
 export function createRecipeEditor(
   onChange: () => void,
   withDialog: (action: () => Promise<void>) => Promise<void>,
+  selectOwnDraft: () => void,
 ) {
   const name = byId<HTMLInputElement>("editor-name");
   const batchTitle = byId<HTMLInputElement>("editor-batch-title");
@@ -80,12 +96,18 @@ export function createRecipeEditor(
   const copyrightFields = byId("editor-copyright-fields");
   const copyrightValue = byId<HTMLTextAreaElement>("editor-copyright-value");
   const copyrightMode = byId<HTMLSelectElement>("editor-copyright-mode");
-  let draft = fresh();
+  const recipeSelect = byId<HTMLSelectElement>("recipe");
+  const otherDrafts = document.createElement("optgroup");
+  otherDrafts.label = "Weitere ungespeicherte Entwürfe";
+  let templateId = "original";
+  let draft = templateDraft(templateId);
+  let title = recipeSelect.selectedOptions[0].text;
   let filePath = "";
   let dirty = false;
-  type EditorMode = "editor" | "copyright";
-  let editorMode: EditorMode = "editor";
-  const sessions = new Map<EditorMode, { draft: RecipeDraft; filePath: string; dirty: boolean }>();
+  let ownDraft = { draft: fresh(), title: "Eigenes Rezept", filePath: "", dirty: false };
+  const retained = new Map<string, typeof ownDraft>();
+  let draftNumber = 0;
+  const expandedOptions = new WeakSet<Variant>();
   const pausedResize = new WeakMap<Variant, { resize: Resize; quality?: number; format?: string | null }>();
 
   function showBatchTitle() {
@@ -95,7 +117,9 @@ export function createRecipeEditor(
   }
 
   function showFileStatus() {
-    fileStatus.textContent = filePath ? filePath + (dirty ? " · Ungespeicherte Änderungen" : "") : "Ungespeichertes Rezept";
+    fileStatus.textContent = filePath ? filePath + (dirty ? " · Ungespeicherte Änderungen" : "") :
+      templateId === "editor" ? "Ungespeichertes Rezept" : "";
+    fileStatus.hidden = !fileStatus.textContent;
     fileStatus.classList.remove("editor-file-error");
   }
 
@@ -111,6 +135,7 @@ export function createRecipeEditor(
         await action();
       } catch (error) {
         showFileStatus();
+        fileStatus.hidden = false;
         fileStatus.textContent += " · " + (error instanceof Error ? error.message : String(error));
         fileStatus.classList.add("editor-file-error");
         throw error;
@@ -120,7 +145,10 @@ export function createRecipeEditor(
 
   function validate() {
     let message = "";
-    if (draft.copyright && !draft.copyright.value.trim()) message = "Bitte den Copyright-Vermerk für die ausgewählten Bilder eingeben.";
+    if (draft.copyright && !draft.copyright.value.trim()) {
+      message = "Bitte den Copyright-Vermerk für die ausgewählten Bilder eingeben.";
+      byId<HTMLDetailsElement>("editor-advanced").open = true;
+    }
     for (const [i, variant] of draft.outputs.entries()) {
       if (message) break;
       const size = variant.resize?.size;
@@ -146,6 +174,7 @@ export function createRecipeEditor(
         message = "Die JPEG-Neukodierung benötigt eine ausdrücklich gewählte Qualität von 1 bis 100.";
       }
       if (message) {
+        variants.children[i].querySelector<HTMLDetailsElement>(".variant-options")!.open = true;
         message = "Variante " + (i + 1) + " · " + message;
         break;
       }
@@ -156,6 +185,7 @@ export function createRecipeEditor(
   }
 
   function edited() {
+    activateDraft();
     dirty = true;
     showFileStatus();
     showBatchTitle();
@@ -165,6 +195,12 @@ export function createRecipeEditor(
 
   function renderVariant(variant: Variant, index: number) {
     const section = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const options = section.querySelector<HTMLDetailsElement>(".variant-options")!;
+    options.open = expandedOptions.has(variant);
+    options.ontoggle = () => {
+      if (options.open) expandedOptions.add(variant);
+      else expandedOptions.delete(variant);
+    };
     const field = <T extends HTMLElement>(cls: string) => section.querySelector<T>(".variant-" + cls)!;
     const folder = field<HTMLInputElement>("folder");
     const format = field<HTMLSelectElement>("format");
@@ -334,7 +370,6 @@ export function createRecipeEditor(
     useInputFolder.checked = draft.use_input_folder ?? false;
     skipIfLarger.checked = draft.skip_if_larger ?? false;
     showOriginalAction();
-    byId("editor-title").textContent = editorMode === "copyright" ? "Copyright in Fotos eintragen" : "Rezepteditor";
     copyrightEnabled.checked = !!draft.copyright;
     copyrightFields.hidden = !draft.copyright;
     copyrightValue.value = draft.copyright?.value ?? "";
@@ -344,24 +379,54 @@ export function createRecipeEditor(
     validate();
   }
 
-  function reset() {
-    draft = editorMode === "copyright"
-      ? { schema_version: 1, outputs: [{}], copyright: { value: "", mode: "fill_missing" } }
-      : fresh();
-    filePath = "";
-    dirty = false;
+  function rememberDraft() {
+    if (!ownDraft.dirty) return;
+    const number = ++draftNumber;
+    const key = "draft-" + number;
+    const label = ownDraft.filePath.split(/[\\/]/).pop() || ownDraft.title;
+    retained.set(key, ownDraft);
+    otherDrafts.append(new Option(label + " · Entwurf " + number, key));
+    if (!otherDrafts.isConnected) recipeSelect.append(otherDrafts);
+  }
+
+  function activateDraft(replacing = false) {
+    if (templateId === "editor") {
+      if (!replacing) return;
+      ownDraft = { draft, title, filePath, dirty };
+    }
+    rememberDraft();
+    templateId = "editor";
+    selectOwnDraft();
+  }
+
+  function selectTemplate(id: string) {
+    if (templateId === "editor") ownDraft = { draft, title, filePath, dirty };
+    const restored = retained.get(id);
+    if (restored) {
+      rememberDraft();
+      retained.delete(id);
+      otherDrafts.querySelector(`option[value="${id}"]`)!.remove();
+      if (!otherDrafts.children.length) otherDrafts.remove();
+      ownDraft = restored;
+      id = "editor";
+      selectOwnDraft();
+    }
+    templateId = id;
+    if (id === "editor") ({ draft, title, filePath, dirty } = ownDraft);
+    else {
+      draft = templateDraft(id);
+      title = recipeSelect.selectedOptions[0].text;
+      filePath = "";
+      dirty = false;
+    }
     render();
   }
 
-  function selectMode(next: EditorMode) {
-    if (next === editorMode) return;
-    sessions.set(editorMode, { draft, filePath, dirty });
-    editorMode = next;
-    const saved = sessions.get(next);
-    if (saved) {
-      ({ draft, filePath, dirty } = saved);
-      render();
-    } else reset();
+  function setFile(path: string, loaded: RecipeDraft) {
+    draft = loaded;
+    filePath = path;
+    dirty = false;
+    render();
   }
 
   copyrightEnabled.onchange = () => {
@@ -398,35 +463,39 @@ export function createRecipeEditor(
     showOriginalAction();
     edited();
   };
-  byId("editor-new").onclick = () => { reset(); onChange(); };
+  byId("editor-new").onclick = () => {
+    activateDraft(true);
+    title = "Eigenes Rezept";
+    setFile("", fresh());
+    onChange();
+  };
   byId("editor-add").onclick = () => {
     let number = draft.outputs.length + 1;
     const folders = new Set(draft.outputs.map(v => v.folder?.toLowerCase()));
     while (folders.has("variante-" + number)) number++;
-    const format = editorMode === "copyright" ? {} : { format: "png" };
+    const format = draft.copyright ? {} : { format: "png" };
     draft.outputs.push({ ...format, folder: "Variante-" + number });
     render();
     edited();
-    variants.lastElementChild!.querySelector<HTMLInputElement>(".variant-folder")!.focus();
+    variants.lastElementChild!.querySelector<HTMLSelectElement>(".variant-mode")!.focus();
   };
   byId("editor-open").onclick = () => fileDialog(async () => {
     const path = await open({ title: "Rezept zum Bearbeiten öffnen", multiple: false,
       filters: [{ name: "JSON-Rezept", extensions: ["json"] }] });
     if (!path) return;
-    const loaded = await invoke<RecipeDraft>("read_editor_recipe", { path });
-    draft = loaded;
-    filePath = path;
-    dirty = false;
-    render();
+    const loaded = await readEditorRecipe(path);
+    activateDraft(true);
+    setFile(path, loaded);
     onChange();
   });
   save.onclick = () => fileDialog(async () => {
     const path = await invoke<string | null>("save_editor_recipe", { draft });
     if (!path) return;
+    activateDraft();
     filePath = path;
     dirty = false;
     showFileStatus();
   });
   render();
-  return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectMode };
+  return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectTemplate, setFile };
 }

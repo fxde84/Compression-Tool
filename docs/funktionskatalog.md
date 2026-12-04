@@ -78,7 +78,7 @@ Das lokale Sitzungsprotokoll ist bereits während der Vorschau lesbar. Jede bloc
 
 Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordnern. Sie prüft das Anhängen nach der ersten Vorschau, die Mehrfachauswahl, Ordner und ZIPs sowie Zielkollisionen, die Bindung an die Vorschau und den Fall einer nachträglich geänderten Quelle. [Bedienung und Build](../README.md#windows-oberfläche-starten) · [Windows-Test](../tests/integration/desktop_windows.py)
 
-Die Auftragsliste zeigt schon vor der Vorschau Dateiname und vollständigen Quellpfad jedes Bildes. Bei ZIP-Einträgen enthält der Quellpfad sowohl den Archivpfad als auch den Originalpfad im Archiv einschließlich eines gemeinsamen obersten Ordners. Beide Spalten lassen sich auf- und absteigend sortieren. Der Fenstertest sortiert unter anderem zwei gleichnamige Fotos aus verschiedenen Ordnern und vergleicht ihre Rezeptnummern, Zielpfade und exportierten Dateien mit der CLI.
+In der Karte „Auftrag“ öffnet „Dateien oder ZIP öffnen“ mehrere Bilddateien oder ein einzelnes ZIP-Archiv. „Ordner wählen“ übernimmt einen Fotoordner. Die Liste lässt sich schon vor der Vorschau nach Dateiname, Quellpfad und Eingangsgröße auf- und absteigend sortieren. Bei Bildern im ZIP zeigt die Liste die Größe der Bilddatei sowie den Archivpfad und den vollständigen Namen im Archiv. Die Sortierung ändert nur die Ansicht. Rezeptnummern und Zielpfade folgen weiter der Reihenfolge des Auftrags.
 
 #### Visueller Bildvergleich
 
