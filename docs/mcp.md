@@ -49,7 +49,7 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 | `plan_job` | `recipe`, genau eines von `input` (Ordner oder ZIP) und `files` (Dateiliste), sowie `output`. Optional `threads` und `ram_mib` als positive ganze Zahlen. | `plan_id`, CLI-kompatibler `plan` mit Quellen, Einzelzielen und Leistungsschätzungen sowie `workload` mit dem geplanten PNG-Kompressionsaufwand. |
 | `run_job` | `plan_id` | Startet den geprüften Auftrag im Hintergrund und liefert `job_id`. Erneutes Starten derselben Plan-ID liefert denselben Lauf. |
 | `get_job_status` | `job_id` | Status und Fortschritt über `completed_outputs` und `total_outputs`. |
-| `get_report` | `job_id` | Schlussbericht unter `report` mit Einzelstatus, Zielpfaden, Dateigrößen und Prüfergebnis. |
+| `get_report` | `job_id`, optional `view`, `offset`, `limit` | Zusammenfassung und Verweis auf die vollständige JSON-Datei. Kleine Berichte stehen beim Standardabruf weiterhin auch unter `report`. Einzelzeilen lassen sich seitenweise abrufen. |
 | `cancel_job` | `job_id` | Fordert einen Abbruch an. Eine laufende Einzelverarbeitung kann noch fertig werden. Bereits geschriebene Dateien stehen im Bericht. |
 
 `workload.total_outputs` zählt alle Ziele. `existing_outputs` zählt die zum Planungszeitpunkt belegten Ziele. Unter `pending_png` steht je Preset, wie viele freie Ziele eine PNG-Optimierung oder eine Skalierung nach PNG erfordern. Bei einer geplanten erweiterten PNG-Suche erläutert `hint` den höheren Aufwand. Für eine Laufzeitschätzung einige repräsentative Quellen mit denselben Größen und Presets in ein frisches Ziel exportieren und die gemessene Zeit pro Quelle auf den Stapel hochrechnen. [Messung an einem RGBA-Stapel](rgba-stapel.md)
@@ -58,9 +58,19 @@ Das [schnelle Kleingrößenrezept](../examples/icon-katalog-kleingroessen-schnel
 
 Für detailbetonte 64er gibt es ein [Rezept mit Lanczos 3](../examples/icon-katalog-lanczos-64.json). Die 128er und 256er verwenden darin weiterhin `smooth`. Vor dem Einsatz eines neuen Servers zeigt `get_capabilities` unter `core.resize.resampling` die verfügbaren Filter. Im Plan und im Schlussbericht steht die Wahl je Ausgabe unter `resize.settings.resampling` im jeweiligen Einzelplan. [Abgleich mit freigegebenen 64er-Referenzen](rgba-stapel.md#welcher-filter-passt-für-64-pixel)
 
-Der Server bewahrt die Originale. Bereits belegte reguläre Zieldateien werden übersprungen. Pro Serververbindung kann ein Export laufen. Die Sitzung behält bis zu 32 Pläne einschließlich ihrer Berichte. Für einen weiteren Plan gibt sie den ältesten inaktiven Eintrag frei. Wer Ergebnisse später benötigt, speichert den Schlussbericht vor dem Beenden der Verbindung.
+Der Server bewahrt die Originale. Bereits belegte reguläre Zieldateien werden übersprungen. Pro Serververbindung kann ein Export laufen. Die Sitzung behält bis zu 32 Pläne einschließlich ihrer Berichte. Für einen weiteren Plan gibt sie den ältesten inaktiven Eintrag frei. Die gespeicherten Berichtsdateien stehen auch nach Sitzungsende zur Verfügung.
 
 Für `check_images` werden PNG, JPEG, WebP, TIFF, HEIC und GIF unterstützt. Die Pixelprüfsumme bei PNG berücksichtigt auch unsichtbares RGB und die unteren Bits von 16-Bit-Mastern. Sie beschreibt die gespeicherten Pixel vor Anwendung von ICC oder EXIF-Ausrichtung. Farbprofile und Orientierung sind eigene Bildeigenschaften.
+
+## Große Abschlussberichte abrufen
+
+Ob der verbundene Server die Funktion anbietet, zeigt `get_capabilities` unter `reports`. Sobald der Bildkern einen vollständigen Bericht liefert, schreibt ihn der Exportworker in die konfigurierte **Ausgabefreigabe**. Das gilt auch für Aufträge mit Teilfehlern oder einem bestätigten Abbruch. Der Server liest die geschriebenen Bytes zur SHA-256-Prüfung zurück und veröffentlicht die Datei unter `.bildkompression-berichte/<Job-ID>-<SHA-256>.json`. Ein vorhandener Dateiname wird geschützt. Die Datei enthält den nativen Bericht einschließlich der Quell- und Zielpfade.
+
+1. Mit `get_job_status` auf den endgültigen Status warten. Schon diese Antwort enthält bei erfolgreicher Speicherung `report_file.path` (relativ zur Ausgabefreigabe), `report_file.bytes` und `report_file.sha256`. Zum Prüfen unter Windows `Get-FileHash -Algorithm SHA256 -LiteralPath '…'` auf die angegebene Datei anwenden.
+2. Für die Zähler `get_report` mit `{"job_id":"…","view":"summary"}` aufrufen. Unter `summary` stehen Gesamtzahl, geschriebene, übersprungene, fehlgeschlagene und abgebrochene Ausgaben. Ohne `view` liefert der Standardabruf bei einem nativen Bericht bis 128 KiB zusätzlich `mode: "full"` und `report`, bei größeren Berichten `mode: "summary"`.
+3. Für einzelne Ausgaben mit `{"job_id":"…","view":"page","offset":0,"limit":50}` beginnen. Die Zeilen stehen in `outputs`. Den zurückgegebenen `next_offset` für die nächste Seite verwenden, bis er `null` ist. Eine Seite enthält bis zu 100 Zeilen und höchstens 128 KiB natives JSON für das Zeilenarray. Die MCP-Verpackung kommt hinzu. Übersteigt eine einzelne Zeile dieses Budget, nennt der Toolfehler den Index und verweist bei erfolgreicher Speicherung auf die vollständige Datei.
+
+Nach einer getrennten Verbindung beim bekannten Dateipfad weiterlesen. Ist nur die Job-ID bekannt, im Berichtsordner nach `<Job-ID>-*.json` suchen. MCP-Job-IDs und Seitenabrufe gehören zur ursprünglichen Sitzung. Wenn das Speichern fehlschlägt, steht die Ursache unter `report_file_error`. Der Exportstatus beschreibt weiterhin das Bildergebnis. Der Bericht lässt sich in der laufenden Sitzung weiter abrufen. [Nachmessung am Comic-Look-Fall](mcp-bericht-comic-look.md)
 
 ## Ressourcen im Stapelplan
 

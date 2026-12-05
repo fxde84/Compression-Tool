@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use compression_core::{JobPlan, OriginalAction};
 use same_file::Handle;
 use std::collections::HashSet;
-use std::fs::{self, Metadata};
+use std::fs::{self, File, Metadata};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -168,6 +168,95 @@ impl Root {
             path.display()
         );
         Ok(path)
+    }
+
+    /// Keep the authorized root and its immediate report directory open through publication.
+    pub(crate) fn with_report_directory<T>(
+        &self,
+        name: &str,
+        publish: impl FnOnce(&Path) -> Result<T>,
+    ) -> Result<T> {
+        let relative = relative(Path::new(name))?;
+        ensure!(
+            relative.components().count() == 1,
+            "Ein Berichtsordner erforderlich"
+        );
+        self.verify()?;
+        let root = open_directory(&self.path)?;
+        ensure!(
+            Handle::from_file(root.try_clone()?)? == self.identity,
+            "Ausgabefreigabe wurde ausgetauscht"
+        );
+        let path = anchored_directory(&root, &self.path).join(&relative);
+        match fs::create_dir(&path) {
+            Ok(()) => (),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => (),
+            Err(error) => return Err(error).context("Berichtsordner anlegen"),
+        }
+        let directory = open_directory(&path)?;
+        let identity = Handle::from_file(directory.try_clone()?)?;
+        let check_directory = || -> Result<()> {
+            let current = self.directory(&relative)?;
+            ensure!(
+                Handle::from_path(current)? == identity,
+                "Berichtsordner wurde ausgetauscht"
+            );
+            Ok(())
+        };
+        check_directory()?;
+        let result = publish(&anchored_directory(&directory, &path))?;
+        #[cfg(unix)]
+        {
+            directory.sync_all()?;
+            root.sync_all()?;
+        }
+        check_directory()?;
+        Ok(result)
+    }
+}
+
+fn open_directory(path: &Path) -> Result<File> {
+    let before = fs::symlink_metadata(path)?;
+    ensure!(
+        before.is_dir() && !is_link(&before),
+        "Berichtspfad muss ein echter Ordner sein: {}",
+        path.display()
+    );
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // BACKUP_SEMANTICS | OPEN_REPARSE_POINT. Keep the directory name pinned.
+        // Publishing a child with MoveFileExW also needs FILE_SHARE_WRITE here.
+        options
+            .custom_flags(0x0200_0000 | 0x0020_0000)
+            .share_mode(1 | 2);
+    }
+    // On Unix a trailing /. requires a directory even if the entry changes
+    // between lstat and open (in particular, a FIFO must never block the worker).
+    #[cfg(unix)]
+    let file = options.open(path.join("."))?;
+    #[cfg(not(unix))]
+    let file = options.open(path)?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_dir() && !is_link(&meta),
+        "Berichtspfad muss ein echter Ordner sein: {}",
+        path.display()
+    );
+    Ok(file)
+}
+
+fn anchored_directory(_file: &File, _path: &Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        PathBuf::from(format!("/proc/self/fd/{}", _file.as_raw_fd()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        _path.to_path_buf()
     }
 }
 

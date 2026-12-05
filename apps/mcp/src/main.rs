@@ -1,9 +1,10 @@
 mod access;
 mod jobs;
+mod report_file;
 
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{PerformanceOptions, with_performance};
-use jobs::Jobs;
+use jobs::{Jobs, ReportArgs};
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -147,12 +148,11 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Read the finished export's CLI-compatible report with per-output results and byte counts.",
+        description = "Get a finished export's summary and saved native JSON report path and SHA-256. Small reports are included inline by default. For large reports use view=page and follow next_offset to read the output rows.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
-    async fn get_report(&self, Parameters(args): Parameters<JobId>) -> CallToolResult {
-        self.execute(move |jobs| jobs.get_report(&args.job_id))
-            .await
+    async fn get_report(&self, Parameters(args): Parameters<ReportArgs>) -> CallToolResult {
+        self.execute(move |jobs| jobs.get_report(&args)).await
     }
 
     #[tool(

@@ -7,15 +7,18 @@ import time
 
 
 class McpClient:
-    def __init__(self, argv, timeout=30):
+    def __init__(self, argv, timeout=30, *, stderr=None, observe_response=None):
         self.argv = argv
         self.timeout = timeout
+        self.stderr = stderr
+        self.observe_response = observe_response
+        self.last_response_bytes = 0
         self.sequence = 0
         self.messages = queue.Queue()
 
     def __enter__(self):
         self.process = subprocess.Popen(
-            self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.stderr,
             text=True, encoding="utf-8", bufsize=1,
         )
         self.reader = threading.Thread(target=self._read, daemon=True)
@@ -36,7 +39,7 @@ class McpClient:
 
     def _read(self):
         try:
-            for line in self.process.stdout:
+            for line in self.process.stdout.buffer:
                 self.messages.put(line)
         finally:
             self.messages.put(None)
@@ -70,6 +73,9 @@ class McpClient:
             if "id" not in response and "method" in response:
                 continue  # Server notifications have no response.
             assert response.get("id") == self.sequence, response
+            self.last_response_bytes = len(line)
+            if self.observe_response is not None:
+                self.observe_response(method, params, self.last_response_bytes, response)
             if "error" in response:
                 raise RuntimeError(response["error"])
             return response["result"]

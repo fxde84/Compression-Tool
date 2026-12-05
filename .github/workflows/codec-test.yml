@@ -41,6 +41,8 @@ jobs:
       - run: cargo test --release --locked --workspace
       - name: MCP-Auftragsablauf, Ordnerfreigaben und Bildprüfsummen prüfen
         run: python tests/integration/mcp_jobs.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: MCP-Bericht mit 5.408 Ausgaben, Seitenabruf und SHA-256 prüfen
+        run: python tests/integration/mcp_large_report.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Icon-Katalog-Test mit 16 Ausgaben und gezieltem Nachtrag über MCP und CLI
         run: python tests/integration/icon_mcp.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: PNG-Auftrag ausführen und unabhängig prüfen
@@ -125,7 +127,7 @@ jobs:
         run: |
           import json, shutil, subprocess
           from pathlib import Path
-          for relative in (Path("docs/mcp.md"), Path("docs/rgba-stapel.md"), *sorted(Path("examples").glob("icon-katalog*.json"))):
+          for relative in (Path("docs/mcp.md"), Path("docs/mcp-bericht-comic-look.md"), Path("docs/rgba-stapel.md"), *sorted(Path("examples").glob("icon-katalog*.json"))):
               dest = Path("target/release") / relative
               dest.parent.mkdir(parents=True, exist_ok=True)
               shutil.copyfile(relative, dest)
@@ -213,6 +215,7 @@ jobs:
             target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
             target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
             target/release/docs/mcp.md
+            target/release/docs/mcp-bericht-comic-look.md
             target/release/docs/rgba-stapel.md
             target/release/examples/icon-katalog*.json
             target/release/licenses/

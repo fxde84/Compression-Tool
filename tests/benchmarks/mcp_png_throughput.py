@@ -69,7 +69,7 @@ def copied_sources(root, files, target):
         shutil.copyfile(root / rel, dst)
 
 
-def run_job(client, source, output, preset, total):
+def run_job(client, source, output, preset, total, output_root):
     recipe = {"schema_version": 1, "preserve_folders": True, "outputs": [
         {"folder": str(size), "format": "png", "preset": preset,
          "resize": {"size": {"mode": "width", "width": size}, "resampling": "smooth"}}
@@ -89,7 +89,16 @@ def run_job(client, source, output, preset, total):
         time.sleep(0.05)
     elapsed = time.perf_counter() - start
     assert status["status"] == "completed" and status["completed_outputs"] == total, status
-    report = client.call("get_report", {"job_id": job})["report"]
+    response = client.call("get_report", {"job_id": job})
+    if "report" in response:
+        report = response["report"]
+    else:
+        artifact = response["report_file"]
+        path = (output_root / artifact["path"]).resolve()
+        assert path.is_relative_to(output_root.resolve())
+        raw = path.read_bytes()
+        assert len(raw) == artifact["bytes"] and hashlib.sha256(raw).hexdigest() == artifact["sha256"]
+        report = json.loads(raw)
     assert report["status"] == "completed" and len(report["outputs"]) == total
     return report, {"preset": preset, "outputs": total, "plan_s": planned, "run_s": elapsed,
                     "outputs_per_s": total / elapsed, "polls": polls}
@@ -238,7 +247,7 @@ def main():
             for number, (preset, folder, files) in enumerate(jobs, 1):
                 target = f"run-{number}"
                 assert not (outputs / target).exists()
-                report, metrics = run_job(client, folder, target, preset, len(files) * len(SIZES))
+                report, metrics = run_job(client, folder, target, preset, len(files) * len(SIZES), outputs)
                 rasters, amounts, error, linear_error = verify(report, sources / folder, files, outputs / target, reference)
                 if preset == "fast_rgba":
                     for rel in files:

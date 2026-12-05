@@ -1,7 +1,7 @@
-use crate::access::Access;
+use crate::{access::Access, report_file};
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, JobReport, Operation, OriginalAction, OutputReport, Preset, Recipe, check_image,
+    JobPlan, Operation, OriginalAction, Preset, Recipe, check_image,
     plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_progress,
 };
 use serde::Serialize;
@@ -14,6 +14,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SESSION_LIMIT: usize = 32;
+
+mod report;
+use report::FinishedReport;
+pub(crate) use report::ReportArgs;
 
 #[derive(Default, Serialize)]
 struct PendingPng {
@@ -75,7 +79,7 @@ struct Approved {
 enum Phase {
     Planned(Approved),
     Running(Arc<AtomicBool>),
-    Finished(Arc<JobReport>),
+    Finished(Arc<FinishedReport>),
     Failed(String),
 }
 
@@ -91,13 +95,15 @@ impl Entry {
             Phase::Planned(_) => bail!("Auftrag wurde noch nicht gestartet"),
             Phase::Running(cancel) if cancel.load(Ordering::Relaxed) => "cancelling",
             Phase::Running(_) => "running",
-            Phase::Finished(report) => report.status,
+            Phase::Finished(finished) => finished.report.status,
             Phase::Failed(_) => "error",
         };
         let mut result = json!({"job_id":job_id,"status":status,
             "completed_outputs":self.completed.load(Ordering::Relaxed),"total_outputs":self.total});
-        if let Phase::Failed(message) = &self.phase {
-            result["message"] = json!(message);
+        match &self.phase {
+            Phase::Failed(message) => result["message"] = json!(message),
+            Phase::Finished(finished) => finished.add_file_info(&mut result),
+            _ => {}
         }
         Ok(result)
     }
@@ -144,6 +150,7 @@ impl Jobs {
 
     fn key(&self, id: &str, kind: &str) -> Result<u64> {
         id.strip_prefix(&format!("{kind}-{}-", self.session))
+            .filter(|tail| tail.len() <= 20)
             .and_then(|tail| tail.parse().ok())
             .context("Unbekannte Sitzungs-ID")
     }
@@ -155,6 +162,9 @@ impl Jobs {
             "source_root": self.access.source.path, "output_root": self.access.output.path,
             "original_actions": ["keep"], "path_mode": "relative_to_root",
             "on_conflict": "skip", "max_active_jobs": 1, "max_session_plans": SESSION_LIMIT,
+            "reports": {"views":["auto","summary","page"],"file_root":"output","digest":"sha256",
+                "max_inline_bytes":report::MAX_BYTES,"max_page_output_bytes":report::MAX_BYTES,
+                "default_page_rows":report::DEFAULT_ROWS,"max_page_rows":report::MAX_ROWS},
             "check_images_formats": ["png","jpeg","webp","tiff","heic","gif"]
         }))
     }
@@ -283,23 +293,18 @@ impl Jobs {
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     access.validate_plan(&approved.plan, &approved.output)?;
-                    run_job_with_progress(approved.plan, &cancel, |progress| {
+                    let report = run_job_with_progress(approved.plan, &cancel, |progress| {
                         if progress.status != "started" {
                             completed.fetch_add(1, Ordering::Relaxed);
                         }
-                    })
+                    })?;
+                    let file = report_file::save(&access.output, &job_id, &report);
+                    Ok::<_, anyhow::Error>(FinishedReport::new(report, file))
                 }));
                 let phase = match result {
-                    Ok(Ok(report)) => {
-                        completed.store(
-                            report
-                                .outputs
-                                .iter()
-                                .filter(|o| !matches!(o, OutputReport::Cancelled { .. }))
-                                .count(),
-                            Ordering::Relaxed,
-                        );
-                        Phase::Finished(Arc::new(report))
+                    Ok(Ok(finished)) => {
+                        completed.store(finished.completed_outputs(), Ordering::Relaxed);
+                        Phase::Finished(Arc::new(finished))
                     }
                     Ok(Err(err)) => Phase::Failed(format!("{err:#}")),
                     Err(_) => Phase::Failed("Export-Thread unerwartet beendet".into()),
@@ -336,8 +341,8 @@ impl Jobs {
         entry.status(job_id)
     }
 
-    pub(crate) fn get_report(&self, job_id: &str) -> Result<Value> {
-        let key = self.key(job_id, "job")?;
+    pub(crate) fn get_report(&self, args: &ReportArgs) -> Result<Value> {
+        let key = self.key(&args.job_id, "job")?;
         let report = match &lock(&self.registry)
             .entries
             .get(&key)
@@ -348,7 +353,7 @@ impl Jobs {
             Phase::Failed(error) => bail!("Export ohne Abschlussbericht beendet: {error}"),
             _ => bail!("Abschlussbericht liegt noch nicht vor"),
         };
-        Ok(json!({"job_id":job_id,"report":report.as_ref()}))
+        report.response(args)
     }
 
     pub(crate) fn check_images(&self, files: Vec<PathBuf>, output: bool) -> Result<Value> {

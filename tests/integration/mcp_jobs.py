@@ -1,5 +1,6 @@
 """Check the local MCP job lifecycle, folder restrictions and independent PNG hashes."""
 import hashlib
+import json
 import struct
 import sys
 import tempfile
@@ -29,6 +30,14 @@ def finished(client, job_id):
             return state
         time.sleep(0.05)
     raise AssertionError("MCP job timed out")
+
+
+def check_saved(output, response):
+    artifact = response["report_file"]
+    raw = (output / artifact["path"]).read_bytes()
+    assert len(raw) == artifact["bytes"]
+    assert hashlib.sha256(raw).hexdigest() == artifact["sha256"]
+    assert json.loads(raw) == response["report"]
 
 
 def run(server, source, output):
@@ -116,7 +125,10 @@ def run(server, source, output):
         assert finished(client, key)["status"] == "completed"
         again = client.call("run_job", {"plan_id": plan["plan_id"]})
         assert again["job_id"] == key
-        report = client.call("get_report", {"job_id": key})["report"]
+        response = client.call("get_report", {"job_id": key})
+        report = response["report"]
+        assert response["mode"] == "full"
+        check_saved(output, response)
         assert report["outputs"][0]["verified"]
         assert report["performance"]["max_threads"] == report["performance"]["peak_active_inputs"] == 1
         assert 0 < report["performance"]["peak_reserved_bytes"] <= limits["ram_budget_bytes"]
@@ -133,10 +145,35 @@ def run(server, source, output):
         key = client.call("run_job", {"plan_id": plan["plan_id"]})["job_id"]
         client.call("cancel_job", {"job_id": key})
         assert finished(client, key)["status"] == "cancelled"
-        report = client.call("get_report", {"job_id": key})["report"]
+        response = client.call("get_report", {"job_id": key})
+        report = response["report"]
+        check_saved(output, response)
         assert report["status"] == "cancelled" and len(report["outputs"]) == 40
         assert all(not Path(row["plan"]["destination"]).exists() for row in report["outputs"] if row["status"] == "cancelled")
         assert image.read_bytes() == png_bytes
+
+        mixed = client.call("plan_job", {"recipe": recipe, "files": ["rgba.png", "A.png"], "output": "teilweise"})
+        Image.new("RGB", (4, 4), "red").save(image)
+        key = client.call("run_job", {"plan_id": mixed["plan_id"]})["job_id"]
+        assert finished(client, key)["status"] == "partial"
+        response = client.call("get_report", {"job_id": key})
+        assert response["summary"]["written"] == 1 and response["summary"]["failed"] == 1
+        check_saved(output, response)
+        image.write_bytes(png_bytes)
+
+    # Image delivery can succeed while the report directory is unavailable.
+    blocked = output / "blocked"
+    blocked.mkdir()
+    (blocked / ".bildkompression-berichte").write_bytes(b"occupied")
+    with McpClient([server, "--source-root", source, "--output-root", blocked]) as client:
+        plan = client.call("plan_job", selected)
+        key = client.call("run_job", {"plan_id": plan["plan_id"]})["job_id"]
+        state = finished(client, key)
+        assert state["status"] == "completed" and state["report_file_error"] and "report_file" not in state
+        response = client.call("get_report", {"job_id": key})
+        assert response["report_file_error"] and response["report"]["outputs"][0]["verified"]
+        assert client.call("get_report", {"job_id": key, "view": "page"})["outputs"] == response["report"]["outputs"]
+        assert (blocked / ".bildkompression-berichte").read_bytes() == b"occupied"
 
 
 if __name__ == "__main__":
