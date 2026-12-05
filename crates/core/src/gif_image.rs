@@ -2,7 +2,7 @@ mod read;
 use crate::{Metadata, png_image::MAX_BYTES, resize::Raster};
 use anyhow::{Context, Result, ensure};
 use gif::{DisposalMethod, Encoder, Frame, Repeat};
-pub(crate) use read::{Info, visit};
+pub(crate) use read::{Info, inspect, visit};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{borrow::Cow, collections::HashMap, io::Write};

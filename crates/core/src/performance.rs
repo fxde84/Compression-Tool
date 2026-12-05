@@ -302,6 +302,9 @@ pub(crate) fn estimate_batch_planning_bytes(
     data: &[u8],
     outputs: &[(crate::Output, Option<crate::recipe::PackName>)],
 ) -> u64 {
+    if outputs.iter().all(|(output, _)| output.copy_original) {
+        return estimate_read_bytes(data.len() as u64);
+    }
     let Some(size) = header_dimensions(data) else {
         return estimate_read_bytes(data.len() as u64);
     };
@@ -309,7 +312,7 @@ pub(crate) fn estimate_batch_planning_bytes(
     let scratch = outputs
         .iter()
         .filter_map(|(out, _)| {
-            if crate::extension(&out.destination) == "gif" {
+            if !out.copy_original && crate::extension(&out.destination) == "gif" {
                 let settings = out.resize.or_else(|| {
                     crate::ResizeSettings::for_conversion(data, &out.destination, out.quality)
                 })?;
@@ -328,6 +331,10 @@ pub(crate) fn estimate_execution_bytes(data: &[u8], outputs: &[Plan]) -> Result<
     // recreating a candidate can decode it or render a GIF at an unexpected size.
     if let Some((w, h)) = header_dimensions(data) {
         for plan in outputs {
+            ensure!(
+                plan.operation != Operation::CopyOriginal || plan.resize.is_none(),
+                "Originalkopie enthält eine Größenänderung. Auftrag neu planen"
+            );
             ensure!(
                 (plan.width, plan.height) == (w, h) || (plan.width, plan.height) == (h, w),
                 "Plan und Bildkopf haben unterschiedliche Abmessungen. Auftrag neu planen"
@@ -351,6 +358,9 @@ pub(crate) fn estimate_input_bytes(outputs: &[Plan]) -> u64 {
     outputs
         .iter()
         .map(|plan| {
+            if plan.operation == Operation::CopyOriginal && plan.resize.is_none() {
+                return estimate_read_bytes(plan.input_bytes as u64);
+            }
             let mut weight = source_weight(plan.input_bytes as u64, plan.width, plan.height);
             if plan.bit_depth > 8 {
                 weight = weight.saturating_add(pixels(plan.width, plan.height).saturating_mul(8));

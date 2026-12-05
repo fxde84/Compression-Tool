@@ -2,6 +2,7 @@ mod avif_image;
 mod capabilities;
 pub use capabilities::capabilities;
 mod comparison;
+mod copy_original;
 pub use comparison::{ComparisonImage, ComparisonPair};
 mod copyright;
 mod exif;
@@ -119,6 +120,7 @@ impl Preset {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
+    CopyOriginal,
     EditCopyright,
     OptimizePngLossless,
     OptimizeJpegLossless,
@@ -195,6 +197,7 @@ pub(crate) enum Candidate {
 }
 
 enum Reference {
+    CopyOriginal,
     MetadataOnly,
     ArchiveJpeg,
     RestoredJpeg(Vec<u8>),
@@ -513,7 +516,9 @@ fn prepare_original(
                     xmp: image.metadata.xmp.clone(),
                     ..Default::default()
                 },
-                Reference::Resize(_) | Reference::MetadataOnly => unreachable!(),
+                Reference::Resize(_) | Reference::MetadataOnly | Reference::CopyOriginal => {
+                    unreachable!()
+                }
             };
             let tags = photo::Tags::parse(metadata.exif, metadata.xmp)?;
             source.naming_tags.get_or_init(|| tags)
@@ -575,7 +580,12 @@ pub fn reopen(plan: Plan) -> Result<Prepared> {
     );
     let source =
         recipe::SourceReader::default().read(&plan.source, plan.archive_member.as_deref())?;
-    let (actual, reference) = if let Some(resize) = &plan.resize {
+    let (actual, reference) = if plan.operation == Operation::CopyOriginal {
+        (
+            copy_original::prepare(&source, Target::from_plan(&plan))?,
+            Reference::CopyOriginal,
+        )
+    } else if let Some(resize) = &plan.resize {
         let image = resize::ResizeSource::read(&source)?;
         let actual = image.prepare(
             &source,
@@ -677,6 +687,8 @@ pub struct Report {
     pub size_change: Option<SizeChange>,
     pub verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub jpeg_scan_mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub png_output: Option<PngOutput>,
@@ -697,6 +709,7 @@ fn skipped(plan: Plan) -> Report {
         saved_bytes: None,
         size_change: None,
         verified: false,
+        output_sha256: None,
         jpeg_scan_mode: None,
         png_output: None,
         resize_result: None,
@@ -750,6 +763,7 @@ fn run_original(
     }
     let source_bytes = &source.bytes;
     let candidate = match reference {
+        Reference::CopyOriginal => Candidate::Original("sha256_verified"),
         Reference::MetadataOnly => Candidate::Original("copyright_verified"),
         Reference::ArchiveJpeg => {
             Candidate::Encoded(jxl_image::archive(source_bytes, plan.preset)?)
@@ -820,6 +834,8 @@ fn run_original(
     }
     Ok(Report {
         output_digest: publication.output_digest(&bytes),
+        output_sha256: (plan.operation == Operation::CopyOriginal)
+            .then(|| plan.source_sha256.clone()),
         schema_version: 1,
         status,
         reason,
@@ -859,18 +875,29 @@ fn publish_or_skip(
     }
     let destination = &plan.destination;
     if let Publication::Replacement(file) = publication {
-        file.write_all(bytes)?;
-        file.as_file().sync_all()?;
+        write_candidate(file, bytes, plan)?;
         return Ok(None);
     }
     let parent = destination.parent().context("Zielordner fehlt")?;
     fs::create_dir_all(parent)?;
     let mut temp = NamedTempFile::new_in(parent)?;
-    temp.write_all(bytes)?;
-    temp.as_file().sync_all()?;
+    write_candidate(&mut temp, bytes, plan)?;
     match temp.persist_noclobber(destination) {
         Ok(_) => Ok(None),
         Err(e) if e.error.kind() == ErrorKind::AlreadyExists => Ok(Some(skipped(plan.clone()))),
         Err(e) => Err(e.into()),
     }
+}
+
+fn write_candidate(file: &mut NamedTempFile, bytes: &[u8], plan: &Plan) -> Result<()> {
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    if plan.operation == Operation::CopyOriginal {
+        let actual = originals::file_digest(&file.reopen()?)?;
+        ensure!(
+            format!("{actual:x}") == plan.source_sha256,
+            "SHA-256 der geschriebenen Originalkopie weicht von der Quelle ab"
+        );
+    }
+    Ok(())
 }

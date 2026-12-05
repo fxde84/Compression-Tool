@@ -87,7 +87,7 @@ pub(crate) fn validate_inputs(inputs: &[InputPlan]) -> Result<()> {
     Ok(())
 }
 
-fn file_digest(mut file: &File) -> Result<sha2::digest::Output<Sha256>> {
+pub(crate) fn file_digest(mut file: &File) -> Result<sha2::digest::Output<Sha256>> {
     let mut digest = Sha256::new();
     io::copy(&mut file, &mut digest)?;
     Ok(digest.finalize())

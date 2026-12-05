@@ -48,12 +48,17 @@ impl<'a> Decoder<'a> {
     }
 }
 
+pub(crate) fn header(bytes: &[u8]) -> Result<JxlBasicInfo> {
+    let mut decoder = Decoder::new(bytes, Status::BASIC_INFO.0)?;
+    ensure!(
+        decoder.next() == Status::BASIC_INFO,
+        "Ungültiger JPEG-XL-Bildkopf"
+    );
+    decoder.basic_info()
+}
+
 pub(crate) fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    let mut decoder = Decoder::new(bytes, Status::BASIC_INFO.0).ok()?;
-    if decoder.next() != Status::BASIC_INFO {
-        return None;
-    }
-    let info = decoder.basic_info().ok()?;
+    let info = header(bytes).ok()?;
     Some((info.xsize, info.ysize))
 }
 

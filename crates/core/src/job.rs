@@ -48,6 +48,8 @@ pub struct Output {
     pub resize: Option<ResizeSettings>,
     #[serde(default)]
     pub copyright: Option<crate::CopyrightEdit>,
+    #[serde(default)]
+    pub copy_original: bool,
 }
 
 pub(crate) struct BatchInput {
@@ -460,7 +462,7 @@ pub(crate) fn plan_inputs(
         });
         if let Ok(ref source) = source {
             for (output, _) in &mut input.outputs {
-                if output.resize.is_none() {
+                if !output.copy_original && output.resize.is_none() {
                     output.resize = ResizeSettings::for_conversion(
                         &source.bytes,
                         &output.destination,
@@ -478,7 +480,10 @@ pub(crate) fn plan_inputs(
         });
         let resize_source = read_resize_source(
             &source,
-            input.outputs.iter().any(|(o, _)| o.resize.is_some()),
+            input
+                .outputs
+                .iter()
+                .any(|(o, _)| !o.copy_original && o.resize.is_some()),
         );
         let mut outputs = Vec::with_capacity(input.outputs.len());
         for ((output, naming), destination) in input.outputs.into_iter().zip(destinations) {
@@ -494,6 +499,19 @@ pub(crate) fn plan_inputs(
                 naming: naming.as_ref(),
             };
             let plan = match (&source, &resize_source, output.resize) {
+                (Ok(source), _, _) if output.copy_original => {
+                    if output.preset.is_some()
+                        || output.quality.is_some()
+                        || output.resize.is_some()
+                        || output.copyright.is_some()
+                    {
+                        Err(anyhow::anyhow!(
+                            "Originalkopie erlaubt keine Bild- oder Metadatenbearbeitung"
+                        ))
+                    } else {
+                        crate::copy_original::prepare(source, target)
+                    }
+                }
                 (Err(error), _, _) | (_, Err(error), Some(_)) => Err(anyhow::anyhow!("{error:#}")),
                 (Ok(source), Ok(Some(resize)), Some(settings)) => {
                     resize.prepare(source, target, preset, output.quality, settings)
@@ -608,7 +626,11 @@ fn encode_planned_output(
         allow_replacement: publication.replaces_original(),
         ..Target::from_plan(expected)
     };
-    if let Some(resize) = &expected.resize {
+    if expected.operation == crate::Operation::CopyOriginal {
+        let actual = crate::copy_original::prepare(source, target)?;
+        verify_plan(expected, &actual)?;
+        run_original(source, actual, crate::Reference::CopyOriginal, publication)
+    } else if let Some(resize) = &expected.resize {
         let resize_source = resize_source.context("Skalierungsquelle fehlt")?;
         let actual = resize_source.prepare(
             source,
@@ -1012,6 +1034,7 @@ mod tests {
                 original_action: OriginalAction::Keep,
                 source: "missing.png".into(),
                 outputs: vec![Output {
+                    copy_original: false,
                     copyright: None,
                     skip_if_larger: false,
                     destination: "out/image.png".into(),

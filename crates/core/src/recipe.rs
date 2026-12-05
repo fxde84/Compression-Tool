@@ -57,6 +57,14 @@ impl Recipe {
             .iter()
             .map(|variant| {
                 let folder = variant.directory(output)?;
+                ensure!(
+                    !variant.copy_original
+                        || (variant.format.is_none()
+                            && variant.preset.is_none()
+                            && variant.quality.is_none()
+                            && variant.resize.is_none()),
+                    "Originalkopie erlaubt keine Format-, Preset-, Qualitäts- oder Größenänderung"
+                );
                 if let Some(ext) = &variant.format {
                     ensure!(
                         image_extension(ext) || ext == "avif",
@@ -226,6 +234,8 @@ pub struct Variant {
     pub preset: Option<Preset>,
     pub quality: Option<u8>,
     pub resize: Option<ResizeSettings>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copy_original: bool,
 }
 
 impl Variant {
@@ -1124,7 +1134,12 @@ fn plan_recipe_with_clock(
             });
             outputs.push((
                 Output {
-                    copyright: recipe.copyright.clone(),
+                    copy_original: variant.copy_original,
+                    copyright: if variant.copy_original {
+                        None
+                    } else {
+                        recipe.copyright.clone()
+                    },
                     skip_if_larger: variant.skip_if_larger.unwrap_or(recipe.skip_if_larger),
                     destination,
                     resize,

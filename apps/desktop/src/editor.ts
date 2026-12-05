@@ -29,6 +29,7 @@ interface Resize {
   metadata?: object;
 }
 interface Variant {
+  copy_original?: boolean;
   skip_if_larger?: boolean | null;
   format?: string | null;
   preset?: string | null;
@@ -109,6 +110,11 @@ export function createRecipeEditor(
   let draftNumber = 0;
   const expandedOptions = new WeakSet<Variant>();
   const pausedResize = new WeakMap<Variant, { resize: Resize; quality?: number; format?: string | null }>();
+  const pausedProcessing = new WeakMap<Variant, Pick<Variant, "format" | "preset" | "resize" | "quality" | "skip_if_larger">>();
+
+  function inheritedName() {
+    return "Wie im Rezept · " + (draft.name || "{name}");
+  }
 
   function showBatchTitle() {
     const usesTitle = (pattern?: string | null) => pattern?.match(/{{|}}|{[^{}]*}/g)?.includes("{batch_title}");
@@ -202,7 +208,9 @@ export function createRecipeEditor(
       else expandedOptions.delete(variant);
     };
     const field = <T extends HTMLElement>(cls: string) => section.querySelector<T>(".variant-" + cls)!;
+    const action = field<HTMLSelectElement>("action");
     const folder = field<HTMLInputElement>("folder");
+    const variantName = field<HTMLInputElement>("name");
     const format = field<HTMLSelectElement>("format");
     const preset = field<HTMLSelectElement>("preset");
     const pngOptions = Array.from(pngPresets, ([value, label]) => new Option(label, value));
@@ -230,9 +238,29 @@ export function createRecipeEditor(
     // Imported aliases keep their exact recipe spelling until the user chooses a different format.
     if (variant.format && !Array.from(format.options).some(option => option.value === variant.format))
       format.add(new Option(variant.format.toUpperCase(), variant.format));
-    format.value = variant.format ?? "";
     folder.value = variant.folder ?? "";
-    skip.value = variant.skip_if_larger == null ? "" : String(variant.skip_if_larger);
+    variantName.value = variant.name ?? "";
+    variantName.placeholder = inheritedName();
+    variantName.oninput = () => {
+      if (variantName.value) variant.name = variantName.value;
+      else delete variant.name;
+      edited();
+    };
+    bindNameTokens(variantName, field<HTMLSelectElement>("name-token"));
+    action.onchange = () => {
+      if (action.value === "copy_original") {
+        const { format, preset, resize, quality, skip_if_larger } = variant;
+        pausedProcessing.set(variant, { format, preset, resize, quality, skip_if_larger });
+        for (const key of ["format", "preset", "resize", "quality", "skip_if_larger"] as const) delete variant[key];
+        variant.copy_original = true;
+      } else {
+        delete variant.copy_original;
+        Object.assign(variant, pausedProcessing.get(variant));
+        pausedProcessing.delete(variant);
+      }
+      syncSizeFields();
+      edited();
+    };
     skip.onchange = () => {
       if (skip.value === "") delete variant.skip_if_larger;
       else variant.skip_if_larger = skip.value === "true";
@@ -258,6 +286,11 @@ export function createRecipeEditor(
 
     function syncSizeFields() {
       const resize = variant.resize;
+      const copying = !!variant.copy_original;
+      action.value = copying ? "copy_original" : "process";
+      format.value = variant.format ?? "";
+      skip.value = variant.skip_if_larger == null ? "" : String(variant.skip_if_larger);
+      for (const control of [mode, format, preset, skip]) control.parentElement!.hidden = copying;
       const pngOutput = !variant.format || variant.format === "png";
       for (const option of pngOptions) {
         option.disabled = !pngOutput;
@@ -283,7 +316,7 @@ export function createRecipeEditor(
       filter.value = resize?.resampling ?? "smooth";
       upscale.parentElement!.hidden = !resize;
       upscale.checked = resize?.allow_upscale ?? false;
-      quality.parentElement!.hidden = !lossyFormats.includes(variant.format ?? "") && variant.quality == null;
+      quality.parentElement!.hidden = copying || (!lossyFormats.includes(variant.format ?? "") && variant.quality == null);
       quality.min = isJpeg(variant.format) ? "1" : "0";
       quality.placeholder = isJpeg(variant.format) && resize ? "1–100 erforderlich" : "Ohne Qualitätswert";
       quality.value = variant.quality == null ? "" : String(variant.quality);
@@ -291,6 +324,11 @@ export function createRecipeEditor(
     }
 
     function syncHint() {
+      if (variant.copy_original) {
+        hint.textContent = "Die Kopie übernimmt Dateiformat und Metadaten der Quelle. Der Export prüft ihre SHA-256-Prüfsumme.";
+        hint.hidden = false;
+        return;
+      }
       const resize = variant.resize;
       const notes = [];
       if (pngPresets.has(variant.preset ?? "") && !variant.format)
@@ -308,7 +346,6 @@ export function createRecipeEditor(
         notes.push("Die Metadatenregeln der Skalierung sind ausgeschaltet. Ein Wechsel zu einem Größenmodus übernimmt sie wieder.");
       if (paused?.quality != null && paused.format === variant.format)
         notes.push("Für die Originaloptimierung ist die verlustbehaftete Qualität ausgeschaltet.");
-      if (variant.name) notes.push("Eigene Namensvorlage dieser Variante · " + variant.name);
       hint.textContent = notes.join(" ");
       hint.hidden = !notes.length;
     }
@@ -446,6 +483,7 @@ export function createRecipeEditor(
   name.oninput = () => {
     if (name.value) draft.name = name.value;
     else delete draft.name;
+    variants.querySelectorAll<HTMLInputElement>(".variant-name").forEach(field => { field.placeholder = inheritedName(); });
     edited();
   };
   batchTitle.oninput = () => {

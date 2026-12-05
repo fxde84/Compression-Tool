@@ -989,6 +989,7 @@ impl ResizeSource {
         }
         Ok(Report {
             output_digest: publication.output_digest(&bytes),
+            output_sha256: None,
             schema_version: 1,
             status: "resized",
             reason,

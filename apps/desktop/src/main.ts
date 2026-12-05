@@ -72,6 +72,7 @@ interface ResultRow {
   reason?: string;
   message?: string;
   output_bytes?: number | null;
+  output_sha256?: string;
   size_change?: SizeChange;
   png_output?: { color_type: string; bit_depth: number };
   resize_result?: ResizeResult;
@@ -640,6 +641,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
         part("span", relative(p.destination, base), "dest"),
       );
       names.title = [p.source, p.archive_member, p.destination].filter(Boolean).join("\n");
+      if (p.operation === "copy_original") names.append(part("small", "Bytegleiche Originalkopie", "original-copy"));
       const presetLabel = pngPresets.get(p.preset);
       if (presetLabel) names.append(part("small", presetLabel, "png-preset"));
       if (p === first) names.append(part("small", "Geschätzter RAM je Quelle · " + mib(group.estimated_ram_bytes), "estimated-ram"));
@@ -655,7 +657,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
         flag(status, "Ersetzt Original", "warn");
       else if (p.destination_exists) flag(status, "Ziel belegt", "warn");
       else flag(status, "Geplant");
-      if (p.skip_if_larger) status.append(part("span", "Größere Ausgabe überspringen", "detail size-rule"));
+      if (p.skip_if_larger && p.operation !== "copy_original") status.append(part("span", "Größere Ausgabe überspringen", "detail size-rule"));
       rows.append(tr);
     }
   }
@@ -861,6 +863,12 @@ function showReport(report: Report, id: number) {
     } else {
       written++;
       flag(cell, "Geschrieben", "ok");
+      if (row.status === "original_copied" && row.output_sha256) {
+        const checksum = document.createElement("details");
+        checksum.className = "detail";
+        checksum.append(part("summary", "SHA-256 geprüft"), part("code", row.output_sha256));
+        cell.append(checksum);
+      }
     }
     showOutputSizes(tr, row);
     showCopyright(tr.cells[0], row.plan.copyright, row.size_change ? "written" : "unwritten");

@@ -130,6 +130,17 @@ fn parse(data: &[u8]) -> Result<Container<'_>> {
     Ok(c)
 }
 
+pub(super) fn naming_metadata(bytes: &[u8]) -> Result<Metadata> {
+    let container = parse(bytes)?;
+    Ok(Metadata {
+        exif: container
+            .exif
+            .map(|v| v.strip_prefix(b"Exif\0\0").unwrap_or(v).to_vec()),
+        xmp: container.xmp.map(<[u8]>::to_vec),
+        ..Default::default()
+    })
+}
+
 pub fn read(bytes: &[u8]) -> Result<Image> {
     let c = parse(bytes)?;
     let f = BitstreamFeatures::new(bytes).context("Ungültiger WebP-Header")?;

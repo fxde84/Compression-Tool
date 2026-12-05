@@ -10,8 +10,8 @@ use jxl_oxide::{AllocTracker, AuxBoxData, FrameBufferSample, InitializeResult, J
 use png::ColorType;
 mod decoder;
 mod icc;
-pub(crate) use decoder::dimensions;
 pub use decoder::restore;
+pub(crate) use decoder::{dimensions, header};
 
 pub fn has_signature(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xff, 0x0a]) || bytes.starts_with(b"\0\0\0\x0cJXL \r\n\x87\n")
@@ -48,6 +48,23 @@ fn read(bytes: &[u8]) -> Result<JxlImage> {
         "JPEG XL erfordert ein vollständiges Einzelbild"
     );
     Ok(image)
+}
+
+pub(super) fn naming_metadata(bytes: &[u8]) -> Result<Metadata> {
+    let image = read(bytes)?;
+    let exif = match image.aux_boxes().first_exif().map_err(Error::from_boxed)? {
+        AuxBoxData::Data(e) => Some(e.payload()[e.tiff_header_offset() as usize..].to_vec()),
+        _ => None,
+    };
+    let xmp = match image.aux_boxes().first_xml() {
+        AuxBoxData::Data(x) => Some(x.to_vec()),
+        _ => None,
+    };
+    Ok(Metadata {
+        exif,
+        xmp,
+        ..Default::default()
+    })
 }
 
 pub fn archive(jpeg: &[u8], preset: Preset) -> Result<Vec<u8>> {

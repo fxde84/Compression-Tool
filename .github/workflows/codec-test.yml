@@ -61,6 +61,8 @@ jobs:
         run: python tests/integration/recipe_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Ausgabeordner und Größenvergleich je Variante prüfen
         run: python tests/integration/output_options_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Bytegleiche Masterkopien und Variantennamen aus Ordner und ZIP prüfen
+        run: python tests/integration/copy_original_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Originalaktionen und unvollständige Exporte mit Testkopien prüfen
         run: python tests/integration/original_actions_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Kurze und lange Kante mit Hoch- und Querformat prüfen

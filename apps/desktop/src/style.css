@@ -177,6 +177,9 @@ h1 {
   margin: 0;
   min-width: 0;
 }
+.variant-action-label {
+  grid-column: 1 / -1;
+}
 .editor-fields label input:not([type="checkbox"]),
 .editor-fields label textarea,
 .editor-fields label select {

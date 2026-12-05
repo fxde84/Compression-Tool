@@ -114,11 +114,11 @@
                             <option value="replace">Durch neuen Vermerk ersetzen</option>
                           </select></label>
                         </div>
-                        <p class="hint">Für JPEG, statisches PNG und statisches WebP. Zur reinen Metadatenbearbeitung „Wie Quelle“ und „Originalgröße“ wählen und die Qualität leer lassen.</p>
+                        <p class="hint">Für bearbeitete JPEG-, statische PNG- und statische WebP-Ausgaben. Zur reinen Metadatenbearbeitung „Wie Quelle“ und „Originalgröße“ wählen und die Qualität leer lassen.</p>
                       </div>
                     </div>
                     <div class="editor-fields editor-global">
-                      <label>Namensvorlage<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
+                      <label>Standard-Dateiname<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
                       <select id="name-token" aria-label="Namensbaustein einfügen"></select>
                       <label id="editor-batch-label" hidden>Stapeltitel (optional)<input id="editor-batch-title" /></label>
                       <label class="editor-check"><input type="checkbox" id="editor-preserve" />Unterordner der Quellen erhalten</label>
@@ -254,6 +254,10 @@
             <button type="button" class="variant-remove">Entfernen</button>
           </div>
           <div class="editor-fields">
+            <label class="variant-action-label">Ausgabe<select class="variant-action">
+              <option value="process">Bild verarbeiten</option>
+              <option value="copy_original">Original bytegleich mitliefern</option>
+            </select></label>
             <label>Größenmodus<select class="variant-mode">
               <option value="original">Originalgröße</option><option value="width">Breite</option>
               <option value="height">Höhe</option><option value="percent">Prozent</option>
@@ -269,8 +273,10 @@
             </select></label>
           </div>
           <details class="variant-options">
-            <summary>Format und Ausgabe</summary>
+            <summary>Dateiname, Ordner und Format</summary>
             <div class="editor-fields">
+              <label>Dateiname der Variante<input class="variant-name" spellcheck="false" /></label>
+              <select class="variant-name-token" aria-label="Namensbaustein für diese Variante einfügen"></select>
               <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
               <label>Ausgabeformat<select class="variant-format">
                 <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>

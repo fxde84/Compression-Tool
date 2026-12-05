@@ -194,6 +194,37 @@ def catalog_check(checker, work, delivery, masters_root, identities, wanted):
     assert all(row["ausserhalb_soll"] == 0 for row in report["dateien"]), report
 
 
+def check_original_recipe(client, cli, sources, mcp_root, cli_root, original_hashes):
+    capabilities = client.call("get_capabilities", {})
+    assert "copy_original" in capabilities["core"]["operations"]
+    assert relative_path(capabilities["source_root"], sources) == "."
+    assert relative_path(capabilities["output_root"], mcp_root) == "."
+    expected = {(Path(f"PNG-{size}") / name).as_posix(): (name, size)
+                for name in original_hashes for size in SIZES}
+    archive = sources / "master.zip"
+    archive_hash = digest(archive)
+    for container in ("master", "master.zip"):
+        target = Path("mit-original") / container
+        report = execute(client, cli, sources, mcp_root, cli_root, {"input": container}, target,
+                         "icon-katalog-original-und-kleingroessen.json")
+        delivery = mcp_root / target
+        assert set(inventory(delivery)) == expected.keys()
+        assert len(report["outputs"]) == len(expected)
+        for row in report["outputs"]:
+            plan = row["plan"]
+            path = Path(plan["destination"])
+            name, size = expected[relative_path(path, delivery)]
+            assert plan["source_sha256"] == original_hashes[name]
+            with Image.open(path) as output:
+                assert output.format == "PNG" and output.mode == "RGBA" and output.size == (size, size)
+            if size == 512:
+                assert plan["operation"] == "copy_original" and row["status"] == "original_copied"
+                assert row["reason"] == "sha256_verified"
+                assert row["output_sha256"] == digest(path) == original_hashes[name]
+    assert inventory(mcp_root / "mit-original/master") == inventory(mcp_root / "mit-original/master.zip")
+    assert inventory(sources / "master") == original_hashes and digest(archive) == archive_hash
+
+
 def exercise(cli, server, checker):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp).resolve()
@@ -240,9 +271,10 @@ def exercise(cli, server, checker):
             assert inventory(stock) == {**existing, missing.as_posix(): digest(replacement)}
             assert inventory(stock) == inventory(mcp_root / full)
             assert inventory(master_root) == original_hashes
-            with zipfile.ZipFile(sources / "master.zip", "w") as archive:
+            with zipfile.ZipFile(sources / "master.zip", "w", zipfile.ZIP_DEFLATED) as archive:
                 for relative in sorted(original_hashes):
                     archive.write(master_root / relative, relative)
+            check_original_recipe(client, cli, sources, mcp_root, cli_root, original_hashes)
             for container in ("master", "master.zip"):
                 target = Path("schnell") / container
                 report = execute(client, cli, sources, mcp_root, cli_root, {"input": container}, target,
@@ -271,7 +303,7 @@ def exercise(cli, server, checker):
                         assert actual.mode == "RGBA" and actual.size == (size, size)
                         assert (actual.tobytes() == smooth.tobytes()) == (size != 64)
             assert inventory(mcp_root / "filter/master") == inventory(mcp_root / "filter/master.zip")
-    print("MCP and CLI verified: full RGBA delivery, targeted 128px update and per-size Lanczos3 for folder and ZIP.")
+    print("MCP and CLI verified: SHA-256 master copies, RGBA derivatives, targeted 128px update and per-size Lanczos3 for folder and ZIP.")
 
 
 if __name__ == "__main__":

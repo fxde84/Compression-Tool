@@ -213,6 +213,23 @@ Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
 
+### Bytegleiche Originaldatei mitliefern
+
+Eine Variante mit `copy_original: true` übernimmt alle Bytes des Quellbildes einschließlich der Metadaten. Bei ZIP-Quellen zählt der entpackte Eintrag. Den Zielordner und das Namensmuster kannst du frei wählen. Die Dateiendung folgt der Quelle. `name` je Variante hat Vorrang vor dem gemeinsamen Muster, ohne beide Angaben gilt `{name}`.
+
+```json
+{
+  "schema_version": 1,
+  "name": "{name}_{width}",
+  "outputs": [
+    {"folder": "Master", "name": "{name}", "copy_original": true},
+    {"folder": "Web", "format": "png", "resize": {"size": {"mode": "width", "width": 64}}}
+  ]
+}
+```
+
+In einer Kopiervariante entfallen `format`, `quality`, `preset` und `resize`. Ein gemeinsamer Copyright-Auftrag gilt für die bearbeiteten Varianten. Bei `--job` setzt du `copy_original` direkt im Ausgabeobjekt neben `destination`. Die Vorschau zeigt `operation: "copy_original"` und `source_sha256`. Nach einer erfolgreichen Kopie meldet der Export `status: "original_copied"`, `verified: true` und `output_sha256`. Dieser Hash stimmt mit `plan.source_sha256` überein. Bereits belegte Ziele werden als übersprungen gemeldet. [Beispiel mit vier Ausgaben](../examples/icon-katalog-original-und-kleingroessen.json) · [Test mit Ordner und ZIP](../tests/integration/copy_original_cli.py)
+
 ### Copyright im Fotostapel
 
 Mit diesem Rezept behalten die Ausgaben das Format und die Abmessungen der Fotos. Es verarbeitet JPEG, statisches PNG und statisches WebP. Der Copyright-Vermerk gilt für alle ausgewählten Fotos.

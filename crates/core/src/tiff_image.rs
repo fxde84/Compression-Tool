@@ -33,6 +33,10 @@ fn blob(decoder: &mut Decoder<Cursor<&[u8]>>, tag: Tag, limit: usize) -> Result<
     Ok(Some(bytes))
 }
 
+pub(super) fn read_xmp(decoder: &mut Decoder<Cursor<&[u8]>>) -> Result<Option<Vec<u8>>> {
+    blob(decoder, XMP, crate::xmp::MAX_BYTES)
+}
+
 pub fn decode(bytes: &[u8]) -> Result<(Raster, Metadata, Option<u8>)> {
     ensure!(
         matches!(bytes.get(..4), Some(b"II\x2a\0" | b"MM\0\x2a")),
@@ -91,7 +95,7 @@ pub fn decode(bytes: &[u8]) -> Result<(Raster, Metadata, Option<u8>)> {
     }
     let metadata = Metadata {
         icc: blob(&mut decoder, Tag::IccProfile, bytes.len())?,
-        xmp: blob(&mut decoder, XMP, crate::xmp::MAX_BYTES)?,
+        xmp: read_xmp(&mut decoder)?,
         exif: None,
     };
     if metadata.icc.is_none() {

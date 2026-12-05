@@ -1,6 +1,7 @@
 """Compare the Windows WebView's native file inputs, preview and export with the CLI."""
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import random
@@ -702,6 +703,128 @@ def mixed_resize_filters(page, app, cli, root):
 
 def byte_label(count):
     return f"{count:,} Byte".replace(",", ".")
+
+
+def copy_original_and_variant_names(page, app, cli, root):
+    album = root / "Master"
+    master_files = [Path("Icons/Bild.png"), Path("Fotos/Bild.jpg")]
+    with Image.open(PHOTO) as im:
+        for path in master_files:
+            (album / path).parent.mkdir(parents=True)
+        # A regular optimisation can re-encode this uncompressed master.
+        im.convert("RGBA").save(album / master_files[0], compress_level=0)
+        im.convert("RGB").crop((8, 24, 136, 120)).save(album / master_files[1], quality=94)
+    archive = root / "Master.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in master_files:
+            z.write(album / path, f"Master/{path.as_posix()}")
+    master_hashes = {path: hashlib.sha256((album / path).read_bytes()).hexdigest() for path in master_files}
+    archive_hash = hashlib.sha256(archive.read_bytes()).digest()
+
+    page.locator("#recipe").select_option("editor")
+    new_recipe(page)
+    page.locator("#editor-preserve").check()
+    page.locator("#editor-name").fill("{name}_web")
+    variants = page.locator(".editor-variant")
+    master = variants.first
+    master.locator(".variant-action").select_option("copy_original")
+    expand_recipe_fields(page)
+    expect(master.locator(".variant-format")).to_be_hidden()
+    expect(master.locator(".variant-mode")).to_be_hidden()
+    master.locator(".variant-folder").fill("Freigabe")
+    master.locator(".variant-name").fill("Freigabe_")
+    master.locator(".variant-name").press("End")
+    master.locator(".variant-name-token").select_option("{name}")
+    expect(master.locator(".variant-name")).to_have_value("Freigabe_{name}")
+    master.locator(".variant-action").select_option("process")
+    expect(master.locator(".variant-format")).to_have_value("png")
+    master.locator(".variant-action").select_option("copy_original")
+    expect(master.locator(".variant-folder")).to_have_value("Freigabe")
+    expect(master.locator(".variant-name")).to_have_value("Freigabe_{name}")
+
+    # One derivative overrides the recipe name, the second inherits it.
+    for folder, width in [("Mini", 64), ("Web", 96)]:
+        add_variant(page)
+        variant = variants.last
+        variant.locator(".variant-format").select_option("png")
+        variant.locator(".variant-folder").fill(folder)
+        variant.locator(".variant-mode").select_option("width")
+        variant.locator(".variant-width").fill(str(width))
+    variants.nth(1).locator(".variant-name").fill("{name}_{width}px")
+    variants.last.locator(".variant-name").fill("Test")
+    variants.last.locator(".variant-name").fill("")
+
+    recipe = root / "Original und Ableitungen.json"
+    editor_dialog(page, app, "editor-save", recipe)
+    settings = json.loads(recipe.read_bytes())
+    copy, small, web = settings["outputs"]
+    assert copy["copy_original"] and copy["name"] == "Freigabe_{name}"
+    assert {"format", "resize", "quality", "preset"}.isdisjoint(copy), copy
+    assert small["name"] == "{name}_{width}px" and "name" not in web
+    assert settings["name"] == "{name}_web"
+    new_recipe(page)
+    editor_dialog(page, app, "editor-open", recipe)
+    expect(variants).to_have_count(3)
+    expect(variants.first.locator(".variant-action")).to_have_value("copy_original")
+    for variant, name in zip(variants.all(), ["Freigabe_{name}", "{name}_{width}px", ""], strict=True):
+        expect(variant.locator(".variant-name")).to_have_value(name)
+
+    expected = {}
+    for path in master_files:
+        expected[Path("Freigabe") / path.with_name("Freigabe_" + path.name)] = path
+        expected[Path("Mini") / path.with_name("Bild_64px.png")] = path
+        expected[Path("Web") / path.with_name("Bild_web.png")] = path
+    folder_hashes = {}
+    for source, label in [(album, "Ordner"), (archive, "ZIP")]:
+        dest, ref = root / label, root / ("CLI-" + label)
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        preview(page)
+        args = ["--recipe", recipe, "--input", source, "--output"]
+        rows = check_preview(page, invoke(cli, "plan", *args, dest), dest)
+        assert {Path(row["destination"]).relative_to(dest) for row in rows} == set(expected)
+        expect(page.locator("#rows .original-copy")).to_have_text(["Bytegleiche Originalkopie"] * len(master_files))
+        # A completion action writes the same report that is shown in the window.
+        completion.select_actions(page, clear=True)
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("6 geschrieben", timeout=60000)
+        expect(page.locator("#report-path")).to_be_visible()
+        reports = [json.loads(Path(page.locator("#report-path").inner_text()).read_bytes()),
+                   invoke(cli, "run", *args, ref)]
+        for base, report in zip([dest, ref], reports, strict=True):
+            assert report["status"] == "completed" and len(report["outputs"]) == len(expected), report
+            assert {p.relative_to(base) for p in base.rglob("*") if p.is_file()} == set(expected)
+            for index, output in enumerate(report["outputs"]):
+                plan = output["plan"]
+                actual = Path(plan["destination"])
+                rel = actual.relative_to(base)
+                path = expected[rel]
+                assert output["verified"] and plan["source_sha256"] == master_hashes[path]
+                if rel.parts[0] == "Freigabe":
+                    assert plan["operation"] == "copy_original" and output["status"] == "original_copied"
+                    digest = hashlib.sha256(actual.read_bytes()).hexdigest()
+                    assert digest == output["output_sha256"] == master_hashes[path]
+                    if base == dest:
+                        cell = page.locator("#rows tr").nth(index)
+                        cell.get_by_text("SHA-256 geprüft", exact=True).click()
+                        expect(cell.locator("code")).to_have_text(digest)
+                        expect(cell.locator("code")).to_be_visible()
+                else:
+                    with Image.open(actual) as image:
+                        assert image.format == "PNG" and image.width == (64 if rel.parts[0] == "Mini" else 96)
+        for rel in expected:
+            check_images(dest / rel, ref / rel)
+            digest = hashlib.sha256((dest / rel).read_bytes()).digest()
+            if source == album:
+                folder_hashes[rel] = digest
+            else:
+                assert digest == folder_hashes[rel], rel
+    assert all(hashlib.sha256((album / path).read_bytes()).hexdigest() == value
+               for path, value in master_hashes.items())
+    assert hashlib.sha256(archive.read_bytes()).digest() == archive_hash
+    page.locator("#reset").click()
+    print("Masterkopien und Variantennamen: Sechs Ausgaben pro Quelle in Fenster und CLI, "
+          "PNG- und JPEG-Master aus Ordner und ZIP per SHA-256 bestätigt.", flush=True)
 
 
 def editor_output_options(page, app, cli, root):
@@ -1567,6 +1690,7 @@ def main():
     parser.add_argument("desktop", type=Path)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--screenshot", type=Path)
+    parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
     parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
     parser.add_argument("--test-clipboard", action="store_true",
@@ -1588,6 +1712,9 @@ def main():
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
+            copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
+            if args.copy_original_only:
+                return
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")
             mixed_resize_filters(page, process, args.cli.resolve(), root / "Skalierungsfilter")
