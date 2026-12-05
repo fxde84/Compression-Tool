@@ -2,6 +2,8 @@
 
 Stand 4. Dezember 2026 · Untersuchte App-Version `9c07933` · Die Entwicklungsprioritäten sind Vorschläge.
 
+Die [ergänzende Recherche zu Rezepten und Einstellungen](rezeptideen.md) enthält drei mit Ordner und ZIP geprüfte Beispielrezepte sowie einen JPEG-Versuch mit zwei unterschiedlichen Farbauflösungen.
+
 **Als nächste Produktfunktion empfehle ich ein verbindliches Dateigrößenlimit pro Ausgabe.** „Dieses Shopfoto muss bei 1.600 Pixeln unter 500 kB bleiben“ ist ein vollständiger Auftrag. Unser Tool kann heute die Größe schätzen und mit einer gewählten Qualität exportieren. Den passenden Qualitätswert muss der Anwender selbst finden. Danach lohnen sich ein visueller Probeexport und eine PNG-Suche, die ihren Rechenaufwand an das Bild anpasst. [Entwicklungsauftrag](../uebergabe-bildkompression.md) · [Heutige Bedienung](../README.md)
 
 ## Wo wir heute stehen

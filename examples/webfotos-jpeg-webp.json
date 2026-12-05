@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "name": "{name}_{width}x{height}",
+  "outputs": [
+    {"folder": "Bis-480", "format": "jpg", "quality": 84, "resize": {"size": {"mode": "width", "width": 480}, "resampling": "lanczos3"}},
+    {"folder": "Bis-480", "format": "webp", "quality": 80, "resize": {"size": {"mode": "width", "width": 480}, "resampling": "lanczos3"}},
+    {"folder": "Bis-960", "format": "jpg", "quality": 84, "resize": {"size": {"mode": "width", "width": 960}, "resampling": "lanczos3"}},
+    {"folder": "Bis-960", "format": "webp", "quality": 80, "resize": {"size": {"mode": "width", "width": 960}, "resampling": "lanczos3"}}
+  ]
+}

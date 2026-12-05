@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "outputs": [
+    {"folder": "64", "name": "{name}_weich_{width}x{height}", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "long_edge", "length": 64}, "resampling": "smooth"}},
+    {"folder": "64", "name": "{name}_lanczos_{width}x{height}", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "long_edge", "length": 64}, "resampling": "lanczos3"}},
+    {"folder": "64", "name": "{name}_pixel_{width}x{height}", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "long_edge", "length": 64}, "resampling": "nearest"}}
+  ]
+}

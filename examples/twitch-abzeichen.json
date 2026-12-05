@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "name": "{name}_{width}x{height}",
+  "outputs": [
+    {"folder": "18", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "box", "width": 18, "height": 18, "fit": "pad"}, "resampling": "lanczos3"}},
+    {"folder": "36", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "box", "width": 36, "height": 36, "fit": "pad"}, "resampling": "lanczos3"}},
+    {"folder": "72", "format": "png", "preset": "fast_rgba", "resize": {"size": {"mode": "box", "width": 72, "height": 72, "fit": "pad"}, "resampling": "lanczos3"}}
+  ]
+}
