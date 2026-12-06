@@ -236,6 +236,9 @@ pub struct Variant {
     pub resize: Option<ResizeSettings>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub copy_original: bool,
+    /// Optional display name in the recipe editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl Variant {

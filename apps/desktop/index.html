@@ -250,54 +250,60 @@
       <template id="variant-template">
         <section class="editor-variant">
           <div class="variant-head">
-            <h3></h3>
+            <h3><button type="button" class="variant-toggle">
+              <span class="variant-title"></span>
+              <span class="variant-summary"></span>
+            </button></h3>
             <button type="button" class="variant-remove">Entfernen</button>
           </div>
-          <div class="editor-fields">
-            <label class="variant-action-label">Ausgabe<select class="variant-action">
-              <option value="process">Bild verarbeiten</option>
-              <option value="copy_original">Original bytegleich mitliefern</option>
-            </select></label>
-            <label>Größenmodus<select class="variant-mode">
-              <option value="original">Originalgröße</option><option value="width">Breite</option>
-              <option value="height">Höhe</option><option value="percent">Prozent</option>
-              <option value="short_edge">Kurze Kante</option><option value="long_edge">Lange Kante</option><option value="box">Begrenzungsbox</option>
-            </select></label>
-            <label>Breite (px)<input class="variant-width" type="number" min="1" max="65535" step="1" required /></label>
-            <label>Höhe (px)<input class="variant-height" type="number" min="1" max="65535" step="1" required /></label>
-            <label>Kantenlänge (px)<input class="variant-length" type="number" min="1" max="65535" step="1" required /></label>
-            <label>Größe (%)<input class="variant-percent" type="number" min="0" step="any" required /></label>
-            <label>Einpassung<select class="variant-fit">
-              <option value="contain">Proportional einpassen</option><option value="pad">Mit Rand auffüllen</option>
-              <option value="crop">Zuschneiden</option><option value="stretch">Strecken</option>
-            </select></label>
-          </div>
-          <details class="variant-options">
-            <summary>Dateiname, Ordner und Format</summary>
+          <div class="variant-body">
             <div class="editor-fields">
-              <label>Dateiname der Variante<input class="variant-name" spellcheck="false" /></label>
-              <select class="variant-name-token" aria-label="Namensbaustein für diese Variante einfügen"></select>
-              <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
-              <label>Ausgabeformat<select class="variant-format">
-                <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
-                <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
-                <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
+              <label class="variant-label-field">Variantenname<input class="variant-label" /></label>
+              <label class="variant-action-label">Ausgabe<select class="variant-action">
+                <option value="process">Bild verarbeiten</option>
+                <option value="copy_original">Original bytegleich mitliefern</option>
               </select></label>
-              <label>Komprimierung<select class="variant-preset">
-                <option value="fast">Schnell</option>
-                <option value="thorough">Gründlich</option>
+              <label>Größenmodus<select class="variant-mode">
+                <option value="original">Originalgröße</option><option value="width">Breite</option>
+                <option value="height">Höhe</option><option value="percent">Prozent</option>
+                <option value="short_edge">Kurze Kante</option><option value="long_edge">Lange Kante</option><option value="box">Begrenzungsbox</option>
               </select></label>
-              <label>Skalierungsfilter<select class="variant-filter"></select></label>
-              <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
-              <label>Qualität (verlustbehaftet)<input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
-              <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
-                <option value="">Rezeptregel übernehmen</option>
-                <option value="true">Überspringen</option>
-                <option value="false">Trotzdem ausgeben</option>
+              <label>Breite (px)<input class="variant-width" type="number" min="1" max="65535" step="1" required /></label>
+              <label>Höhe (px)<input class="variant-height" type="number" min="1" max="65535" step="1" required /></label>
+              <label>Kantenlänge (px)<input class="variant-length" type="number" min="1" max="65535" step="1" required /></label>
+              <label>Größe (%)<input class="variant-percent" type="number" min="0" step="any" required /></label>
+              <label>Einpassung<select class="variant-fit">
+                <option value="contain">Proportional einpassen</option><option value="pad">Mit Rand auffüllen</option>
+                <option value="crop">Zuschneiden</option><option value="stretch">Strecken</option>
               </select></label>
             </div>
-          </details>
-          <p class="variant-hint hint" hidden></p>
+            <details class="variant-options">
+              <summary>Dateiname, Ordner und Format</summary>
+              <div class="editor-fields">
+                <label>Dateiname der Variante<input class="variant-name" spellcheck="false" /></label>
+                <select class="variant-name-token" aria-label="Namensbaustein für diese Variante einfügen"></select>
+                <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
+                <label>Ausgabeformat<select class="variant-format">
+                  <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
+                  <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
+                  <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
+                </select></label>
+                <label>Komprimierung<select class="variant-preset">
+                  <option value="fast">Schnell</option>
+                  <option value="thorough">Gründlich</option>
+                </select></label>
+                <label>Skalierungsfilter<select class="variant-filter"></select></label>
+                <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
+                <label>Qualität (verlustbehaftet)<input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
+                <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
+                  <option value="">Rezeptregel übernehmen</option>
+                  <option value="true">Überspringen</option>
+                  <option value="false">Trotzdem ausgeben</option>
+                </select></label>
+              </div>
+            </details>
+            <p class="variant-hint hint" hidden></p>
+          </div>
         </section>
       </template>
       <details class="diagnostics">

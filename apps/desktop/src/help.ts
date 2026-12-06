@@ -1,0 +1,120 @@
+import "./help.css";
+
+type Topic = readonly [key: string, title: string, text: string];
+let serial = 0;
+
+function position(panel: HTMLElement, button: HTMLButtonElement) {
+  const { left, bottom, top } = button.getBoundingClientRect();
+  const margin = 8;
+  const x = Math.min(left, document.documentElement.clientWidth - panel.offsetWidth - margin);
+  const below = bottom + margin;
+  const y = below + panel.offsetHeight <= window.innerHeight - margin ? below : top - panel.offsetHeight - margin;
+  panel.style.left = Math.max(margin, x) + "px";
+  panel.style.top = Math.max(margin, y) + "px";
+}
+
+function addHelp(anchor: HTMLElement, [key, title, text]: Topic, controls: Element[], field = false) {
+  const wrap = document.createElement("div");
+  wrap.className = field ? "help-field" : "help-line";
+  anchor.replaceWith(wrap);
+  wrap.append(anchor);
+  if (field) {
+    for (const node of Array.from(anchor.childNodes)) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+      const caption = document.createElement("span");
+      caption.className = "help-caption";
+      node.replaceWith(caption);
+      caption.append(node);
+    }
+  }
+
+  const panel = document.createElement("div");
+  panel.popover = "auto";
+  panel.className = "help-popover";
+  panel.id = "help-" + ++serial;
+  const heading = document.createElement("strong");
+  heading.textContent = title;
+  const description = document.createElement("p");
+  description.id = panel.id + "-text";
+  description.textContent = text;
+  panel.append(heading, description);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "help-trigger";
+  button.dataset.help = key;
+  button.textContent = "i";
+  button.setAttribute("aria-label", "Info zu " + title);
+  button.setAttribute("aria-controls", panel.id);
+  button.setAttribute("aria-expanded", "false");
+  button.setAttribute("popovertarget", panel.id);
+  for (const control of [button, ...controls]) {
+    const previous = control.getAttribute("aria-describedby");
+    control.setAttribute("aria-describedby", previous ? previous + " " + description.id : description.id);
+  }
+  wrap.append(button, panel);
+  panel.addEventListener("beforetoggle", event => {
+    const opening = (event as ToggleEvent).newState === "open";
+    button.setAttribute("aria-expanded", String(opening));
+    if (opening) requestAnimationFrame(() => position(panel, button));
+  });
+}
+
+function fieldHelp(root: ParentNode, selector: string, topic: Topic, related = "") {
+  const control = root.querySelector<HTMLElement>(selector)!;
+  const label = control.closest("label")!;
+  const links = related ? Array.from(root.querySelectorAll(related)) : [];
+  addHelp(label, topic, [control, ...links], true);
+}
+
+export function addVariantHelp(section: HTMLElement) {
+  const field = (key: string, title: string, text: string, related = "") =>
+    fieldHelp(section, ".variant-" + key, ["variant-" + key, title, text], related);
+  field("label", "Variantenname", "Mit einem Namen wie „Shop-Vorschau“ erkennst du die Variante auch eingeklappt. Den Namen der exportierten Datei stellst du unter „Dateiname, Ordner und Format“ ein.");
+  field("action", "Ausgabe", "„Bild verarbeiten“ wendet die Einstellungen dieser Variante an. „Original bytegleich mitliefern“ kopiert die Quelldatei mitsamt ihren Metadaten. Dateiname und Zielunterordner lassen sich für die Kopie wählen.");
+  field("mode", "Größenmodus", "Bei Breite, Höhe und Kantenlänge bleibt das Seitenverhältnis erhalten. 50 % halbiert Breite und Höhe. Für eine feste Fläche mit zwei Maßen wähle „Begrenzungsbox“.", ".variant-width, .variant-height, .variant-length, .variant-percent");
+  field("fit", "Einpassung", "Einpassen zeigt das ganze Motiv innerhalb der Box. Auffüllen ergänzt die freien Ränder. Zuschneiden füllt die Box bis zum Rand und entfernt überstehende Bildteile. Strecken passt beide Achsen getrennt an.");
+  field("name", "Dateiname der Variante", "Leer übernimmt das Namensmuster des Rezepts. Mit {name}_{width} wird beispielsweise aus logo.png bei 64 Pixeln Breite logo_64.png. Die passende Dateiendung ergänzt die App.", ".variant-name-token");
+  field("folder", "Zielunterordner", "Gib einen Ordner unterhalb des Exportziels ein, etwa Vorschauen/klein. Ein leeres Feld legt diese Variante direkt im Zielordner oder in der übernommenen Quellstruktur ab.");
+  field("format", "Ausgabeformat", "„Wie Quelle“ übernimmt das Format jedes Eingabebildes. Wähle ein Zielformat, wenn alle Bilder dieser Variante dasselbe Format brauchen. Die Vorschau prüft die Kombination mit den übrigen Einstellungen.");
+  field("preset", "Komprimierung", "Die Einstellung steuert den Rechenaufwand. Gründliche PNG-Verfahren probieren mehr Möglichkeiten aus und brauchen länger. Die RGBA-Modi bewahren den PNG-Farbtyp mit Rot, Grün, Blau und Alpha.");
+  field("filter", "Skalierungsfilter", "Der Filter bestimmt, wie beim Ändern der Größe neue Pixel berechnet werden. Glatte Filter erzeugen weiche Übergänge. Lanczos erhält bei kleinen Symbolen mehr Kantendetails. Nächster Nachbar eignet sich für Pixelgrafik.");
+  field("upscale", "Hochskalieren", "Aktiviere die Option, wenn ein Motiv für die gewünschte Ausgabe größer als seine Quelle werden darf. Beim Vergrößern werden zusätzliche Pixel berechnet.");
+  field("quality", "Qualität", "Ein Qualitätswert schaltet bei unterstützten Zielformaten die verlustbehaftete Kodierung ein. Kleinere Werte können kleinere Dateien ergeben und mehr Bilddetails kosten.");
+  field("skip-if-larger", "Größenregel der Variante", "Lege für diese Variante fest, ob eine Ausgabe geschrieben wird, wenn sie mehr Byte als ihre Quelle benötigt. „Rezeptregel übernehmen“ verwendet die gemeinsame Einstellung.");
+}
+
+export function addAppHelp() {
+  const group = (selector: string, controls: string, key: string, title: string, text: string) =>
+    addHelp(document.querySelector<HTMLElement>(selector)!, [key, title, text], Array.from(document.querySelectorAll(controls)));
+  const field = (id: string, title: string, text: string, related = "") =>
+    fieldHelp(document, "#" + id, [id, title, text], related);
+
+  group("#settings-title", "#add-files, #folder, #source, #clear-files", "source", "Bildquellen", "Einzelne Bilder kannst du nach und nach öffnen, hierher ziehen oder aus dem Explorer mit Strg+V einfügen. Ein Ordner oder ZIP bildet einen eigenen Stapel und ersetzt die bisherige Auswahl.");
+  group(".source-filter", "#source-format, #sort-name, #sort-path, #sort-size", "selection", "Bildauswahl", "Der Export berücksichtigt die angehakten Bilder des gewählten Dateiformats. Mit „Alle Formate“ siehst du die übrigen Bilder wieder. Ein Klick auf eine Spaltenüberschrift sortiert die Liste.");
+  group("#recipe-title", "#recipe, #editor-new, #editor-open, #editor-save, #file", "recipe", "Rezeptauswahl", "Wähle eine Vorlage oder beginne mit „Neu“. „Öffnen“ lädt ein Rezept zum Bearbeiten. Mit „Speichern unter“ sicherst du den Entwurf als JSON-Datei. Eine verknüpfte JSON-Datei liest die App zur Vorschau erneut ein.");
+  group("#editor-title", "#editor-add", "variants", "Ausgabevarianten", "Jede Variante erzeugt aus jedem ausgewählten Original eine eigene Ausgabe. Über die Variantenüberschrift kannst du die Einstellungen ein- und ausklappen. Eine eingeklappte Variante wird weiterhin exportiert.");
+  field("editor-copyright-enabled", "Copyright-Vermerk", "Trage den gewünschten Vermerk für bearbeitete JPEG-, statische PNG- und statische WebP-Dateien ein. Du kannst vorhandene Angaben bewahren und nur Lücken füllen oder vorhandene Vermerke ersetzen.", "#editor-copyright-value, #editor-copyright-mode");
+  field("editor-name", "Standard-Dateiname", "Dieses Muster gilt für alle Varianten mit leerem Dateinamensfeld. {name} steht für den ursprünglichen Namen ohne Endung, {width} für die Ausgabebreite. Weitere Platzhalter findest du bei den Namensbausteinen.", "#name-token");
+  field("editor-batch-title", "Stapeltitel", "Mit dem Baustein {batch_title} fügst du diesen gemeinsamen Text in die Dateinamen des Auftrags ein.");
+  field("editor-preserve", "Ordnerstruktur", "Übernimmt die relativen Unterordner einer Ordner- oder ZIP-Quelle unter das Exportziel. So bleiben gleichnamige Bilder aus verschiedenen Unterordnern unterscheidbar.");
+  field("editor-use-input-folder", "Eingabeordner als Ziel", "Verwendet den Ordner der Quelle als Standardziel. Ein ausdrücklich gewählter Zielordner hat Vorrang. Prüfe die Zielpfade in der Vorschau.");
+  field("editor-skip-if-larger", "Größenregel im Rezept", "Die App vergleicht jede fertige Ausgabe mit der Größe ihrer Quelldatei. Ist die Ausgabe größer, wird sie übersprungen. Einzelne Varianten können eine eigene Regel verwenden.");
+  field("editor-original-action", "Umgang mit Originalen", "„Behalten“ bewahrt die Quelldateien. Ersetzen, Papierkorb und dauerhaftes Löschen greifen erst nach erfolgreicher Prüfung der zugehörigen Ausgaben. Für Bilder aus ZIP-Dateien ist „Behalten“ vorgesehen.");
+  group("label[for=completion-end]", "#completion-end, #completion-sound, #completion-clear-list, #completion-open-folder", "completion", "Abschlussaktionen", "Die Auswahl gilt einmal nach einem vollständig erfolgreichen Export. Die Liste zu leeren entfernt die Einträge aus dem Auftrag. Vor dem Beenden der App oder dem Herunterfahren des PCs speichert die App den Abschlussbericht.");
+  group("label[for=output]", "#output, #browse-output", "output", "Zielordner", "Hier wählst du den gemeinsamen Ordner für die Ausgaben. Bleibt das Feld leer, gilt das Standardziel des Rezepts. In der Vorschau siehst du den vollständigen Zielpfad jeder Variante.");
+  group("label[for=thread-limit]", "#thread-limit", "threads", "Maximale Threads", "Begrenzt die parallele Verarbeitung. Weniger Threads lassen anderen Programmen mehr Rechenzeit. Bei leerem Feld wählt die App das Limit passend zum Rechner.");
+  group("label[for=ram-limit]", "#ram-limit", "ram", "RAM-Budget", "Die App schätzt den Speicherbedarf je Bild und nutzt das Budget, um die Zahl gleichzeitig verarbeiteter Bilder zu steuern. 1.024 MiB entsprechen 1 GiB. Ein leeres Feld wählt das Budget automatisch.");
+  group("#view-title", "#preview, #run, #cancel", "preview", "Vorschau und Export", "„Vorschau erstellen“ prüft Zielnamen, Bildmaße und mögliche Konflikte. Erst „Export starten“ schreibt die Ausgaben. Nach dem Export stehen hier die Ergebnisse je Datei.");
+  group("#estimate", "#estimate", "estimate", "Dateigröße schätzen", "Die App erzeugt Probeausgaben im Arbeitsspeicher. Bei großen Stapeln zeigt sie an, wie viele Quellen gemessen wurden und ob die Zahlen eine Stichprobe oder eine Hochrechnung sind.");
+  group("#size-title", "#total-input, #total-output, #total-change", "totals", "Größenvergleich", "Die Eingangsgröße zählt jede Quelle mit geschriebener Ausgabe einmal. Die Ausgangsgröße zählt alle geschriebenen Varianten zusammen. Die Differenz zeigt Ersparnis oder Mehrbedarf des gesamten Auftrags.");
+  group("#compare-title", "#compare-zoom, #compare-background", "comparison", "Bildvergleich", "Vergleiche Konturen und Transparenz von Original und Export. Bei 1:1 entspricht ein Bildpixel einem Bildschirmpixel. Ein karierter, heller oder dunkler Hintergrund macht transparente Bereiche sichtbar.");
+  group("#open-log", "#open-log", "log", "Protokoll", "Öffnet den Ordner mit den lokalen Protokolldateien der App. Dort kannst du nach einem Fehler den Ablauf und die gemeldeten Dateipfade nachlesen.");
+
+  function repositionVisibleHelp() {
+    const panel = document.querySelector<HTMLElement>(".help-popover:popover-open");
+    const trigger = panel?.previousElementSibling;
+    if (panel && trigger instanceof HTMLButtonElement) position(panel, trigger);
+  }
+  document.addEventListener("scroll", repositionVisibleHelp, true);
+  window.addEventListener("resize", repositionVisibleHelp);
+}

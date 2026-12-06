@@ -1,0 +1,98 @@
+.help-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.help-line:has(> #editor-title) {
+  margin: 15px 0 8px;
+}
+.help-line > #editor-title {
+  margin: 0;
+}
+.recipe-footer .help-line:has(> label) {
+  margin-bottom: 5px;
+}
+.recipe-footer .help-line > label {
+  margin: 0;
+}
+.help-field {
+  position: relative;
+  min-width: 0;
+}
+.help-field:has(> label[hidden]) {
+  display: none;
+}
+.help-field:has(> .variant-action-label),
+.help-field:has(> .variant-label-field),
+.editor-global .help-field:has(.editor-check, select) {
+  grid-column: 1 / -1;
+}
+.help-caption {
+  display: block;
+  min-height: 20px;
+  padding-inline-end: 26px;
+}
+.editor-check .help-caption {
+  flex: 1;
+  min-height: auto;
+}
+button.help-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  background: transparent;
+  color: #426452;
+  border: 0;
+  border-radius: 50%;
+  font: 650 12px/1 Georgia, serif;
+  position: relative;
+}
+.help-trigger::after {
+  content: "";
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+button.help-trigger:hover:enabled,
+button.help-trigger[aria-expanded="true"] {
+  color: #134d3b;
+  background: #dcece3;
+}
+.help-field > .help-trigger {
+  position: absolute;
+  top: -2px;
+  right: 0;
+}
+.help-field:has(.editor-check) > .help-trigger {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.help-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(295px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid #acbfb3;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px #172e2433;
+  background: #fff;
+  color: #25382e;
+  font: 400 13px/1.5 Inter, "Segoe UI", sans-serif;
+}
+.help-popover strong {
+  display: block;
+  margin-bottom: 3px;
+  font-weight: 650;
+}
+.help-popover p {
+  margin: 0;
+}

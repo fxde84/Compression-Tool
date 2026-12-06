@@ -90,6 +90,22 @@ def check_workspace_layout(page):
     assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
 
+def check_context_help(page):
+    popup = page.locator(".help-popover:popover-open")
+    for topic in ("source", "recipe", "output", "preview"):
+        button = page.locator(f'button[data-help="{topic}"]')
+        expect(button).to_be_visible()
+        button.focus()
+        button.press("Enter")
+        expect(button).to_have_attribute("aria-expanded", "true")
+        expect(popup).to_be_visible()
+        assert len(popup.inner_text().strip()) > 20
+        page.keyboard.press("Escape")
+        expect(popup).to_have_count(0)
+        expect(button).to_be_focused()
+    expect(page.locator("#run")).to_be_disabled()
+
+
 def native_files(script, *args):
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
@@ -300,6 +316,9 @@ def copyright_editor(page, app, cli, root, test_clipboard=False):
 
 
 def expand_recipe_fields(page):
+    for toggle in page.locator("#editor-variants .variant-toggle").all():
+        if toggle.get_attribute("aria-expanded") == "false":
+            toggle.click()
     for details in page.locator("#editor-advanced, #editor-variants .variant-options").all():
         if details.get_attribute("open") is None:
             details.locator("summary").click()
@@ -363,6 +382,11 @@ def recipe_editor(page, app, cli, root):
     expect(page.locator("#recipe-editor")).to_be_visible()
     variants = page.locator(".editor-variant")
     expect(variants).to_have_count(4)
+    expect(variants.first.locator(".variant-toggle")).to_have_attribute("aria-expanded", "true")
+    for i, width in enumerate((128, 64, 32), start=1):
+        expect(variants.nth(i).locator(".variant-toggle")).to_have_attribute("aria-expanded", "false")
+        expect(variants.nth(i).locator(".variant-title")).to_have_text(f"Variante {i + 1}")
+        expect(variants.nth(i).locator(".variant-summary")).to_contain_text(f"{width} px")
     assert [v.locator(".variant-width").input_value() for v in variants.all()] == ["256", "128", "64", "32"]
     # Moving from an edited size template to a second edited template must keep both drafts.
     selector = page.locator("#recipe")
@@ -727,6 +751,8 @@ def copy_original_and_variant_names(page, app, cli, root):
     page.locator("#editor-name").fill("{name}_web")
     variants = page.locator(".editor-variant")
     master = variants.first
+    title = "Freigabe & Archiv <512>"
+    master.locator(".variant-label").fill(title)
     master.locator(".variant-action").select_option("copy_original")
     expand_recipe_fields(page)
     expect(master.locator(".variant-format")).to_be_hidden()
@@ -751,8 +777,34 @@ def copy_original_and_variant_names(page, app, cli, root):
         variant.locator(".variant-mode").select_option("width")
         variant.locator(".variant-width").fill(str(width))
     variants.nth(1).locator(".variant-name").fill("{name}_{width}px")
+    help_button = variants.nth(1).locator('button[data-help="variant-label"]')
+    help_button.click()
+    expect(help_button).to_have_attribute("aria-expanded", "true")
+    expect(page.locator(".help-popover:popover-open")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(help_button).to_be_focused()
+    variants.nth(1).locator(".variant-label").fill("Katalog klein")
     variants.last.locator(".variant-name").fill("Test")
     variants.last.locator(".variant-name").fill("")
+    variants.last.locator(".variant-label").fill("Entwurf")
+    variants.last.locator(".variant-label").fill("")
+
+    toggle = master.locator(".variant-toggle")
+    toggle.focus()
+    toggle.press("Space")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(master.locator(".variant-title")).to_have_text(title)
+    expect(master.locator(".variant-action")).to_be_hidden()
+    expect(variants.nth(1).locator(".variant-label")).to_be_visible()
+    page.locator("#editor-add").click()
+    expect(variants).to_have_count(4)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    variants.last.locator(".variant-remove").click()
+    expect(variants).to_have_count(3)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.press("Enter")
+    expect(master.locator(".variant-name")).to_have_value("Freigabe_{name}")
+    toggle.click()
 
     recipe = root / "Original und Ableitungen.json"
     editor_dialog(page, app, "editor-save", recipe)
@@ -761,6 +813,7 @@ def copy_original_and_variant_names(page, app, cli, root):
     assert copy["copy_original"] and copy["name"] == "Freigabe_{name}"
     assert {"format", "resize", "quality", "preset"}.isdisjoint(copy), copy
     assert small["name"] == "{name}_{width}px" and "name" not in web
+    assert copy["label"] == title and small["label"] == "Katalog klein" and "label" not in web
     assert settings["name"] == "{name}_web"
     new_recipe(page)
     editor_dialog(page, app, "editor-open", recipe)
@@ -768,6 +821,10 @@ def copy_original_and_variant_names(page, app, cli, root):
     expect(variants.first.locator(".variant-action")).to_have_value("copy_original")
     for variant, name in zip(variants.all(), ["Freigabe_{name}", "{name}_{width}px", ""], strict=True):
         expect(variant.locator(".variant-name")).to_have_value(name)
+    for variant, label in zip(variants.all(), [title, "Katalog klein", ""], strict=True):
+        expect(variant.locator(".variant-label")).to_have_value(label)
+        variant.locator(".variant-toggle").click()
+    expect(variants.last.locator(".variant-title")).to_have_text("Variante 3")
 
     expected = {}
     for path in master_files:
@@ -823,7 +880,7 @@ def copy_original_and_variant_names(page, app, cli, root):
                for path, value in master_hashes.items())
     assert hashlib.sha256(archive.read_bytes()).digest() == archive_hash
     page.locator("#reset").click()
-    print("Masterkopien und Variantennamen: Sechs Ausgaben pro Quelle in Fenster und CLI, "
+    print("Benannte, einklappbare Varianten mit Kontexthilfe geprüft. Sechs Ausgaben pro Quelle in Fenster und CLI, "
           "PNG- und JPEG-Master aus Ordner und ZIP per SHA-256 bestätigt.", flush=True)
 
 
@@ -1712,6 +1769,7 @@ def main():
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
+            check_context_help(page)
             copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
             if args.copy_original_only:
                 return

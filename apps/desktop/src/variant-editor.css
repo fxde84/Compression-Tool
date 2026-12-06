@@ -1,0 +1,62 @@
+.editor-variant .variant-head {
+  flex-wrap: nowrap;
+  margin-bottom: 0;
+}
+
+.variant-head h3 {
+  flex: 1;
+  min-width: 0;
+}
+
+.variant-toggle {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 3px 4px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.variant-toggle::before {
+  content: "";
+  grid-row: span 2;
+  justify-self: center;
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.variant-toggle[aria-expanded="true"]::before {
+  transform: rotate(45deg);
+}
+
+.variant-title,
+.variant-summary {
+  overflow-wrap: anywhere;
+}
+
+.variant-title {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.variant-summary {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+
+.variant-body {
+  margin-top: 10px;
+}
+
+.variant-label-field {
+  grid-column: 1 / -1;
+}

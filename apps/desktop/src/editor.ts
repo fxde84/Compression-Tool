@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { bindNameTokens } from "./name-tokens";
+import { addVariantHelp } from "./help";
+import "./variant-editor.css";
 import sizesTemplate from "../../../examples/mehrgroessen.json?raw";
 import edgesTemplate from "../../../examples/fotokanten.json?raw";
 import pixelExactTemplate from "../../../examples/kleinste-pixelgleiche-png.json?raw";
@@ -29,6 +31,7 @@ interface Resize {
   metadata?: object;
 }
 interface Variant {
+  label?: string | null;
   copy_original?: boolean;
   skip_if_larger?: boolean | null;
   format?: string | null;
@@ -74,6 +77,26 @@ function isJpeg(format?: string | null) {
   return ["jpg", "jpeg", "jpe"].includes(format ?? "");
 }
 
+function variantTitle(variant: Variant, index: number) {
+  return variant.label?.trim() || "Variante " + (index + 1);
+}
+
+function variantSummary(variant: Variant) {
+  if (variant.copy_original) return "Bytegleiche Originalkopie";
+  const size = variant.resize?.size;
+  const measure = (value?: number | null) => value?.toLocaleString("de-DE") ?? "…";
+  let description = "Originalgröße";
+  switch (size?.mode) {
+    case "width": description = measure(size.width) + " px breit"; break;
+    case "height": description = measure(size.height) + " px hoch"; break;
+    case "percent": description = measure(size.percent) + " %"; break;
+    case "short_edge": description = "Kurze Kante " + measure(size.length) + " px"; break;
+    case "long_edge": description = "Lange Kante " + measure(size.length) + " px"; break;
+    case "box": description = measure(size.width) + " × " + measure(size.height) + " px"; break;
+  }
+  return description + " · " + (variant.format?.toUpperCase() || "Quellformat");
+}
+
 export function createRecipeEditor(
   onChange: () => void,
   withDialog: (action: () => Promise<void>) => Promise<void>,
@@ -108,6 +131,7 @@ export function createRecipeEditor(
   let ownDraft = { draft: fresh(), title: "Eigenes Rezept", filePath: "", dirty: false };
   const retained = new Map<string, typeof ownDraft>();
   let draftNumber = 0;
+  const expandedVariants = new WeakMap<Variant, boolean>();
   const expandedOptions = new WeakSet<Variant>();
   const pausedResize = new WeakMap<Variant, { resize: Resize; quality?: number; format?: string | null }>();
   const pausedProcessing = new WeakMap<Variant, Pick<Variant, "format" | "preset" | "resize" | "quality" | "skip_if_larger">>();
@@ -149,6 +173,12 @@ export function createRecipeEditor(
     });
   }
 
+  function setVariantOpen(section: Element, variant: Variant, open: boolean) {
+    section.querySelector(".variant-toggle")!.setAttribute("aria-expanded", String(open));
+    section.querySelector<HTMLElement>(".variant-body")!.hidden = !open;
+    expandedVariants.set(variant, open);
+  }
+
   function validate() {
     let message = "";
     if (draft.copyright && !draft.copyright.value.trim()) {
@@ -180,8 +210,9 @@ export function createRecipeEditor(
         message = "Die JPEG-Neukodierung benötigt eine ausdrücklich gewählte Qualität von 1 bis 100.";
       }
       if (message) {
+        setVariantOpen(variants.children[i], variant, true);
         variants.children[i].querySelector<HTMLDetailsElement>(".variant-options")!.open = true;
-        message = "Variante " + (i + 1) + " · " + message;
+        message = variantTitle(variant, i) + " · " + message;
         break;
       }
     }
@@ -223,16 +254,40 @@ export function createRecipeEditor(
     const quality = field<HTMLInputElement>("quality");
     const skip = field<HTMLSelectElement>("skip-if-larger");
     const hint = field("hint");
-    const heading = "Variante " + (index + 1);
-    section.querySelector("h3")!.textContent = heading;
-    section.setAttribute("aria-label", heading);
+    const body = field("body");
+    const toggle = field<HTMLButtonElement>("toggle");
+    const label = field<HTMLInputElement>("label");
+    const heading = field("title");
+    const summary = field("summary");
     const remove = field<HTMLButtonElement>("remove");
-    remove.setAttribute("aria-label", heading + " entfernen");
+    body.id = "variant-settings-" + (index + 1);
+    toggle.setAttribute("aria-controls", body.id);
+    setVariantOpen(section, variant, expandedVariants.get(variant) ?? index === 0);
+    toggle.onclick = () => setVariantOpen(section, variant, body.hidden);
+
+    function syncTitle() {
+      const title = variantTitle(variant, index);
+      heading.textContent = title;
+      section.setAttribute("aria-label", title);
+      remove.setAttribute("aria-label", title + " entfernen");
+    }
+    label.value = variant.label ?? "";
+    label.placeholder = "Variante " + (index + 1);
+    label.oninput = () => {
+      const title = label.value.trim();
+      if (title) variant.label = title;
+      else delete variant.label;
+      syncTitle();
+      edited();
+    };
+    syncTitle();
     remove.disabled = draft.outputs.length === 1;
     remove.onclick = () => {
       draft.outputs.splice(index, 1);
       render();
       edited();
+      const neighbour = variants.children[Math.min(index, draft.outputs.length - 1)];
+      neighbour.querySelector<HTMLButtonElement>(".variant-toggle")!.focus();
     };
 
     // Imported aliases keep their exact recipe spelling until the user chooses a different format.
@@ -324,6 +379,7 @@ export function createRecipeEditor(
     }
 
     function syncHint() {
+      summary.textContent = variantSummary(variant);
       if (variant.copy_original) {
         hint.textContent = "Die Kopie übernimmt Dateiformat und Metadaten der Quelle. Der Export prüft ihre SHA-256-Prüfsumme.";
         hint.hidden = false;
@@ -396,6 +452,7 @@ export function createRecipeEditor(
       edited();
     };
     syncSizeFields();
+    addVariantHelp(section);
     return section;
   }
 
@@ -460,6 +517,11 @@ export function createRecipeEditor(
   }
 
   function setFile(path: string, loaded: RecipeDraft) {
+    // Preview re-reads linked recipes. Keep the current panels when the file is unchanged.
+    if (path && path === filePath && !dirty && JSON.stringify(draft) === JSON.stringify(loaded)) {
+      showFileStatus();
+      return;
+    }
     draft = loaded;
     filePath = path;
     dirty = false;
@@ -512,10 +574,12 @@ export function createRecipeEditor(
     const folders = new Set(draft.outputs.map(v => v.folder?.toLowerCase()));
     while (folders.has("variante-" + number)) number++;
     const format = draft.copyright ? {} : { format: "png" };
-    draft.outputs.push({ ...format, folder: "Variante-" + number });
+    const variant = { ...format, folder: "Variante-" + number };
+    expandedVariants.set(variant, true);
+    draft.outputs.push(variant);
     render();
     edited();
-    variants.lastElementChild!.querySelector<HTMLSelectElement>(".variant-mode")!.focus();
+    variants.lastElementChild!.querySelector<HTMLInputElement>(".variant-label")!.focus();
   };
   byId("editor-open").onclick = () => fileDialog(async () => {
     const path = await open({ title: "Rezept zum Bearbeiten öffnen", multiple: false,

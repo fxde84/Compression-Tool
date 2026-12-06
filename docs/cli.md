@@ -180,7 +180,9 @@ Mit `"use_input_folder": true` kann `--output` entfallen. Bei einem Ordner dient
 
 Dateien mit den Eingabe-Endungen PNG, JPEG, WebP, TIFF, HEIC/HEIF, JPEG XL und GIF werden rekursiv erfasst. Der Ordnerimport folgt keinen Verzeichnisverknüpfungen. Unterstützt werden unverschlüsselte ZIPs mit gespeicherten oder Deflate-komprimierten Bildern. Die Bilddateien werden direkt aus dem Archiv gelesen. Liegen alle Bilder unter einem einzigen obersten Ordner mit dem Namen des ZIPs ohne Endung, beginnt der relative Pfad darunter. Ordnerangaben im Rezept verwenden `/` zwischen den Namen.
 
-Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Ausgabe vorgeben. Die Dateiendung ergänzt die CLI automatisch. Beim Muster `{name}_{original_width}x{original_height}_{width}x{height}` wird aus `motiv.png` beispielsweise `motiv_512x384_256x192.png`.
+Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Ausgabe vorgeben. Die Dateiendung ergänzt die CLI automatisch. Beim Muster `{name}_{original_width}x{original_height}_{width}x{height}` wird aus `motiv.png` beispielsweise `motiv_512x384_256x192.png`. Das optionale Feld `label` je Ausgabe gibt der Variante im Rezepteditor einen Anzeigenamen, etwa `Shop-Vorschau`. Der Export verwendet für den Zielpfad weiterhin `folder` und das Dateinamensmuster.
+
+Rezepte mit `label` benötigen auch bei der Verarbeitung über CLI oder MCP eine Version mit Unterstützung für Variantennamen. Ältere Rezepte lassen sich direkt im neuen Editor öffnen.
 
 | Baustein | Wert |
 | --- | --- |

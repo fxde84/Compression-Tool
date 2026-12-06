@@ -5,6 +5,9 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createImageComparison } from "./comparison";
 import "./style.css";
+import { addAppHelp } from "./help";
+
+addAppHelp();
 
 interface CopyrightChange {
   before: string | null;

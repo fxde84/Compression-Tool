@@ -115,13 +115,24 @@ mod tests {
     fn editor_round_trip_keeps_optional_recipe_fields() -> Result<()> {
         let draft = json!({"schema_version":1,"preserve_folders":false,
             "missing_title":{"use":"text","text":"Größe"},"name":"{index}_{title}",
-            "outputs":[{"format":"webp","folder":"Web","quality":78,"skip_if_larger":false,
+            "outputs":[{"label":"Vorschau / Größe M","name":"{name}_m","format":"webp","folder":"Web","quality":78,"skip_if_larger":false,
                 "resize":{"size":{"mode":"percent","percent":31.75},"resampling":"nearest",
-                    "metadata":{"exif":true,"xmp":true,"xmp_conflict":"prefer_tag_700"}}}]});
+                    "metadata":{"exif":true,"xmp":true,"xmp_conflict":"prefer_tag_700"}}},
+                {"copy_original":true,"folder":"Master"}]});
         let temp = tempfile::tempdir()?;
         let file = temp.path().join("Größen.JSON");
         fs::write(&file, b"old contents")?;
-        parse_draft(draft.clone())?;
+        let recipe = parse_draft(draft.clone())?;
+        assert_eq!(
+            recipe.outputs[0].label.as_deref(),
+            Some("Vorschau / Größe M")
+        );
+        assert_eq!(recipe.outputs[0].name.as_deref(), Some("{name}_m"));
+        assert!(
+            serde_json::to_value(recipe)?["outputs"][1]
+                .get("label")
+                .is_none()
+        );
         write_recipe(&file, &draft)?;
         assert_eq!(read_recipe(&file)?, draft);
         let image = temp.path().join("Foto.png");
