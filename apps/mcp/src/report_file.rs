@@ -46,7 +46,9 @@ fn write_report(directory: &Path, job_id: &str, report: &impl Serialize) -> Resu
     let bytes = io::copy(input, &mut digest)?;
     let sha256 = format!("{:x}", digest.finalize());
     let name = format!("{job_id}-{sha256}.json");
+    // Drop the temporary file while the report directory handle still resolves its path.
     file.persist_noclobber(directory.join(&name))
+        .map_err(io::Error::from)
         .context("Berichtdatei veröffentlichen")?;
     Ok(ReportFile {
         path: format!("{DIRECTORY}/{name}"),
@@ -78,16 +80,16 @@ mod tests {
         assert!(stored.path.ends_with(&format!("-{}.json", stored.sha256)));
 
         fs::write(&path, "vorhanden")?;
-        assert!(
-            open()?
-                .output
-                .with_report_directory(DIRECTORY, |dir| {
-                    write_report(dir, "job-test-1", &report)
-                })
-                .is_err()
-        );
+        let error = open()?
+            .output
+            .with_report_directory(DIRECTORY, |dir| write_report(dir, "job-test-1", &report))
+            .unwrap_err();
         assert_eq!(fs::read(&path)?, b"vorhanden");
         assert_eq!(fs::read_dir(path.parent().unwrap())?.count(), 1);
+        assert_eq!(
+            error.downcast_ref::<io::Error>().map(io::Error::kind),
+            Some(io::ErrorKind::AlreadyExists)
+        );
         Ok(())
     }
 
