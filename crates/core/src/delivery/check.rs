@@ -45,6 +45,7 @@ pub(super) fn load(path: &Path, root: &Path) -> Result<DeliveryManifest> {
 pub(super) fn plan<'a>(
     manifest: &DeliveryManifest,
     current: &'a JobPlan,
+    cancelled: &AtomicBool,
 ) -> Result<(RepairPlan, BTreeMap<PathBuf, &'a Plan>)> {
     let root = &manifest.output_root;
     let mut old: BTreeMap<_, _> = manifest
@@ -56,6 +57,10 @@ pub(super) fn plan<'a>(
     let mut entries = Vec::new();
     let mut plans = BTreeMap::new();
     for input in &current.inputs {
+        ensure!(
+            !cancelled.load(Ordering::Acquire),
+            "Lieferprüfung abgebrochen"
+        );
         let first = input
             .outputs
             .first()
@@ -73,7 +78,12 @@ pub(super) fn plan<'a>(
             "Quelle seit Planung geändert. Lieferung neu planen: {}",
             first.source.display()
         );
+        drop(source);
         for p in &input.outputs {
+            ensure!(
+                !cancelled.load(Ordering::Acquire),
+                "Lieferprüfung abgebrochen"
+            );
             let destination = relative_destination(root, &p.destination)?;
             let id = key(&destination);
             plans.insert(id.clone(), p);
@@ -152,5 +162,5 @@ pub fn check_file(path: &Path, current: &JobPlan) -> Result<RepairPlan> {
         None
     };
     let manifest = load(path, root)?;
-    Ok(plan(&manifest, current)?.0)
+    Ok(plan(&manifest, current, &AtomicBool::new(false))?.0)
 }

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 /// Codec and recipe capabilities shared by the CLI and the local MCP server.
 pub fn capabilities() -> Value {
     let mut result = json!({
-        "schema_version": 1, "commands": ["capabilities", "plan", "run", "video"],
+        "schema_version": 1, "commands": ["capabilities", "plan", "run", "video", "delivery"],
         "batch_performance": {
             "automatic": true, "limits": ["threads", "ram_mib"], "ram_unit_bytes": 1_048_576,
             "plan_fields": ["performance", "inputs[].estimated_ram_bytes"],
@@ -56,6 +56,17 @@ pub fn capabilities() -> Value {
         "transparency": ["opaque", "transparent"],
         "minimum_display_pixels": ["min_width", "min_height"],
         "omissions_field": "omitted_variants"
+    });
+    result["delivery"] = json!({
+        "manifest_schema_version": 1,
+        "default_manifest": crate::delivery::MANIFEST_NAME,
+        "export_option": "--manifest",
+        "commands": ["check", "repair"],
+        "approval_option": "--approved-plan",
+        "original_actions": ["keep"],
+        "statuses": ["valid", "missing", "damaged", "outdated", "untracked", "obsolete", "omitted"],
+        "repairable_statuses": ["missing", "damaged", "outdated"],
+        "result_fields": ["repaired", "written", "reverified", "omitted"]
     });
     result
 }

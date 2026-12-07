@@ -17,7 +17,7 @@ pub fn repair_file_cancellable(
         .context("Ausgabeordner fehlt")?;
     let _guard = lock(root)?;
     let mut manifest = check::load(path, root)?;
-    let (fresh, plans) = check::plan(&manifest, current)?;
+    let (fresh, plans) = check::plan(&manifest, current, cancelled)?;
     ensure!(
         &fresh == approved,
         "Freigegebener Reparaturplan ist veraltet. Lieferung erneut prüfen"
