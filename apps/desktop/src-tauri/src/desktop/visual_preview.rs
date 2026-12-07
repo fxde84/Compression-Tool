@@ -112,6 +112,7 @@ pub(super) async fn preview_variant(
             plan.performance_options,
         )
     };
+    let before_bytes = output.input_bytes;
     let worker_cancel = cancel.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         output.preview_images(action, options, &worker_cancel)
@@ -125,8 +126,8 @@ pub(super) async fn preview_variant(
     match result {
         Ok(VariantPreview::Ready(images)) => {
             let response = json!({
-                "status": "ready", "before_bytes": images.before.len(),
-                "after_bytes": images.after.len(), "byte_limit": images.byte_limit
+                "status": "ready", "before_bytes": before_bytes,
+                "after_bytes": images.output_bytes, "byte_limit": images.byte_limit
             });
             session.visual.images = Some([images.before, images.after]);
             Ok(response)

@@ -1,5 +1,5 @@
 use super::process::{command, execute};
-use super::{AudioTrack, VideoSource};
+use super::{AudioTrack, Profile, VideoSource};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::fs::{self, File};
@@ -45,6 +45,50 @@ impl Container {
         }
         cmd.arg("-i").arg(path);
     }
+}
+
+// FFprobe uses one demuxer and format name for both WebM and Matroska.
+// Read the DocType element from the bounded EBML header of our encoded output.
+fn ebml_vint(bytes: &mut &[u8], is_id: bool) -> Option<u64> {
+    let (&first, _) = bytes.split_first()?;
+    let width = first.leading_zeros() as usize + 1;
+    if width > if is_id { 4 } else { 8 } {
+        return None;
+    }
+    let (encoded, rest) = bytes.split_at_checked(width)?;
+    let mut value = u64::from(if is_id {
+        first
+    } else {
+        first ^ (1 << (8 - width))
+    });
+    for &byte in &encoded[1..] {
+        value = (value << 8) | u64::from(byte);
+    }
+    *bytes = rest;
+    Some(value)
+}
+
+fn ebml_element<'a>(input: &mut &'a [u8]) -> Option<(u64, &'a [u8])> {
+    let id = ebml_vint(input, true)?;
+    let length = usize::try_from(ebml_vint(input, false)?).ok()?;
+    let (body, rest) = input.split_at_checked(length)?;
+    *input = rest;
+    Some((id, body))
+}
+
+fn has_webm_doctype(mut header: &[u8]) -> bool {
+    let Some((0x1a45dfa3, mut fields)) = ebml_element(&mut header) else {
+        return false;
+    };
+    while !fields.is_empty() {
+        let Some((id, body)) = ebml_element(&mut fields) else {
+            return false;
+        };
+        if id == 0x4282 {
+            return body == b"webm";
+        }
+    }
+    false
 }
 
 #[derive(Deserialize)]
@@ -104,6 +148,18 @@ pub(super) fn rate(value: &str) -> Option<f64> {
 }
 
 pub(super) fn inspect_file(path: &Path, cancel: &AtomicBool) -> Result<VideoSource> {
+    inspect_media(path, None, cancel)
+}
+
+pub(super) fn inspect_output(
+    path: &Path,
+    profile: Profile,
+    cancel: &AtomicBool,
+) -> Result<VideoSource> {
+    inspect_media(path, Some(profile), cancel)
+}
+
+fn inspect_media(path: &Path, output: Option<Profile>, cancel: &AtomicBool) -> Result<VideoSource> {
     let path = std::path::absolute(path)?;
     let metadata =
         fs::metadata(&path).with_context(|| format!("Quelle öffnen: {}", path.display()))?;
@@ -111,7 +167,22 @@ pub(super) fn inspect_file(path: &Path, cancel: &AtomicBool) -> Result<VideoSour
         metadata.is_file(),
         "Als Videoquelle eine reguläre Datei wählen"
     );
-    let container = Container::detect(&path)?;
+    let (container, expected_codec) = if output == Some(Profile::Webm) {
+        let mut header = Vec::new();
+        File::open(&path)?.take(4096).read_to_end(&mut header)?;
+        ensure!(
+            has_webm_doctype(&header),
+            "Ausgabeprüfung: Der EBML-Dokumenttyp ist kein WebM"
+        );
+        (Container::Matroska, "vp9")
+    } else {
+        let container = Container::detect(&path)?;
+        ensure!(
+            output.is_none() || container == Container::Mp4,
+            "Ausgabeprüfung: MP4-Container erwartet"
+        );
+        (container, "h264")
+    };
     let mut cmd = command("ffprobe")?;
     cmd.args(["-v", "error", "-of", "json", "-show_entries",
         "format=duration:stream=index,codec_type,codec_name,width,height,pix_fmt,r_frame_rate,avg_frame_rate,color_transfer,color_primaries,field_order,sample_aspect_ratio:stream_tags=title,name,handler_name,language:stream_disposition=attached_pic:stream_side_data=side_data_type"]);
@@ -131,8 +202,9 @@ pub(super) fn inspect_file(path: &Path, cancel: &AtomicBool) -> Result<VideoSour
         .find(|s| s.codec_type == "video" && s.disposition.attached_pic == 0)
         .context("Die Aufnahme enthält keine Videospur")?;
     ensure!(
-        video.codec_name.as_deref() == Some("h264"),
-        "Der MP4-Export unterstützt derzeit H.264. Videocodec der Aufnahme: {}",
+        video.codec_name.as_deref() == Some(expected_codec),
+        "Videocodec {} erwartet, gefunden: {}",
+        expected_codec,
         video.codec_name.as_deref().unwrap_or("unbekannt")
     );
     ensure!(
@@ -153,11 +225,11 @@ pub(super) fn inspect_file(path: &Path, cancel: &AtomicBool) -> Result<VideoSour
                 .iter()
                 .any(|d| d.side_data_type.contains("Mastering display")
                     || d.side_data_type.contains("Content light")),
-        "Der MP4-Export unterstützt SDR-Aufnahmen mit Standardfarbraum. HDR und erweiterte Farbräume sind noch nicht unterstützt"
+        "Der Videoexport unterstützt SDR-Aufnahmen mit Standardfarbraum. HDR und erweiterte Farbräume sind noch nicht unterstützt"
     );
     ensure!(
         matches!(video.pix_fmt.as_deref(), Some("yuv420p" | "yuvj420p")),
-        "Der MP4-Export unterstützt derzeit 8-Bit-Video mit 4:2:0-Farbabtastung"
+        "Der Videoexport unterstützt derzeit 8-Bit-Video mit 4:2:0-Farbabtastung"
     );
     ensure!(
         matches!(
@@ -179,7 +251,7 @@ pub(super) fn inspect_file(path: &Path, cancel: &AtomicBool) -> Result<VideoSour
     );
     ensure!(
         width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0,
-        "Für H.264 4:2:0 werden gerade, positive Bildmaße benötigt"
+        "Für Video mit 4:2:0 werden gerade, positive Bildmaße benötigt"
     );
     let frame_rate = video.r_frame_rate.as_deref().context("Bildrate fehlt")?;
     let fps = rate(frame_rate).context("Bildrate ist ungültig")?;
@@ -235,7 +307,7 @@ pub(super) fn inspect_file(path: &Path, cancel: &AtomicBool) -> Result<VideoSour
         height,
         frame_rate: frame_rate.into(),
         video_stream_index: video.index,
-        video_codec: "h264".into(),
+        video_codec: expected_codec.into(),
         sample_aspect_ratio: video
             .sample_aspect_ratio
             .as_deref()
@@ -245,4 +317,21 @@ pub(super) fn inspect_file(path: &Path, cancel: &AtomicBool) -> Result<VideoSour
         audio_tracks,
         omitted_streams,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_webm_doctype;
+
+    #[test]
+    fn checks_the_ebml_doctype_element() {
+        assert!(has_webm_doctype(
+            b"\x1a\x45\xdf\xa3\x40\x0b\x42\x86\x81\x01\x42\x82\x84webm"
+        ));
+        assert!(!has_webm_doctype(
+            b"\x1a\x45\xdf\xa3\x8b\x42\x82\x88matroska"
+        ));
+        assert!(!has_webm_doctype(b"\x1a\x45\xdf\xa3\x87\x42\x86\x84webm"));
+        assert!(!has_webm_doctype(b"\x1a\x45\xdf\xa3\x87\x42\x82\x84web"));
+    }
 }

@@ -10,6 +10,11 @@ pub(super) fn proof_display_image(bytes: Vec<u8>, format: &str) -> Result<Vec<u8
     let (mut raster, metadata, orientation) = match format {
         "png" | "jpg" | "jpeg" | "jpe" | "webp" | "gif" | "avif" => return Ok(bytes),
         "jxl" => return jxl_png(&bytes),
+        "psd" => {
+            let (raster, metadata) = crate::psd_image::decode(&bytes)?;
+            drop(bytes);
+            return psd_raster_png(&raster, metadata.icc.as_deref());
+        }
         "heic" | "heif" => {
             let (image, metadata) = heic_image::decode(&bytes)?;
             // The HEIC decoder already applies the container's display transform.
@@ -44,6 +49,21 @@ fn display_png(info: png::Info<'_>, samples: &[u8]) -> Result<Vec<u8>> {
     writer.write_image_data(samples)?;
     writer.finish()?;
     Ok(bytes)
+}
+
+/// Display the merged RGB8 PSD using its straight RGBA pixels and source profile.
+pub(crate) fn psd_raster_png(
+    raster: &crate::resize::Raster,
+    icc: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    let mut info = png::Info::with_size(raster.pixels.width(), raster.pixels.height());
+    info.color_type = ColorType::Rgba;
+    info.bit_depth = BitDepth::Eight;
+    info.icc_profile = icc.map(Into::into);
+    if icc.is_none() {
+        info.srgb = Some(png::SrgbRenderingIntent::Perceptual);
+    }
+    display_png(info, raster.pixels.buffer())
 }
 
 fn jxl_png(bytes: &[u8]) -> Result<Vec<u8>> {

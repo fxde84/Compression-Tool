@@ -247,6 +247,12 @@ fn header_dimensions(data: &[u8]) -> Option<(u32, u32)> {
             header.height.try_into().ok()?,
         ));
     }
+    if crate::psd_image::has_signature(data) {
+        return Some((
+            u32::from_be_bytes(data.get(18..22)?.try_into().ok()?),
+            u32::from_be_bytes(data.get(14..18)?.try_into().ok()?),
+        ));
+    }
     if crate::gif_image::has_signature(data) {
         return Some((
             u16::from_le_bytes(data.get(6..8)?.try_into().ok()?) as u32,

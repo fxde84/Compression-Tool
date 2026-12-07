@@ -212,7 +212,7 @@ impl Jobs {
             "reports": {"views":["auto","summary","page"],"file_root":"output","digest":"sha256",
                 "max_inline_bytes":report::MAX_BYTES,"max_page_output_bytes":report::MAX_BYTES,
                 "default_page_rows":report::DEFAULT_ROWS,"max_page_rows":report::MAX_ROWS},
-            "check_images_formats": ["png","jpeg","webp","tiff","heic","gif"]
+            "check_images_formats": ["png","jpeg","webp","tiff","heic","gif","psd"]
         }))
     }
 

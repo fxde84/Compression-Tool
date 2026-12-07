@@ -2,9 +2,9 @@
 
 ## OBS-Aufnahmen für das Web
 
-Desktop, CLI und MCP exportieren einen einzelnen unterstützten H.264-SDR-Clip aus MP4 oder MKV als MP4 mit Faststart. Die gewählte AAC-Tonspur lässt sich über ihren Namen und ihren Streamindex identifizieren. Der Exportbericht vergleicht die tatsächlichen Größen einschließlich Container und Audio. Bei mehreren Tonspuren ist die Auswahl vor dem Start erforderlich. [Bedienung und Voraussetzungen](../README.md#eine-obs-aufnahme-als-mp4-exportieren)
+Desktop, CLI und MCP exportieren einen einzelnen unterstützten H.264-SDR-Clip aus MP4 oder MKV als MP4 mit Faststart (H.264/AAC) oder als WebM (VP9/Opus). Die gewählte AAC-Tonspur lässt sich über ihren Namen und ihren Streamindex identifizieren. Der Exportbericht vergleicht die tatsächlichen Größen einschließlich Container und Audio. Bei mehreren Tonspuren ist die Auswahl vor dem Start erforderlich. [Bedienung und Voraussetzungen](../README.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren)
 
-Die lokale Referenz ist eine von OBS Studio 33.0.3 finalisierte Hybrid-MP4 mit zwei unterscheidbaren Sinustönen. Die Abnahme prüft beide Spurwahlen anhand des dekodierten Tons, die Ausgabe eines stummen MKV, Zielkonflikte, geänderte Quellen und die Planung eines Clips über 128 MiB. Der Windows-Fenstertest prüft Dateiauswahl, Drag-and-drop und den angezeigten Bytevergleich. [Referenzaufnahme](../tests/fixtures/README.md#obs-hybrid-mp4) · [CLI und MCP](../tests/integration/video_cli.py) · [Windows-Fenster](../tests/integration/desktop_obs_video.py)
+Die lokale Referenz ist eine von OBS Studio 33.0.3 finalisierte Hybrid-MP4 mit zwei unterscheidbaren Sinustönen. Die Abnahme prüft beide Spurwahlen bei MP4 und WebM anhand des dekodierten Tons, die Ausgabe eines stummen MKV, Zielkonflikte, geänderte Quellen und die Planung eines Clips über 128 MiB. Der Windows-Fenstertest prüft Dateiauswahl, Drag-and-drop und den angezeigten Bytevergleich. [Referenzaufnahme](../tests/fixtures/README.md#obs-hybrid-mp4) · [CLI und MCP](../tests/integration/video_cli.py) · [Windows-Fenster](../tests/integration/desktop_obs_video.py)
 
 ## Bildverarbeitung
 
@@ -53,7 +53,9 @@ Jeder Schritt wird mit den vereinbarten Referenzen über die öffentliche CLI ge
 | 4. JPEG XL | Fotos als JPEG XL ausgeben. Für bestehende JPEG-Archive zusätzlich die reversible Umwandlung in Originalgröße vorsehen. | Bei einem verlustfrei kodierten Referenzbild die dekodierten Pixel vergleichen. Beim Archivmodus ein geeignetes JPEG samt Metadaten rekonstruieren und die vollständige Datei bytegenau mit der Quelle vergleichen. |
 | 5. GIF | Statische und animierte GIFs ausgeben. Für Animationen Bildfolge, Einzelbilddauer und Wiederholung durch die Verarbeitung führen. | Eine kurze Referenzanimation mit Transparenz, Teilbildern und unterschiedlichen Standzeiten skalieren. Alle zusammengesetzten Einzelbilder, ihre Dauer und die Schleifeneinstellung unabhängig auslesen und mit den Sollwerten vergleichen. |
 
-Die Formatmatrix weist Lesen und Schreiben je Plattform getrennt aus. Unterstützte Farbtiefen, Profile, Metadaten, Seiten und Einzelbilder werden je Richtung nach ihrem Referenztest eingetragen. Für Photoshop dienen zunächst exportierte Bilder als Quelle.
+Die Formatmatrix weist Lesen und Schreiben je Plattform getrennt aus. Unterstützte Farbtiefen, Profile, Metadaten, Seiten und Einzelbilder werden je Richtung nach ihrem Referenztest eingetragen. Photoshop-Dateien können direkt als WebP exportiert werden.
+
+**Photoshop-Gesamtbild.** Desktop, CLI und MCP lesen RGB8-PSD v1 mit RAW- oder RLE-Gesamtbild. Die lokale Abnahme vergleicht verlustfreie WebP-Ausgaben mit unabhängig gezeichneten Referenzen auf hellem und dunklem Grund sowie mit gespeicherten Photoshop-Dokumenten. Sie prüft außerdem separate Auswahlkanäle, ICC-Profile, Größenvarianten und Dateien ohne verwendbares Gesamtbild. [Formatgrenzen](cli.md#photoshop-dateien-als-webp) · [PSD-Abnahme](../tests/integration/psd_cli.py)
 
 **TIFF im Bildkern und in der CLI.** Einseitige Graustufen- und RGB-Dateien lassen sich mit 8 und 16 Bit pro Kanal lesen, skalieren und mit Deflate schreiben. Der Referenztest verwendet acht Varianten eines gedrehten, rechteckigen Bildes. Er prüft mit unabhängigen Decodern die PNG- und TIFF-Ausgaben einschließlich ICC-Profil, niedriger Bits und Farbwerten unter transparenten Pixeln. Ein zweiseitiger Scan prüft die Meldung vor dem Schreiben. [TIFF-Test und Referenzbilder](../tests/integration/tiff_cli.py) · [Formate und Grenzen der CLI](cli.md#formate-bei-größenänderungen)
 

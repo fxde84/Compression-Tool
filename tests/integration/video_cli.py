@@ -24,16 +24,35 @@ def cli(binary, *args, success=True):
     assert result.returncode != 0, (args, result.stdout)
 
 
-def check_mp4(path, frequency):
+def check_tone(path, frequency):
+    pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map",
+                                   "0:a:0", "-ss", "1", "-t", "1", "-ac", "1", "-ar",
+                                   "8000", "-f", "s16le", "-"])
+    samples = [v for v, in struct.iter_unpack("<h", pcm)]
+    assert len(samples) == 8000
+    crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
+    assert abs(crossings - frequency) <= 3, crossings
+
+
+def check_streams(path, frequency, video_codec, audio_codec):
     metadata = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", path,
     ]))
     streams = metadata["streams"]
-    assert [s["codec_name"] for s in streams] == (["h264", "aac"] if frequency else ["h264"])
+    assert [s["codec_name"] for s in streams] == ([video_codec, audio_codec] if frequency else [video_codec])
     video = streams[0]
     assert (video["width"], video["height"], video["pix_fmt"]) == (160, 90, "yuv420p")
     assert video["avg_frame_rate"] == "15/1"
-    assert abs(float(video["duration"]) - 3.0) < 0.1
+    assert abs(float(metadata["format"]["duration"]) - 3.0) < 0.1
+    if frequency:
+        check_tone(path, frequency)
+    return metadata
+
+
+def check_mp4(path, frequency):
+    streams = check_streams(path, frequency, "h264", "aac")["streams"]
+    if frequency:
+        assert abs(float(streams[1]["duration"]) - 2.88) < 0.12
     with path.open("rb") as stream:
         atoms = []
         while header := stream.read(8):
@@ -42,15 +61,16 @@ def check_mp4(path, frequency):
             atoms.append(kind)
             stream.seek(length - 8, 1)
         assert atoms.index(b"moov") < atoms.index(b"mdat"), atoms
-    if frequency:
-        pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map",
-                                       "0:a:0", "-ss", "1", "-t", "1", "-ac", "1", "-ar",
-                                       "8000", "-f", "s16le", "-"])
-        samples = [v for v, in struct.iter_unpack("<h", pcm)]
-        assert len(samples) == 8000
-        crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
-        assert abs(crossings - frequency) <= 3, crossings
-        assert abs(float(streams[1]["duration"]) - 2.88) < 0.12
+
+
+def check_webm(path, frequency):
+    metadata = check_streams(path, frequency, "vp9", "opus")
+    assert "webm" in metadata["format"]["format_name"].split(",")
+    with path.open("rb") as stream:
+        header = stream.read(48)
+    # EBML header and its DocType identify the WebM subset of Matroska.
+    assert header.startswith(bytes.fromhex("1a45dfa3"))
+    assert bytes.fromhex("428284") + b"webm" in header
 
 
 def sizes(report, source, output):
@@ -62,6 +82,9 @@ def sizes(report, source, output):
 
 
 def test_cli(binary, source, output):
+    capabilities = cli(binary, "capabilities")["video"]
+    assert capabilities["profile"] == "mp4_h264_aac" and capabilities["available"]
+    assert capabilities["profiles"]["webm_vp9_opus"]["encoder"] == "libvpx-vp9"
     clip = source / "Aufnahme zwei Spuren.mp4"
     shutil.copyfile(FIXTURE, clip)
     original = hashlib.sha256(clip.read_bytes()).digest()
@@ -84,6 +107,24 @@ def test_cli(binary, source, output):
     assert dest.read_bytes() == first_export
     assert hashlib.sha256(clip.read_bytes()).digest() == original
 
+    webm = output / "Web Mikrofon.webm"
+    cli(binary, "video", "plan", clip, webm, success=False)
+    web_plan = cli(binary, "video", "plan", clip, webm, "--audio-stream", "2")
+    assert web_plan["kind"] == "video_webm" and web_plan["audio_stream_index"] == 2
+    saved.write_text(json.dumps(web_plan), encoding="utf-8")
+    report = cli(binary, "run", "--plan", saved)
+    assert (report["video_codec"], report["audio_codec"]) == ("vp9", "opus")
+    sizes(report, clip, webm)
+    check_webm(webm, 880)
+    first_webm = webm.read_bytes()
+    assert cli(binary, "video", "run", clip, webm, "--audio-stream", "1")["status"] == "skipped_existing"
+    assert first_webm == webm.read_bytes()
+    wrong_container = output / "Widerspruch.mp4"
+    saved.write_text(json.dumps({**web_plan, "destination": str(wrong_container)}), encoding="utf-8")
+    cli(binary, "run", "--plan", saved, success=False)
+    assert not wrong_container.exists()
+    assert hashlib.sha256(clip.read_bytes()).digest() == original
+
     stale = source / "Geändert.mp4"
     shutil.copyfile(clip, stale)
     blocked = output / "Geändert.mp4"
@@ -99,6 +140,9 @@ def test_cli(binary, source, output):
     silent_out = output / "Stumm.mp4"
     sizes(cli(binary, "video", "run", silent, silent_out), silent, silent_out)
     check_mp4(silent_out, None)
+    silent_webm = output / "Stumm.webm"
+    sizes(cli(binary, "video", "run", silent, silent_webm), silent, silent_webm)
+    check_webm(silent_webm, None)
 
     large = source / "Große Aufnahme.mp4"
     shutil.copyfile(clip, large)
@@ -123,19 +167,24 @@ def test_mcp(server, clip, output):
             raise AssertionError("MCP accepted a destination outside its root")
         tracks = client.call("inspect_video", {"source": clip.name})["audio_tracks"]
         assert [t["title"] for t in tracks] == ["Spiel", "Mikrofon"]
-        dst = output / "Spiel.mp4"
-        plan = client.call("plan_video", {"source": clip.name, "destination": dst.name, "audio_stream": 1})
-        job = client.call("run_job", {"plan_id": plan["plan_id"]})
-        key = {"job_id": job["job_id"]}
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            state = client.call("get_job_status", key)
-            if state["status"] not in ("running", "cancelling"):
-                break
-            time.sleep(0.1)
-        assert state["status"] == "completed", state
-        sizes(client.call("get_report", key)["report"], clip, dst)
-        check_mp4(dst, 440)
+        for ext, check in (("mp4", check_mp4), ("webm", check_webm)):
+            dst = output / ("Spiel." + ext)
+            plan = client.call("plan_video", {"source": clip.name, "destination": dst.name, "audio_stream": 1})
+            job = client.call("run_job", {"plan_id": plan["plan_id"]})
+            key = {"job_id": job["job_id"]}
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                state = client.call("get_job_status", key)
+                if state["status"] not in ("running", "cancelling"):
+                    break
+                time.sleep(0.1)
+            assert state["status"] == "completed", state
+            result = client.call("get_report", key)
+            assert result["report"]["kind"] == result["summary"]["kind"] == "video_" + ext
+            persisted = json.loads((output / result["report_file"]["path"]).read_bytes())
+            assert persisted == result["report"]
+            sizes(result["report"], clip, dst)
+            check(dst, 440)
 
 
 def recheck_video_destination(server, clip, output):
@@ -161,13 +210,18 @@ def cancel_video(server, clip, output):
     source = clip.parent / "Lange Aufnahme.mkv"
     subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-stream_loop", "99", "-i", clip,
                     "-map", "0", "-c", "copy", source], check=True)
-    dest = output / "Abgebrochen.mp4"
-    with McpClient([server, "--source-root", clip.parent, "--output-root", output]) as client:
+    for suffix in (".mp4", ".webm"):
+        cancel_running_export(server, source, output / ("Abgebrochen" + suffix))
+
+
+def cancel_running_export(server, source, dest):
+    output = dest.parent
+    with McpClient([server, "--source-root", source.parent, "--output-root", output]) as client:
         plan = client.call("plan_video", {"source": source.name, "destination": dest.name, "audio_stream": 2})
         job = client.call("run_job", {"plan_id": plan["plan_id"]})
         key = {"job_id": job["job_id"]}
         deadline = time.monotonic() + 30
-        while not any(output.glob(".video-*.mp4")):
+        while not any(output.glob(".video-*" + dest.suffix)):
             assert time.monotonic() < deadline, "Encoder did not start"
             time.sleep(0.01)
         client.call("cancel_job", key)
@@ -175,7 +229,7 @@ def cancel_video(server, clip, output):
             assert time.monotonic() < deadline, "Encoder did not stop"
             time.sleep(0.05)
         assert client.call("get_report", key)["report"]["status"] == "cancelled"
-        assert not dest.exists() and not any(output.glob(".video-*.mp4"))
+        assert not dest.exists() and not any(output.glob(".video-*" + dest.suffix))
 
 
 if __name__ == "__main__":
@@ -188,4 +242,4 @@ if __name__ == "__main__":
         test_mcp(server, clip, output)
         recheck_video_destination(server, clip, output)
         cancel_video(server, clip, output)
-    print("OBS Hybrid MP4, silent MKV, absolute audio selection, faststart, size reports and plan checks passed.")
+    print("MP4 and WebM passed: OBS Hybrid MP4, silent MKV, selected tones, sizes, saved plans and cancellation.")

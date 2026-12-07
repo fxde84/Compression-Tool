@@ -6,7 +6,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from playwright.sync_api import expect
 
-from desktop_comparison import canvas_matches
+from desktop_comparison import byte_label, canvas_matches, change_label
+from psd_cli import verify_webp
+from psd_fixture import write_fixture
 from resize_cli import invoke, write_json
 
 
@@ -135,6 +137,60 @@ def check_formats(page, root, choose):
         check_rendered_image(card.locator("img.proof-image"), expected)
     page.locator("#proof-close").click()
     page.locator("#reset").click()
+
+
+def check_psd_archive(page, root, choose):
+    source = root / "Ebenen.PSD"
+    expected = write_fixture(source)
+    original = source.read_bytes()
+    archive = root / "Photoshop.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+        package.write(source, "Album/" + source.name)
+    recipe = root / "Photoshop.json"
+    write_json(recipe, {"schema_version": 1, "preserve_folders": True, "outputs": [
+        {"label": "Web", "folder": "Web", "when": {"source_formats": ["psd"]}},
+        {"label": "Master", "folder": "Master", "copy_original": True}]})
+    dest = root / "Photoshop-Export"
+    page.locator("#source").fill(str(archive))
+    choose(page, recipe, dest)
+
+    def check_comparison(button, size):
+        button.click()
+        expect(page.locator("#compare-images")).to_be_visible(timeout=30000)
+        expect(page.locator("#compare-before-name")).to_have_text(source.name)
+        expect(page.locator("#compare-before-bytes")).to_have_text(byte_label(len(original)))
+        expect(page.locator("#compare-after-bytes")).to_have_text(byte_label(size))
+        difference = "Gleiche Dateigröße" if size == len(original) else change_label(len(original), size)
+        expect(page.locator("#compare-difference")).to_have_text(difference)
+        for side in ("before", "after"):
+            canvas_matches(page.locator("#compare-" + side), expected)
+        page.locator("#compare-close").click()
+
+    master_row = page.locator("#rows tr").filter(has=page.locator(".original-copy"))
+    check_comparison(master_row.locator(".trial-open"), len(original))
+    assert not dest.exists()
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("2 geschrieben", timeout=30000)
+    page.locator("#proof-open").click()
+    ready(page)
+    cards = page.locator("#proof-grid .proof-card")
+    expect(cards).to_have_count(2)
+    for label, ext in (("Master", ".psd"), ("Web", ".webp")):
+        card = cards.filter(has=page.get_by_role("heading", name=label, exact=True))
+        expect(card).to_have_attribute("data-status", "present")
+        path = relative_path(card, dest)
+        assert path.as_posix().lower() == f"{label.lower()}/album/ebenen{ext}"
+        exported = dest / path
+        if label == "Master":
+            assert exported.read_bytes() == original
+        else:
+            verify_webp(exported, expected)
+        check_rendered_image(card.locator("img.proof-image"), expected)
+        check_comparison(card.locator(".proof-compare"), exported.stat().st_size)
+    page.locator("#proof-close").click()
+    page.locator("#reset").click()
+    print("ZIP mit PSD geprüft: Vorschau, Prüfbogen und Einzelvergleich zeigen das "
+          "Gesamtbild und die Dateigrößen von PSD-Masterkopie und WebP.", flush=True)
 
 
 def exercise(page, cli, root, *, choose, configure, screenshot=None):
@@ -278,6 +334,7 @@ def exercise(page, cli, root, *, choose, configure, screenshot=None):
         page.locator("#proof-close").click()
         page.locator("#reset").click()
     check_formats(page, root, choose)
+    check_psd_archive(page, root, choose)
     print("Prüfbogen mit Ordner und ZIP geprüft. Je 11 Exportbilder und drei Auslassungen auf "
           "zwei Seiten, 1:1 auf Hell und Dunkel, Einzelvergleich sowie fehlende, "
           "ausgetauschte, wiederhergestellte und bereits belegte Ziele sowie die Darstellung "

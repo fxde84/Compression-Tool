@@ -239,7 +239,8 @@ impl ResizeSettings {
         {
             return None;
         }
-        (tiff_image::has_signature(source)
+        (crate::psd_image::has_signature(source)
+            || tiff_image::has_signature(source)
             || crate::gif_image::has_signature(source)
             || crate::heic_image::has_signature(source)
             || matches!(
@@ -430,6 +431,9 @@ impl ResizeSource {
             } else if crate::heic_image::has_signature(bytes) {
                 let (image, metadata) = crate::heic_image::decode(bytes)?;
                 (image, "heic", metadata)
+            } else if crate::psd_image::has_signature(bytes) {
+                let (image, metadata) = crate::psd_image::decode(bytes)?;
+                (image, "psd", metadata)
             } else if tiff_image::has_signature(bytes) {
                 let (image, metadata, orientation) = tiff_image::decode(bytes)?;
                 tiff_orientation = orientation;
@@ -468,6 +472,18 @@ impl ResizeSource {
             icc,
             tags,
         })
+    }
+
+    /// WebViews can display this lossless representation of the merged PSD pixels.
+    pub(crate) fn psd_preview_png(&self) -> Result<Vec<u8>> {
+        ensure!(
+            self.format == "psd",
+            "PSD-Gesamtbild für die Vorschau erforderlich"
+        );
+        crate::proof_display::psd_raster_png(
+            &self.image,
+            self.icc.as_ref().map(|p| p.bytes.as_slice()),
+        )
     }
 
     fn pending_rotation(&self, applied: Option<u8>) -> u8 {
@@ -564,6 +580,10 @@ impl ResizeSource {
         settings: ResizeSettings,
     ) -> Result<Plan> {
         let ext = extension(target.path);
+        ensure!(
+            self.format != "psd" || ext == "webp",
+            "Für das zusammengesetzte PSD-Bild WebP als Ausgabeformat wählen"
+        );
         let range = crate::recipe::limit_qualities(
             Some(&ext),
             target.max_bytes,

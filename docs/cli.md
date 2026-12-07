@@ -1,6 +1,6 @@
 # Kommandozeile für Bild- und Videoexporte
 
-Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB- oder RGBA-PNGs als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
+Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB-/RGBA-PNGs oder eines unterstützten Photoshop-Gesamtbilds als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
 
 ```sh
 compression-tool capabilities
@@ -16,17 +16,32 @@ compression-tool run "input/Original.webp" "output/Original.webp" --preset thoro
 
 Den gespeicherten Plan als UTF-8 ohne BOM schreiben (z. B. mit PowerShell 7 oder Bash). `plan` liest und prüft die Quelle. Er legt keine Zielordner an. `run --plan` überprüft die Quelldaten mit SHA-256 und kontrolliert den Zielzustand erneut. Wird das Ziel nach der Planung belegt, wird die Ausgabe übersprungen. Wird ein ursprünglich belegtes Ziel frei, muss der Auftrag neu geplant werden.
 
-## Eine OBS-Aufnahme als MP4 exportieren
+## Photoshop-Dateien als WebP
 
-Für den lokalen Videoexport müssen FFmpeg und FFprobe im Suchpfad verfügbar sein. `compression-tool capabilities` meldet die Video-Unterstützung unter `video`. Das MP4-Profil verarbeitet H.264-Aufnahmen in MP4 oder MKV mit 8 Bit, 4:2:0, SDR und konstanter Bildrate. Mit `video inspect` liest du Auflösung, Laufzeit und Tonspuren der Aufnahme. Für eine Aufnahme mit getrennten OBS-Tonspuren übergib den absoluten `index` der gewünschten AAC-Spur aus `audio_tracks`. Bei genau einer Tonspur wählt die App diese automatisch, sofern sie unterstützt wird. Eine stumme Quelle ergibt ein stummes Video.
+Die App liest das von Photoshop gespeicherte, zusammengesetzte Bild in Dokumentauflösung. Ebeneneffekte, Text, Masken und die Sichtbarkeit einzelner Ebenen erscheinen so, wie sie im Gesamtbild gespeichert wurden. Die PSD-Quelldatei und ein dekodierter RGBA-Puffer dürfen jeweils bis zu 128 MiB groß sein. Für WebP gelten maximal 16.383 Pixel je Zielachse. Der Import unterstützt PSD Version 1 in RGB mit 8 Bit pro Kanal und unkomprimierten oder mit RLE/PackBits komprimierten Gesamtbilddaten. Bei PSB, CMYK, höheren Bittiefen und fehlenden Gesamtbilddaten meldet die Planung die Einschränkung. Fehlt das Gesamtbild, die Datei in Photoshop mit maximierter PSD-Kompatibilität erneut speichern.
+
+```sh
+compression-tool plan "Motive/Titel.psd" "Web/Titel.webp"
+compression-tool run "Motive/Titel.psd" "Web/Titel.webp"
+compression-tool run "Motive/Titel.psd" "Web/Titel-klein.webp" --webp-lossy 75
+```
+
+Die Standardausgabe ist verlustfrei. Sie erhält das eingelesene RGB-Farbprofil und den Transparenzkanal. An halbtransparenten Kanten rechnet der Import die weiße Photoshop-Mattierung heraus. Die Genauigkeit ergibt sich aus den im Gesamtbild gespeicherten 8-Bit-Werten. Ein als Auswahl gespeicherter Alphakanal beeinflusst die Deckkraft des Motivs nicht. Vom Photoshop-Dokument werden das Gesamtbild und das ICC-Profil in den Bildexport übernommen. Ebenen, Auswahlkanäle, EXIF und XMP verbleiben in der PSD. Eine ausdrücklich gewählte Originalkopie archiviert die vollständige PSD bytegenau.
+
+In Rezepten ohne Zielformat erhalten PSD-Quellen die Zielendung `.webp`. Größenvarianten und die WebP-Byteobergrenze stehen auch für PSD-Quellen zur Verfügung. [Lokaler Exporttest](../tests/integration/psd_cli.py) · [Adobe Photoshop File Formats Specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+
+## Eine OBS-Aufnahme als MP4 oder WebM exportieren
+
+Für den lokalen Videoexport müssen FFmpeg und FFprobe im Suchpfad verfügbar sein. `compression-tool capabilities` meldet unter `video.profiles` für `mp4_h264_aac` und `webm_vp9_opus` jeweils `available` und den erkannten Encoder oder den Grund für die fehlende Unterstützung. Die Zielendung `.mp4` wählt H.264 mit AAC, `.webm` wählt VP9 mit Opus. Beide Profile verarbeiten H.264-Aufnahmen in MP4 oder MKV mit 8 Bit, 4:2:0, SDR und konstanter Bildrate. Mit `video inspect` liest du Auflösung, Laufzeit und Tonspuren der Aufnahme. Für eine Aufnahme mit getrennten OBS-Tonspuren übergib den absoluten `index` der gewünschten AAC-Spur aus `audio_tracks`. Bei genau einer Tonspur wählt die App diese automatisch, sofern sie unterstützt wird. Eine stumme Quelle ergibt ein stummes Video.
 
 ```sh
 compression-tool video inspect "Aufnahmen/Stream.mkv"
-compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2 > videoplan.json
+compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.webm" --audio-stream 2 > videoplan.json
 compression-tool run --plan videoplan.json
+compression-tool video run "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2
 ```
 
-Ein Videoplan trägt `schema_version: 1` und `kind: "video_mp4"`. Speichere ihn als UTF-8 ohne BOM. Um direkt zu exportieren, verwende `compression-tool video run "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2`. Strg+C bricht einen laufenden Export ab. Der Bericht weist `written`, `skipped_existing` oder `cancelled` sowie die gewählte Spur und die gemessenen Dateigrößen aus. Ein Abbruch hat den Rückgabecode 130.
+Speichere Videopläne als UTF-8 ohne BOM. Beide Profile verwenden `schema_version: 1`. Das Feld `kind` gibt das gewählte Ziel als `video_mp4` oder `video_webm` an. Bestehende MP4-Pläne lassen sich weiterhin mit `run --plan` ausführen. Strg+C bricht einen laufenden Export ab. Der Bericht weist `written`, `skipped_existing` oder `cancelled` sowie die gewählte Spur und die gemessenen Dateigrößen aus. Ein Abbruch hat den Rückgabecode 130.
 
 ## Parallelverarbeitung und RAM-Budget
 
@@ -190,7 +205,7 @@ Mit `"use_input_folder": true` kann `--output` entfallen. Bei einem Ordner dient
 
 `skip_if_larger` vergleicht die fertige Ausgabe in Bytes mit der einzelnen Quelldatei. Bei einem ZIP zählt die entpackte Größe des Bildeintrags. Kleinere und gleich große Ergebnisse werden gespeichert. Für ein größeres Ergebnis meldet der Bericht `status: "skipped"`, `reason: "larger_than_original"`, die Quellgröße in `plan.input_bytes` und die Größe der verworfenen Ausgabe in `output_bytes`. Die übrigen Varianten laufen weiter. Beide Rezeptoptionen sind standardmäßig ausgeschaltet. Jede Variante kann `skip_if_larger` überschreiben. In einem Auftrag mit `--job` gehört die Einstellung direkt zur jeweiligen Ausgabe. Die Vorschau zeigt die gewählte Regel, der Export ermittelt die tatsächliche Größe. [Referenztest für Ausgabeoptionen](../tests/integration/output_options_cli.py)
 
-Dateien mit den Eingabe-Endungen PNG, JPEG, WebP, TIFF, HEIC/HEIF, JPEG XL und GIF werden rekursiv erfasst. Der Ordnerimport folgt keinen Verzeichnisverknüpfungen. Unterstützt werden unverschlüsselte ZIPs mit gespeicherten oder Deflate-komprimierten Bildern. Die Bilddateien werden direkt aus dem Archiv gelesen. Liegen alle Bilder unter einem einzigen obersten Ordner mit dem Namen des ZIPs ohne Endung, beginnt der relative Pfad darunter. Ordnerangaben im Rezept verwenden `/` zwischen den Namen.
+Dateien mit den Eingabe-Endungen PNG, JPEG, WebP, TIFF, HEIC/HEIF, JPEG XL, GIF und PSD werden rekursiv erfasst. Der Ordnerimport folgt keinen Verzeichnisverknüpfungen. Unterstützt werden unverschlüsselte ZIPs mit gespeicherten oder Deflate-komprimierten Bildern. Die Bilddateien werden direkt aus dem Archiv gelesen. Liegen alle Bilder unter einem einzigen obersten Ordner mit dem Namen des ZIPs ohne Endung, beginnt der relative Pfad darunter. Ordnerangaben im Rezept verwenden `/` zwischen den Namen.
 
 Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Ausgabe vorgeben. Die Dateiendung ergänzt die CLI automatisch. Beim Muster `{name}_{original_width}x{original_height}_{width}x{height}` wird aus `motiv.png` beispielsweise `motiv_512x384_256x192.png`. Das optionale Feld `label` je Ausgabe gibt der Variante im Rezepteditor einen Anzeigenamen, etwa `Shop-Vorschau`. Der Export verwendet für den Zielpfad weiterhin `folder` und das Dateinamensmuster.
 
@@ -233,7 +248,7 @@ Ein optionales Objekt `outputs[].when` prüft die Eigenschaften der jeweiligen Q
 
 | Feld | Bedeutung |
 |---|---|
-| `source_formats` | Eines der angegebenen Quellformate muss passen, zum Beispiel `["png", "webp"]`. |
+| `source_formats` | Eines der angegebenen Quellformate muss passen, zum Beispiel `["png", "webp"]` oder `["psd"]`. Bei PSD beziehen sich Transparenz und Mindestmaße auf das gespeicherte Gesamtbild. |
 | `transparency` | `transparent` verlangt mindestens ein tatsächlich ganz oder teilweise transparentes Pixel. `opaque` verlangt vollständig deckende Bildpunkte. Ein vorhandener Alphakanal kann vollständig deckend sein. |
 | `min_width`, `min_height` | Mindestbreite und Mindesthöhe des dargestellten Originals in Pixeln. Die Grenzen sind einschließlich und können einzeln gesetzt werden. Bei einem gedrehten Foto gelten die sichtbaren Maße. |
 

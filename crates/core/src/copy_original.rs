@@ -113,6 +113,14 @@ impl ImageInfo {
                 orientation = Some(1);
                 ((h.width, h.height), h.bit_depth, color.into())
             }
+            "psd" => {
+                let (width, height, alpha) = crate::psd_image::copy_info(data)?;
+                (
+                    (width, height),
+                    8,
+                    if alpha { "Rgba" } else { "Rgb" }.into(),
+                )
+            }
             "jxl" => {
                 let h = crate::jxl_image::header(data)?;
                 if naming {

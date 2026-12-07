@@ -361,14 +361,15 @@ def conditional_variants(page, app, cli, root):
     section = variant.locator(".variant-conditions")
     if section.get_attribute("open") is None:
         section.locator("summary").click()
-    # Enter the condition through the real editor, including two source formats.
+    # Select multiple formats, including PSD, through the real editor.
     variant.locator('.variant-source-format[value="webp"]').check()
+    variant.locator('.variant-source-format[value="psd"]').check()
     variant.locator(".variant-transparency").select_option("opaque")
     variant.locator(".variant-min-width").fill("65")
     variant.locator(".variant-min-height").fill("49")
     editor_dialog(page, app, "editor-save", saved)
     changed = json.loads(saved.read_bytes())["outputs"][1]["when"]
-    assert set(changed["source_formats"]) == {"png", "webp"}
+    assert set(changed["source_formats"]) == {"png", "webp", "psd"}
     assert (changed["transparency"], changed["min_width"], changed["min_height"]) == ("opaque", 65, 49)
     editor_dialog(page, app, "editor-open", path)
     variant = page.locator(".editor-variant").nth(1)
@@ -1209,6 +1210,71 @@ def editor_output_options(page, app, cli, root):
     settings_panel.locator("summary").click()
 
 
+def psd_export(page, app, root, screenshot):
+    from psd_cli import verify_webp
+    from psd_fixture import write_fixture
+
+    root.mkdir()
+    source = root / "Photoshop-Motiv.PSD"
+    expected = write_fixture(source)
+    source_hash = hashlib.sha256(source.read_bytes()).digest()
+    source_bytes = source.stat().st_size
+    output = root / "Web"
+    webp = output / "Photoshop-Motiv.webp"
+    page.locator("#add-files").click()
+    native_files("windows_choose_files.ps1", app.pid, source)
+    expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
+    page.locator("#clear-files").click()
+    expect(page.locator("#file-selection")).to_be_hidden()
+    native_files("windows_drop.ps1", app.pid, source)
+    expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
+    native_files("windows_drop.ps1", app.pid, PHOTO)
+    expect(page.locator("#selected-files")).to_have_text("2 Bilder ausgewählt")
+    page.locator("#output").fill(str(output))
+    expect(page.locator("#recipe")).to_have_value("original")
+    preview(page)
+    assert {Path(name).name for name in page.locator("#rows .dest").all_text_contents()} == {webp.name, PHOTO.name}
+
+    page.locator("#source-format").select_option("psd")
+    source_rows(page, [source])
+    page.locator("#recipe").select_option(label="WebP in Originalgröße")
+    expect(page.locator(".variant-format")).to_have_value("webp")
+    preview(page)
+    expect(page.locator("#rows .dest")).to_have_text(webp.name)
+    page.locator("#recipe").select_option("original")
+    preview(page)
+    expect(page.locator("#rows .dest")).to_have_text(webp.name)
+
+    def verify_display(button):
+        button.click()
+        expect(page.locator("#compare-images")).to_be_visible(timeout=30000)
+        expect(page.locator("#compare-before-name")).to_have_text(source.name)
+        expect(page.locator("#compare-before-bytes")).to_have_text(byte_label(source_bytes))
+        for side in ("before", "after"):
+            comparison.canvas_matches(page.locator("#compare-" + side), expected)
+        after_bytes = page.locator("#compare-after-bytes").inner_text()
+        if screenshot:
+            page.locator("#compare-zoom").select_option("4")
+            page.locator("#compare-close").focus()
+            page.locator("#image-comparison").screenshot(path=str(screenshot))
+        page.keyboard.press("Escape")
+        return after_bytes
+
+    trial_size = verify_display(page.locator("#rows .trial-open"))
+    assert not webp.exists()
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+    assert webp.is_file()
+    assert hashlib.sha256(source.read_bytes()).digest() == source_hash
+    verify_webp(webp, expected)
+    check_size_display(page, source_bytes, [(source_bytes, webp.stat().st_size)])
+    expect(page.locator("#rows .variant-change")).to_contain_text("Format PSD → WebP")
+    assert trial_size == byte_label(webp.stat().st_size)
+    assert verify_display(page.locator("#rows .compare-open")) == trial_size
+    print("Windows: PSD im Öffnen-Dialog, PSD-Filter, WebP-Vorlage, beide Bildvergleiche, "
+          f"Farbe, Alpha, ICC-Profil und Größenvergleich geprüft ({source_bytes} → {webp.stat().st_size} Byte).")
+
+
 def check_size_display(page, input_total, sizes):
     expect(page.locator("#size-totals")).to_be_visible()
     expect(page.locator("#total-input")).to_have_text(byte_label(input_total))
@@ -1888,6 +1954,7 @@ def main():
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
     parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
+    parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
     parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
@@ -1920,17 +1987,23 @@ def main():
                 proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose,
                                configure=configure, screenshot=args.screenshot)
                 return
-            if not args.copy_original_only:
-                conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
             if args.conditions_only:
+                conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
+                return
+            if args.psd_only:
+                psd_export(page, process, root / "Photoshop", args.screenshot)
                 return
             if args.obs_video_only:
                 from desktop_obs_video import exercise
                 exercise(page, process, root / "OBS", native_files, args.screenshot)
                 return
-            copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
             if args.copy_original_only:
+                copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
                 return
+            conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
+            copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
+            psd_export(page, process, root / "Photoshop", None)
+            page.locator("#reset").click()
             byte_limited_export(page, process, args.cli.resolve(), root / "Bytegrenzen")
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")

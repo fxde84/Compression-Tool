@@ -1,6 +1,6 @@
 use crate::{
     PerformanceLimits, Source, copy_original, extension, gif_image, heic_image, jxl_image,
-    performance, png_image::MAX_BYTES, resize::Raster, tiff_image, webp_image,
+    performance, png_image::MAX_BYTES, psd_image, resize::Raster, tiff_image, webp_image,
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{io::Cursor, path::Path};
@@ -14,6 +14,8 @@ pub(crate) fn source_format(source: &Source, source_name: &Path) -> Result<&'sta
         "jpeg"
     } else if data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP") {
         "webp"
+    } else if psd_image::has_signature(data) {
+        "psd"
     } else if tiff_image::has_signature(data) {
         "tiff"
     } else if gif_image::has_signature(data) {
@@ -76,6 +78,7 @@ fn transparent_pixels(data: &[u8], format: &str) -> Result<bool> {
             .pixels
             .chunks_exact(4)
             .any(|p| p[3] < 255)),
+        "psd" => Ok(raster_transparency(&psd_image::decode(data)?.0)),
         "tiff" => Ok(raster_transparency(&tiff_image::decode(data)?.0)),
         "heic" => Ok(raster_transparency(&heic_image::decode(data)?.0)),
         "jxl" => jxl_image::has_transparent_pixels(data),

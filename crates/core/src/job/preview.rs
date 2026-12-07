@@ -10,11 +10,13 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-/// Original container and the verified final candidate for one planned variant.
+/// Displayable source and verified candidate (a lossless PNG for either PSD side).
 /// Neither depends on a file written to the export directory.
 pub struct PreviewImages {
     pub before: Vec<u8>,
     pub after: Vec<u8>,
+    /// Actual candidate file length before preparing it for the WebView.
+    pub output_bytes: usize,
     pub byte_limit: Option<ByteLimitReport>,
 }
 
@@ -41,8 +43,11 @@ impl Plan {
             )
         };
         ensure!(
-            supported(source) && supported(&self.destination),
-            "Der Bildvergleich unterstützt statische PNG-, JPEG- und WebP-Bilder."
+            (supported(source) || extension(source) == "psd")
+                && (supported(&self.destination)
+                    || self.operation == Operation::CopyOriginal
+                        && extension(&self.destination) == "psd"),
+            "Der Bildvergleich unterstützt statische PNG-, JPEG- und WebP-Bilder sowie PSD-Gesamtbilder als Quelle."
         );
         let (w, h) = self.resize.as_ref().map_or((self.width, self.height), |r| {
             (r.output_width, r.output_height)
@@ -74,7 +79,15 @@ impl Plan {
         self.check_visual_preview()?;
         let limits = PerformanceLimits::for_plan(options)?;
         let plans = std::slice::from_ref(self);
-        let reserved = performance::estimate_input_bytes(plans);
+        // A byte-identical archive copy normally needs no pixel buffer; displaying its
+        // PSD composite does, so apply the raster budget to this preview.
+        let psd_copy =
+            self.operation == Operation::CopyOriginal && extension(&self.destination) == "psd";
+        let reserved = if psd_copy {
+            performance::source_weight(self.input_bytes as u64, self.width, self.height)
+        } else {
+            performance::estimate_input_bytes(plans)
+        };
         limits.check_input(reserved)?;
         let _slot = Reservation::acquire(&limits, reserved, cancelled, None)
             .context("Bildvorschau abgebrochen.")?;
@@ -91,7 +104,10 @@ impl Plan {
             performance::estimate_execution_bytes(&source.bytes, plans)? <= reserved,
             "RAM-Schätzung passt nicht zur Quelle. Auftrag neu planen."
         );
-        comparison::check_container(&source.bytes, self.operation == Operation::CopyOriginal)?;
+        let psd = crate::psd_image::has_signature(&source.bytes);
+        if !psd {
+            comparison::check_container(&source.bytes, self.operation == Operation::CopyOriginal)?;
+        }
         let resize = self
             .resize
             .as_ref()
@@ -121,9 +137,24 @@ impl Plan {
             report.output_bytes == Some(after.len()),
             "Ausgabegröße der Bildvorschau ist inkonsistent."
         );
+        let output_bytes = after.len();
+        let before = if psd_copy {
+            // The candidate has been verified byte-identical, so decode its pixels once.
+            drop(after);
+            let display = crate::proof_display_image(source.bytes, "psd")?;
+            after = display.clone();
+            display
+        } else if psd {
+            resize
+                .context("PSD-Gesamtbild für Vergleich fehlt")?
+                .psd_preview_png()?
+        } else {
+            source.bytes
+        };
         Ok(VariantPreview::Ready(PreviewImages {
-            before: source.bytes,
+            before,
             after,
+            output_bytes,
             byte_limit: report.byte_limit,
         }))
     }

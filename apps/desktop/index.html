@@ -45,6 +45,7 @@
                     <option value="jpeg">JPEG</option>
                     <option value="jxl">JPEG XL</option>
                     <option value="png">PNG</option>
+                    <option value="psd">Photoshop (PSD)</option>
                     <option value="tiff">TIFF</option>
                     <option value="webp">WebP</option>
                   </select>
@@ -73,6 +74,7 @@
               <label for="recipe">Vorlage</label>
               <select id="recipe">
                 <option value="original">Originalgröße optimieren</option>
+                <option value="webp">WebP in Originalgröße</option>
                 <option value="smallest_pixel_exact">Kleinste pixelgleiche PNG</option>
                 <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
                 <option value="edges">Fotokanten · 1200 px</option>
@@ -289,7 +291,7 @@
                 <select class="variant-name-token" aria-label="Namensbaustein für diese Variante einfügen"></select>
                 <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
                 <label>Ausgabeformat<select class="variant-format">
-                  <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
+                  <option value="">Wie Quelle (PSD → WebP)</option><option value="png">PNG</option><option value="jpg">JPEG</option>
                   <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
                   <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
                 </select></label>
@@ -337,17 +339,22 @@
     </main>
     <dialog id="video-export" aria-labelledby="video-title">
       <header class="compare-heading">
-        <h2 id="video-title">MP4 für Web und Social Media</h2>
+        <h2 id="video-title">Video für das Web exportieren</h2>
         <button id="video-close" autofocus>Schließen</button>
       </header>
       <div class="video-body">
         <h3 id="video-name"></h3>
         <p id="video-info"></p>
         <fieldset id="video-settings" hidden>
+          <label for="video-profile">Ausgabeprofil</label>
+          <select id="video-profile">
+            <option value="mp4">MP4 für Web und Social Media</option>
+            <option value="webm">WebM für die Website</option>
+          </select>
           <label for="video-track">Tonspur für den Export</label>
           <select id="video-track"></select>
           <p id="video-omitted" class="video-note" hidden></p>
-          <label for="video-destination">MP4-Zieldatei</label>
+          <label id="video-destination-label" for="video-destination">MP4-Zieldatei</label>
           <div class="input-group">
             <input id="video-destination" spellcheck="false" autocomplete="off" />
             <button id="video-browse-output">Wählen …</button>
@@ -357,7 +364,7 @@
         <p id="video-status" role="status"></p>
         <dl id="video-sizes" hidden>
           <div><dt>Original</dt><dd id="video-before"></dd></div>
-          <div><dt>MP4-Export</dt><dd id="video-after"></dd></div>
+          <div><dt id="video-output-label">MP4-Export</dt><dd id="video-after"></dd></div>
           <div><dt>Differenz</dt><dd id="video-difference"></dd></div>
         </dl>
       </div>

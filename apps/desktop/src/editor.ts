@@ -63,6 +63,7 @@ const templates: Record<string, string> = {
   sizes: sizesTemplate, edges: edgesTemplate, smallest_pixel_exact: pixelExactTemplate,
 };
 function templateDraft(template: string): RecipeDraft {
+  if (template === "webp") return { schema_version: 1, outputs: [{ format: "webp" }] };
   if (template === "copyright")
     return { schema_version: 1, outputs: [{}], copyright: { value: "", mode: "fill_missing" } };
   if (templates[template]) return JSON.parse(templates[template]);
@@ -104,7 +105,7 @@ function variantSummary(variant: Variant) {
   }
   const limit = variant.max_bytes != null && Number.isFinite(variant.max_bytes)
     ? " · max. " + measure(variant.max_bytes) + " Byte" : "";
-  return description + " · " + (variant.format?.toUpperCase() || "Quellformat") + limit;
+  return description + " · " + (variant.format?.toUpperCase() || "Quellformat (PSD → WebP)") + limit;
 }
 
 export function createRecipeEditor(

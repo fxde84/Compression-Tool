@@ -1,6 +1,6 @@
 # Compression-Tool
 
-Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln sowie zum Export einzelner OBS-Aufnahmen als Web-MP4. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern. Bei Bildern ist die verlustfreie Optimierung in Originalgröße voreingestellt.
+Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln sowie zum Export einzelner OBS-Aufnahmen als MP4 oder WebM. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern. Bei Bildern ist die verlustfreie Optimierung in Originalgröße voreingestellt.
 
 ## Projektstand
 
@@ -12,13 +12,20 @@ Der Marktvergleich ordnet die Funktionen anderer Bildwerkzeuge ein, vergleicht a
 
 Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen sich unter **Leistung und Arbeitsspeicher** die Threadzahl und das RAM-Budget begrenzen. Die Vorschau zeigt den geschätzten Speicherbedarf je Quelle und wie viele Bilder voraussichtlich gleichzeitig verarbeitet werden. Leere Felder verwenden die Automatik. [Einstellungen für CLI und Desktop](docs/cli.md#parallelverarbeitung-und-ram-budget) · [Messung mit Icons und Fotos](docs/leistung-stapel.md)
 
-## Eine OBS-Aufnahme als MP4 exportieren
+## Eine OBS-Aufnahme als MP4 oder WebM exportieren
 
 1. Eine einzelne **MP4** (auch regulär beendete OBS-Hybrid-MP4) oder **MKV** in das App-Fenster ziehen oder über die Dateiauswahl öffnen. Der Videodialog zeigt Dauer, Auflösung, Bildrate und Originalgröße.
-2. Bei mehreren Tonspuren die gewünschte Mischung oder Einzelspur wählen. OBS-Spurnamen wie „Spiel“ oder „Mikrofon“ erscheinen in der Auswahl. Eine einzige unterstützte Tonspur wird vorausgewählt, eine stumme Aufnahme ergibt eine stumme MP4.
-3. Die Zieldatei wählen. Die App schlägt neben der Aufnahme einen Namen mit `-web.mp4` vor. **Export prüfen** und anschließend **MP4 exportieren** anklicken. Die App kodiert verlustbehaftet mit H.264 und gegebenenfalls AAC, behält die Bildmaße bei und legt die MP4 für frühe Browserwiedergabe ab. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
+2. **WebM** für einen Export mit VP9 und Opus wählen. **MP4** verwendet H.264 und AAC mit Faststart für frühe Browserwiedergabe. Beide Profile kodieren verlustbehaftet und behalten die Bildmaße bei.
+3. Bei mehreren Tonspuren die gewünschte Mischung oder Einzelspur wählen, beispielsweise „Spiel“ oder „Mikrofon“. Eine einzelne unterstützte Tonspur wird vorausgewählt. Stumme Aufnahmen ergeben eine stumme Ausgabe.
+4. Die App schlägt eine separate Zieldatei mit `-web.webm` oder `-web.mp4` vor. **Export prüfen** und anschließend **WebM exportieren** bzw. **MP4 exportieren** anklicken. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
 
-Der erste Videoexport unterstützt progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. Der FFmpeg-Build benötigt AAC und einen der H.264-Encoder libx264 oder libopenh264. Das gilt auch bei Verwendung der eigenständig gebauten EXE. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-aus-einer-obs-aufnahme-erzeugen)
+Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. WebM nutzt libvpx-vp9 und libopus, MP4 nutzt libx264 oder libopenh264 und AAC. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-oder-webm-aus-einer-obs-aufnahme-erzeugen)
+
+## Photoshop-Datei als WebP exportieren
+
+Ziehe die PSD ins Fenster. Mit **Originalgröße optimieren** schlägt die App für die PSD ein verlustfreies WebP vor. Für einen gemischten Bildstapel mit durchgehendem WebP-Ziel wähle **WebP in Originalgröße**. Klicke auf **Vorschau erstellen**, prüfe das Motiv im Bildvergleich und klicke auf **Export starten**. Für eine kleinere Webdatei kannst du im Rezepteditor die Breite, WebP-Qualität oder eine maximale Dateigröße festlegen.
+
+Grundlage ist das in der PSD gespeicherte Gesamtbild mit sichtbaren Ebenen, Effekten und Transparenz. Unterstützt werden RGB-Dateien mit 8 Bit pro Kanal. Meldet die App ein fehlendes Gesamtbild, speichere die Datei in Photoshop erneut mit maximierter PSD-Kompatibilität. [Unterstützte PSD-Dateien und Größenlimits](docs/cli.md#photoshop-dateien-als-webp)
 
 ## Windows-Oberfläche starten
 
@@ -43,7 +50,7 @@ Mit **Ganzes Bild einpassen** siehst du das ganze Motiv. Für Details kannst du 
 
 ### Original und Export ansehen
 
-Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile das Original und die geschriebene Variante nebeneinander. Bei einem ZIP liest die App den zugehörigen Eintrag im Archiv. Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder, auch beim Wechsel zwischen diesen Formaten.
+Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile das Original und die geschriebene Variante nebeneinander. Bei einem ZIP liest die App den zugehörigen Eintrag im Archiv. Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder, auch beim Wechsel zwischen diesen Formaten, sowie den Vergleich einer PSD mit ihrem WebP.
 
 Wähle für transparente Motive einen weißen, schwarzen oder karierten Hintergrund. Bei **1:1** entspricht ein Bildpixel einem Bildschirmpixel. Die Vergrößerung gilt für beide Seiten. So siehst du ein 64er-Icon in seiner tatsächlichen Größe oder kannst einzelne Pixel an der Kontur untersuchen. Die App prüft beim Öffnen die Dateien anhand ihrer Prüfsummen. Fehlt das Original oder wurde eine Datei inzwischen geändert, nennt der Dialog den Grund. [Abnahme des Bildvergleichs](docs/funktionskatalog.md#visueller-bildvergleich)
 
@@ -146,7 +153,7 @@ python -m pip install Pillow==13.0.0 playwright==1.58.0
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
 ```
 
-Mit `--proof-only` prüft derselbe Aufruf gezielt den Stapel-Prüfbogen.
+Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft beide OBS-Ausgabeformate samt Tonspurwahl und Größenvergleich.
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 
@@ -224,6 +231,7 @@ python tests/integration/variant_conditions.py target/release/compression-tool.e
 python tests/integration/recipe_compat_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe
+python tests/integration/psd_cli.py target/release/compression-tool.exe --mcp target/release/compression-mcp.exe
 python tests/integration/avif_cli.py target/release/compression-tool.exe
 python tests/integration/heic_cli.py target/release/compression-tool.exe
 python tests/integration/heic_export_cli.py target/release/compression-tool.exe

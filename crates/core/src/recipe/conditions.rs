@@ -1,7 +1,7 @@
 use super::{
     PackName,
     condition_facts::{ConditionFacts, source_format},
-    format_family, image_extension,
+    format_family, source_extension,
 };
 use crate::{Output, PerformanceLimits, Source, job::OmittedVariant};
 use anyhow::{Result, ensure};
@@ -33,7 +33,10 @@ impl VariantConditions {
         if let Some(formats) = &self.source_formats {
             ensure!(!formats.is_empty(), "Liste der Quellformate ist leer");
             for format in formats {
-                ensure!(image_extension(format), "Unbekanntes Quellformat: {format}");
+                ensure!(
+                    source_extension(format),
+                    "Unbekanntes Quellformat: {format}"
+                );
             }
         }
         ensure!(

@@ -24,6 +24,7 @@ mod photo;
 mod png_image;
 mod proof_display;
 use proof_display::proof_display_image;
+mod psd_image;
 mod recipe;
 mod resize;
 mod tiff_image;

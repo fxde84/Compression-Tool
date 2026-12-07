@@ -281,8 +281,12 @@ fn image_extension(ext: &str) -> bool {
     )
 }
 
+fn source_extension(ext: &str) -> bool {
+    ext == "psd" || image_extension(ext)
+}
+
 pub fn is_recipe_image(path: &Path) -> bool {
-    image_extension(&extension(path))
+    source_extension(&extension(path))
 }
 
 fn format_family(ext: &str) -> &str {
@@ -1156,6 +1160,7 @@ fn plan_recipe_with_clock(
                 .and_then(|n| n.to_str())
                 .unwrap_or("")
         });
+        let src_ext = extension(&e.relative);
         for (variant, (folder, template)) in recipe.outputs.iter().zip(&folders) {
             let mut dir = folder.clone();
             if recipe.preserve_folders
@@ -1174,6 +1179,8 @@ fn plan_recipe_with_clock(
             let mut destination = dir.join(file);
             if let Some(ext) = &variant.format {
                 destination.set_extension(ext);
+            } else if !variant.copy_original && src_ext == "psd" {
+                destination.set_extension("webp");
             }
             let naming = PackName {
                 conditions: variant.when.clone(),
@@ -1186,7 +1193,6 @@ fn plan_recipe_with_clock(
                 time,
                 root_name: root_name.to_owned(),
             };
-            let src_ext = extension(&e.relative);
             let dest_ext = extension(&destination);
             let source_format = format_family(&src_ext);
             let target_format = format_family(&dest_ext);
