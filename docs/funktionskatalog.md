@@ -2,7 +2,7 @@
 
 ## OBS-Aufnahmen für das Web
 
-Desktop, CLI und MCP exportieren einen einzelnen unterstützten H.264-SDR-Clip aus MP4 oder MKV als MP4 mit Faststart (H.264/AAC) oder als WebM (VP9/Opus). Die gewählte AAC-Tonspur lässt sich über ihren Namen und ihren Streamindex identifizieren. Der Exportbericht vergleicht die tatsächlichen Größen einschließlich Container und Audio. Bei mehreren Tonspuren ist die Auswahl vor dem Start erforderlich. [Bedienung und Voraussetzungen](../README.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren)
+Desktop, CLI und MCP exportieren einen einzelnen unterstützten H.264-SDR-Clip aus MP4 oder MKV als MP4 mit Faststart (H.264/AAC) oder als WebM (VP9/Opus). Die gewählte AAC-Tonspur lässt sich über ihren Namen und ihren Streamindex identifizieren. Das optionale Uploadlimit gilt einschließlich Tonspur und Container. Erst wenn die geprüfte Ausgabe ins Limit passt, erscheint sie am Ziel. Der Exportbericht zeigt die tatsächlichen Größen und meldet eine zu große getestete Kodierung. Bei mehreren Tonspuren ist die Auswahl vor dem Start erforderlich. [Bedienung und Voraussetzungen](../README.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren)
 
 Die lokale Referenz ist eine von OBS Studio 33.0.3 finalisierte Hybrid-MP4 mit zwei unterscheidbaren Sinustönen. Die Abnahme prüft beide Spurwahlen bei MP4 und WebM anhand des dekodierten Tons, die Ausgabe eines stummen MKV, Zielkonflikte, geänderte Quellen und die Planung eines Clips über 128 MiB. Der Windows-Fenstertest prüft Dateiauswahl, Drag-and-drop und den angezeigten Bytevergleich. [Referenzaufnahme](../tests/fixtures/README.md#obs-hybrid-mp4) · [CLI und MCP](../tests/integration/video_cli.py) · [Windows-Fenster](../tests/integration/desktop_obs_video.py)
 

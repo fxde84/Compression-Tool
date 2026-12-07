@@ -277,7 +277,7 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     }
 }
 
-const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE (ZIEL.mp4|ZIEL.webm) [--audio-stream INDEX]\ncompression-tool run --plan VIDEOPLAN.json";
+const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE (ZIEL.mp4|ZIEL.webm) [--audio-stream INDEX] [--max-bytes N]\ncompression-tool run --plan VIDEOPLAN.json";
 
 fn video_command(args: &[OsString]) -> Result<Value> {
     match args {
@@ -285,17 +285,38 @@ fn video_command(args: &[OsString]) -> Result<Value> {
             Ok(serde_json::to_value(video::inspect(Path::new(source))?)?)
         }
         [action, source, destination, options @ ..] if action == "plan" || action == "run" => {
-            let audio_stream = match options {
-                [] => None,
-                [flag, index] if flag == "--audio-stream" => Some(
-                    index
-                        .to_str()
-                        .and_then(|value| value.parse::<u32>().ok())
-                        .context("--audio-stream erwartet einen nichtnegativen Streamindex")?,
-                ),
-                _ => bail!(VIDEO_USAGE),
-            };
-            let plan = video::plan(Path::new(source), Path::new(destination), audio_stream)?;
+            let mut audio_stream = None;
+            let mut max_bytes = None;
+            for option in options.chunks(2) {
+                match option {
+                    [flag, index] if flag == "--audio-stream" && audio_stream.is_none() => {
+                        audio_stream = Some(
+                            index
+                                .to_str()
+                                .and_then(|value| value.parse::<u32>().ok())
+                                .context(
+                                    "--audio-stream erwartet einen nichtnegativen Streamindex",
+                                )?,
+                        );
+                    }
+                    [flag, bytes] if flag == "--max-bytes" && max_bytes.is_none() => {
+                        max_bytes = Some(
+                            bytes
+                                .to_str()
+                                .and_then(|value| value.parse::<u64>().ok())
+                                .filter(|value| *value > 0)
+                                .context("--max-bytes erwartet eine positive ganze Zahl in Byte")?,
+                        );
+                    }
+                    _ => bail!(VIDEO_USAGE),
+                }
+            }
+            let plan = video::plan_with_limit(
+                Path::new(source),
+                Path::new(destination),
+                audio_stream,
+                max_bytes,
+            )?;
             if action == "plan" {
                 Ok(serde_json::to_value(plan)?)
             } else {
@@ -317,7 +338,7 @@ fn main() -> ExitCode {
         Ok(value) => {
             let code = match value["status"].as_str() {
                 Some("cancelled") => ExitCode::from(130),
-                Some("partial" | "error") => ExitCode::FAILURE,
+                Some("partial" | "error" | "byte_limit_unmet") => ExitCode::FAILURE,
                 _ => ExitCode::SUCCESS,
             };
             (value, code)

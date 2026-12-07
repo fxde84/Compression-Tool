@@ -83,7 +83,10 @@ impl FinishedReport {
     pub(super) fn video(report: VideoReport, file: Result<ReportFile>) -> Self {
         let counts = Counts {
             written: usize::from(report.status == "written"),
-            skipped: usize::from(report.status == "skipped_existing"),
+            skipped: usize::from(matches!(
+                report.status.as_str(),
+                "skipped_existing" | "byte_limit_unmet"
+            )),
             cancelled: usize::from(report.status == "cancelled"),
             ..Default::default()
         };
@@ -118,8 +121,11 @@ impl FinishedReport {
         }
         match &self.report {
             Body::Images(report) => report.status,
-            Body::Video(report) if report.status == "cancelled" => "cancelled",
-            Body::Video(_) | Body::Repair(_) => "completed",
+            Body::Repair(_) => "completed",
+            Body::Video(report) => match report.status.as_str() {
+                "written" | "skipped_existing" => "completed",
+                status => status,
+            },
         }
     }
 
@@ -133,6 +139,15 @@ impl FinishedReport {
 
     pub(super) fn completed_outputs(&self) -> usize {
         self.total() - self.counts.cancelled
+    }
+
+    pub(super) fn add_video_limit(&self, result: &mut Value) {
+        if let Body::Video(report) = &self.report
+            && let Some(max_bytes) = report.max_bytes
+        {
+            result["max_bytes"] = json!(max_bytes);
+            result["smallest_tested_bytes"] = json!(report.smallest_tested_bytes);
+        }
     }
 
     pub(super) fn add_file_info(&self, result: &mut Value) {
@@ -170,6 +185,7 @@ impl FinishedReport {
                 summary["kind"] = json!(report.kind);
                 summary["input_bytes"] = json!(report.input_bytes);
                 summary["output_bytes"] = json!(report.output_bytes);
+                self.add_video_limit(&mut summary);
             }
         }
         let mut result = json!({"job_id":args.job_id,"mode":"summary","summary":summary});

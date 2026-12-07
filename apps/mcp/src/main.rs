@@ -36,6 +36,9 @@ struct VideoTarget {
     destination: PathBuf,
     /// Absolute stream index from inspect_video. Required when the source has multiple audio tracks.
     audio_stream: Option<u32>,
+    /// Maximum total file size in bytes. If no candidate fits, the report returns byte_limit_unmet.
+    #[schemars(range(min = 1))]
+    max_bytes: Option<u64>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -149,12 +152,17 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Plan a local video export to MP4 (H.264/AAC) or WebM (VP9/Opus) using the destination extension and selected audio stream. Review the plan before passing its plan_id to run_job.",
+        description = "Plan a local video export to MP4 (H.264/AAC) or WebM (VP9/Opus) using the destination extension and selected audio stream, with optional max_bytes for the entire output file. Review the plan before passing its plan_id to run_job.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn plan_video(&self, Parameters(args): Parameters<VideoTarget>) -> CallToolResult {
         self.execute(move |jobs| {
-            jobs.plan_video(&args.source, &args.destination, args.audio_stream)
+            jobs.plan_video(
+                &args.source,
+                &args.destination,
+                args.audio_stream,
+                args.max_bytes,
+            )
         })
         .await
     }

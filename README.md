@@ -17,7 +17,8 @@ Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen 
 1. Eine einzelne **MP4** (auch regulär beendete OBS-Hybrid-MP4) oder **MKV** in das App-Fenster ziehen oder über die Dateiauswahl öffnen. Der Videodialog zeigt Dauer, Auflösung, Bildrate und Originalgröße.
 2. **WebM** für einen Export mit VP9 und Opus wählen. **MP4** verwendet H.264 und AAC mit Faststart für frühe Browserwiedergabe. Beide Profile kodieren verlustbehaftet und behalten die Bildmaße bei.
 3. Bei mehreren Tonspuren die gewünschte Mischung oder Einzelspur wählen, beispielsweise „Spiel“ oder „Mikrofon“. Eine einzelne unterstützte Tonspur wird vorausgewählt. Stumme Aufnahmen ergeben eine stumme Ausgabe.
-4. Die App schlägt eine separate Zieldatei mit `-web.webm` oder `-web.mp4` vor. **Export prüfen** und anschließend **WebM exportieren** bzw. **MP4 exportieren** anklicken. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
+4. Wenn eine Plattform die Dateigröße begrenzt, trage das **Uploadlimit in MB** ein. Für 25 MB gib `25` ein, für 1,5 MB `1,5`. Ein MB entspricht 1.000.000 Byte. Passt der erste Export nicht, senkt die App bei weiteren Versuchen die Datenrate für Bild und Ton. Bleibt die Datei zu groß, zeigt sie die kleinste getestete Größe an. Ein leeres Feld verwendet das Standardprofil.
+5. Die App schlägt eine separate Zieldatei mit `-web.webm` oder `-web.mp4` vor. **Export prüfen** und anschließend **WebM exportieren** bzw. **MP4 exportieren** anklicken. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
 
 Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. WebM nutzt libvpx-vp9 und libopus, MP4 nutzt libx264 oder libopenh264 und AAC. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-oder-webm-aus-einer-obs-aufnahme-erzeugen)
 
@@ -257,7 +258,7 @@ python tests/integration/quality_cli.py target/release/compression-tool.exe
 python tests/integration/cancel_cli.py target/release/compression-tool.exe
 ```
 
-Der OBS-Test verarbeitet die mitgelieferte zweispurige Hybrid-MP4 offline mit FFmpeg und FFprobe. Die Windows-Fensterprüfung benötigt zusätzlich Playwright für Python.
+Der OBS-Test verarbeitet die mitgelieferte zweispurige Hybrid-MP4 offline mit FFmpeg und FFprobe. Mit `--long-upload` prüft er zusätzlich beide Formate mit 1 MB Limit, 30 Sekunden Laufzeit und 900 Bildern. Die Windows-Fensterprüfung benötigt zusätzlich Playwright für Python.
 
 ```sh
 python tests/integration/video_cli.py target/release/compression-tool.exe target/release/compression-mcp.exe
