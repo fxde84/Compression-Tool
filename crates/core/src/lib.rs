@@ -1,3 +1,4 @@
+pub mod audio;
 mod avif_image;
 mod byte_limit;
 pub use byte_limit::ByteLimitReport;
@@ -17,6 +18,7 @@ pub use inspection::check_image;
 mod job;
 mod jpeg_image;
 mod jxl_image;
+mod media;
 mod originals;
 pub mod performance;
 pub use performance::{PerformanceLimits, PerformanceOptions, with_performance};

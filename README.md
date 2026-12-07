@@ -1,6 +1,6 @@
 # Compression-Tool
 
-Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln sowie zum Export einzelner OBS-Aufnahmen als MP4 oder WebM. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern. Bei Bildern ist die verlustfreie Optimierung in Originalgröße voreingestellt.
+Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln, zum Komprimieren und Umwandeln von Audiodateien sowie zum Export einzelner OBS-Aufnahmen als MP4 oder WebM. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern.
 
 ## Projektstand
 
@@ -11,6 +11,14 @@ Für die Anbindung an einen lokalen KI-Client steht das separate Programm `compr
 Der Marktvergleich ordnet die Funktionen anderer Bildwerkzeuge ein, vergleicht acht PNGs mit Caesium und der PNGGauntlet-Werkzeugkette und begründet die nächsten Entwicklungsvorschläge. [Marktvergleich und Messdaten](docs/marktvergleich.md)
 
 Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen sich unter **Leistung und Arbeitsspeicher** die Threadzahl und das RAM-Budget begrenzen. Die Vorschau zeigt den geschätzten Speicherbedarf je Quelle und wie viele Bilder voraussichtlich gleichzeitig verarbeitet werden. Leere Felder verwenden die Automatik. [Einstellungen für CLI und Desktop](docs/cli.md#parallelverarbeitung-und-ram-budget) · [Messung mit Icons und Fotos](docs/leistung-stapel.md)
+
+## Audiodateien umwandeln oder verkleinern
+
+1. Eine oder mehrere Audiodateien in das Fenster ziehen oder über die Dateiauswahl öffnen. Unterstützte Quellen sind WAV, FLAC, MP3, M4A und Ogg mit Opus oder Vorbis.
+2. Für eine verlustfrei komprimierte Kopie einer geeigneten Aufnahme **FLAC** wählen. Für kleinere Dateien **MP3**, **M4A (AAC)** oder **Opus** und die gewünschte Bitrate wählen. Bei gleicher Spieldauer ergibt eine niedrigere Bitrate üblicherweise eine kleinere Datei. **WAV** erzeugt unkomprimiertes PCM zur Weiterbearbeitung und kann deutlich größer ausfallen.
+3. Für eine Einzeldatei den Zielpfad wählen, für mehrere Dateien den Zielordner. **Export prüfen** zeigt die geplanten Ausgaben. Mit **Export starten** beginnt die Verarbeitung. Im Ergebnis stehen die tatsächlichen Größen einschließlich Ersparnis oder Zuwachs.
+
+FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. Der Export übernimmt die Tonspur. Tags, Kapitel und Cover entfallen. Vorhandene Zieldateien werden übersprungen. [Formate, Bitraten und CLI-Beispiele](docs/cli.md#audiodateien-umwandeln) · [MCP-Werkzeuge](docs/mcp.md#audiodateien-exportieren)
 
 ## Eine OBS-Aufnahme als MP4 oder WebM exportieren
 
@@ -252,6 +260,8 @@ Der OBS-Test verarbeitet die mitgelieferte zweispurige Hybrid-MP4 offline mit FF
 ```sh
 python tests/integration/video_cli.py target/release/compression-tool.exe target/release/compression-mcp.exe
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe --obs-video-only
+python tests/integration/audio_cli.py target/release/compression-tool.exe target/release/compression-mcp.exe
+python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe --audio-only
 ```
 
 Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die beiden PNG-Presets. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)

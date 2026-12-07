@@ -911,7 +911,7 @@ progress {
 .compare-unavailable, .trial-unavailable {
   margin-top: 6px;
 }
-#image-comparison, #video-export {
+#image-comparison, #video-export, #audio-export {
   width: min(1120px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
   overflow: auto;
@@ -921,7 +921,7 @@ progress {
   border-radius: 12px;
   box-shadow: 0 16px 60px #10231b38;
 }
-#image-comparison::backdrop, #video-export::backdrop {
+#image-comparison::backdrop, #video-export::backdrop, #audio-export::backdrop {
   background: #14251ec2;
 }
 .compare-heading, .compare-controls {
@@ -934,7 +934,7 @@ progress {
 .compare-heading {
   justify-content: space-between;
 }
-#video-export {
+#video-export, #audio-export {
   width: min(590px, calc(100vw - 32px));
 }
 .video-body {
@@ -950,11 +950,11 @@ progress {
   line-height: 1.5;
   color: var(--muted);
 }
-#video-status {
+#video-status, #audio-status {
   margin-top: 16px;
   font-size: 13px;
 }
-#video-status[data-error] {
+#video-status[data-error], #audio-status[data-error], #audio-rows [data-error] {
   color: #983f34;
 }
 #video-sizes {
@@ -975,14 +975,31 @@ progress {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-#video-export footer {
+#video-export footer, #audio-export footer {
   justify-content: flex-end;
 }
-#video-browse-output {
+#video-browse-output, #audio-browse-output {
   white-space: nowrap;
 }
-#video-progress {
+#video-progress, #audio-progress {
   flex: 1;
+}
+#audio-rows {
+  max-height: 32vh;
+  margin: 16px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 13px;
+}
+#audio-rows li {
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+}
+#audio-rows small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
 }
 .compare-controls {
   flex-wrap: wrap;

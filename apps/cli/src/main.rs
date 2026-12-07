@@ -1,10 +1,10 @@
 use anyhow::{Context, Result, bail, ensure};
-use compression_core::video;
 use compression_core::{
     JobPlan, PerformanceOptions, Plan, Preset, Recipe, plan_job, plan_job_cancellable,
     plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
     prepare_with_quality, reopen, run, run_job_with_progress, with_performance,
 };
+use compression_core::{audio, video};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsString;
@@ -21,6 +21,7 @@ enum SavedPlan {
     Single(Plan),
     Batch(JobPlan),
     Video(video::VideoPlan),
+    Audio(audio::AudioPlan),
 }
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -100,6 +101,12 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(compression_core::capabilities()),
         [cmd, rest @ ..] if cmd == "video" => video_command(rest),
+        [cmd, rest @ ..] if cmd == "audio" => match audio_command(rest) {
+            Err(_) if CANCELLED.load(Ordering::Relaxed) => {
+                Ok(json!({"schema_version":1,"status":"cancelled"}))
+            }
+            result => result,
+        },
         [cmd, flag, path, source_flag, first, rest @ ..]
             if (cmd == "plan" || cmd == "run")
                 && flag == "--recipe"
@@ -174,15 +181,17 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
         [cmd, flag, path, options @ ..] if cmd == "run" && flag == "--plan" => {
             let progress = progress_option(options)?;
             let file = std::fs::File::open(path).context("Plandatei öffnen")?;
-            match serde_json::from_reader(file).context("Plandatei lesen")? {
-                SavedPlan::Video(plan) => {
-                    ensure!(
-                        !explicit_limits && !progress,
-                        "Stapeloptionen erfordern einen Bildstapel"
-                    );
-                    handle_interrupt()?;
-                    Ok(serde_json::to_value(video::run(&plan, &CANCELLED)?)?)
-                }
+            let saved = serde_json::from_reader(file).context("Plandatei lesen")?;
+            if matches!(saved, SavedPlan::Video(_) | SavedPlan::Audio(_)) {
+                ensure!(
+                    !explicit_limits && !progress,
+                    "Stapeloptionen erfordern einen Bildstapel"
+                );
+                handle_interrupt()?;
+            }
+            match saved {
+                SavedPlan::Video(plan) => Ok(serde_json::to_value(video::run(&plan, &CANCELLED)?)?),
+                SavedPlan::Audio(plan) => Ok(serde_json::to_value(audio::run(&plan, &CANCELLED)?)?),
                 SavedPlan::Single(plan) => {
                     ensure!(!progress, "--progress erfordert einen Stapelplan");
                     ensure!(
@@ -337,10 +346,49 @@ fn video_command(args: &[OsString]) -> Result<Value> {
     }
 }
 
+const AUDIO_USAGE: &str = "compression-tool audio inspect QUELLE\ncompression-tool audio plan|run QUELLE (ZIEL.flac|ZIEL.wav|ZIEL.mp3|ZIEL.m4a|ZIEL.opus) [--bitrate-kbps 64|96|128|192|256]\n    Bitrate nur für MP3, M4A und Opus (Standard 128 kbit/s).\ncompression-tool run --plan AUDIOPLAN.json";
+
+fn audio_command(args: &[OsString]) -> Result<Value> {
+    match args {
+        [action, source] if action == "inspect" => {
+            handle_interrupt()?;
+            Ok(serde_json::to_value(audio::inspect_cancellable(
+                Path::new(source),
+                &CANCELLED,
+            )?)?)
+        }
+        [action, source, destination, options @ ..] if action == "plan" || action == "run" => {
+            let bitrate = match options {
+                [] => None,
+                [flag, value] if flag == "--bitrate-kbps" => Some(
+                    value
+                        .to_str()
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .context("--bitrate-kbps erwartet eine ganze Zahl in kbit/s")?,
+                ),
+                _ => bail!(AUDIO_USAGE),
+            };
+            handle_interrupt()?;
+            let plan = audio::plan_cancellable(
+                Path::new(source),
+                Path::new(destination),
+                bitrate,
+                &CANCELLED,
+            )?;
+            if action == "plan" {
+                Ok(serde_json::to_value(plan)?)
+            } else {
+                Ok(serde_json::to_value(audio::run(&plan, &CANCELLED)?)?)
+            }
+        }
+        _ => bail!(AUDIO_USAGE),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-        println!("{USAGE}\n{VIDEO_USAGE}");
+        println!("{USAGE}\n{VIDEO_USAGE}\n{AUDIO_USAGE}");
         return ExitCode::SUCCESS;
     }
     let (value, code) = match dispatch(&args) {

@@ -10,7 +10,7 @@ pub(super) async fn inspect_video(
     path: PathBuf,
     state: State<'_, SharedSession>,
 ) -> Result<VideoSource, String> {
-    let cancel = start_video_check(&state)?;
+    let cancel = state.lock().unwrap().begin_media_check()?;
     let result =
         tauri::async_runtime::spawn_blocking(move || video::inspect_cancellable(&path, &cancel))
             .await;
@@ -18,17 +18,6 @@ pub(super) async fn inspect_video(
     result
         .map_err(|error| error.to_string())?
         .map_err(|error| format!("{error:#}"))
-}
-
-fn start_video_check(state: &SharedSession) -> Result<Arc<AtomicBool>, String> {
-    let mut session = state.lock().unwrap();
-    if session.active.is_some() {
-        return Err("Ein Auftrag läuft bereits.".into());
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    session.video_plan = None;
-    session.active = Some(cancel.clone());
-    Ok(cancel)
 }
 
 #[derive(serde::Serialize)]
@@ -47,7 +36,7 @@ pub(super) async fn plan_video(
     if !destination.is_absolute() {
         return Err("Bitte für die Video-Zieldatei einen vollständigen Pfad wählen.".into());
     }
-    let cancel = start_video_check(&state)?;
+    let cancel = state.lock().unwrap().begin_media_check()?;
     let worker_cancel = cancel.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let plan = video::plan_cancellable(

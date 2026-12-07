@@ -1,4 +1,4 @@
-# Kommandozeile für Bild- und Videoexporte
+# Kommandozeile für Bild-, Audio- und Videoexporte
 
 Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB-/RGBA-PNGs oder eines unterstützten Photoshop-Gesamtbilds als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
 
@@ -29,6 +29,30 @@ compression-tool run "Motive/Titel.psd" "Web/Titel-klein.webp" --webp-lossy 75
 Die Standardausgabe ist verlustfrei. Sie erhält das eingelesene RGB-Farbprofil und den Transparenzkanal. An halbtransparenten Kanten rechnet der Import die weiße Photoshop-Mattierung heraus. Die Genauigkeit ergibt sich aus den im Gesamtbild gespeicherten 8-Bit-Werten. Ein als Auswahl gespeicherter Alphakanal beeinflusst die Deckkraft des Motivs nicht. Vom Photoshop-Dokument werden das Gesamtbild und das ICC-Profil in den Bildexport übernommen. Ebenen, Auswahlkanäle, EXIF und XMP verbleiben in der PSD. Eine ausdrücklich gewählte Originalkopie archiviert die vollständige PSD bytegenau.
 
 In Rezepten ohne Zielformat erhalten PSD-Quellen die Zielendung `.webp`. Größenvarianten und die WebP-Byteobergrenze stehen auch für PSD-Quellen zur Verfügung. [Lokaler Exporttest](../tests/integration/psd_cli.py) · [Adobe Photoshop File Formats Specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+
+## Audiodateien umwandeln
+
+`audio inspect` ermittelt Codec, Abtastrate, Kanäle, Dauer und Größe einer lokalen Datei. Die Endung des Zielpfads bestimmt das Ausgabeformat. Die verfügbaren Encoder meldet `compression-tool capabilities` unter `audio.profiles`. FFmpeg und FFprobe müssen über den Suchpfad erreichbar sein.
+
+```sh
+compression-tool audio inspect "Aufnahmen/Intro.wav"
+compression-tool audio run "Aufnahmen/Intro.wav" "Archiv/Intro.flac"
+compression-tool audio plan "Aufnahmen/Intro.wav" "Web/Intro.mp3" --bitrate-kbps 96 > audioplan.json
+compression-tool run --plan audioplan.json
+compression-tool audio run "Musik/Jingle.mp3" "Schnitt/Jingle.wav"
+```
+
+| Ziel | Verwendung |
+| --- | --- |
+| `.flac` | Verlustfreie Kompression für unterstützte ganzzahlige PCM-, FLAC- und ALAC-Quellen mit bis zu 24 Bit. Abtastrate und Kanalzahl bleiben erhalten. |
+| `.wav` | Unkomprimiertes PCM für die Weiterbearbeitung. Der Kern wählt das Sampleformat passend zur Quelle. |
+| `.mp3` | MP3 für Mono und Stereo. |
+| `.m4a` | AAC in einem M4A-Container. |
+| `.opus` | Opus in einem Ogg-Container mit 48 kHz Ausgabe-Abtastrate. |
+
+Für MP3, M4A und Opus kann `--bitrate-kbps` auf 64, 96, 128, 192 oder 256 gesetzt werden. Standard sind 128 kbit/s. MP3 mit 8 bis 12 kHz unterstützt aus dieser Auswahl 64 kbit/s, bei 16 bis 24 kHz bis zu 128 kbit/s. Für MP3 und AAC zeigt `output_sample_rate` die nächstgelegene unterstützte Abtastrate. Die tatsächliche Dateigröße hängt auch von Codec, Spieldauer und Container ab. FLAC und WAV verwenden keine Bitratenvorgabe.
+
+Speichere Pläne als UTF-8. `run --plan` prüft die Quelle erneut. Der Bericht weist `written`, `skipped_existing` oder `cancelled` aus. Bei Erfolg enthalten `input_bytes`, `output_bytes`, `saved_bytes` und `saved_percent` den Größenvergleich. Ein negativer Wert bei `saved_bytes` bedeutet, dass die Ausgabe größer ist. Tags, Kapitel und eingebettete Cover werden ausgelassen.
 
 ## Eine OBS-Aufnahme als MP4 oder WebM exportieren
 

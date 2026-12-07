@@ -1,15 +1,16 @@
 //! Single-file MP4 and WebM web exports. Video data stays on disk throughout planning and encoding.
 mod probe;
-mod process;
 
+use crate::media::{
+    Cancelled, check_cancel, command, destination_exists, encoder_list, execute, fingerprint,
+    has_encoder,
+};
 use anyhow::{Context, Result, bail, ensure};
 use probe::{Container, inspect_file, inspect_output, rate};
-use process::{Cancelled, check_cancel, command, execute};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -112,11 +113,7 @@ impl Profile {
     }
 
     fn encoder(self, names: &str) -> Result<&'static str> {
-        let supports = |name| {
-            names
-                .lines()
-                .any(|line| line.split_whitespace().nth(1) == Some(name))
-        };
+        let supports = |name| has_encoder(names, name);
         match self {
             Self::Mp4 => {
                 ensure!(
@@ -141,20 +138,11 @@ impl Profile {
     }
 }
 
-fn encoder_list(cancel: &AtomicBool) -> Result<String> {
-    let output = execute(
-        command("ffmpeg")?.args(["-hide_banner", "-encoders"]),
-        cancel,
-    )?;
-    Ok(String::from_utf8_lossy(&output).into_owned())
+pub fn capabilities() -> Value {
+    describe_capabilities(&crate::media::probe_encoders())
 }
 
-pub fn capabilities() -> Value {
-    let cancel = AtomicBool::new(false);
-    let encoders = (|| {
-        execute(command("ffprobe")?.arg("-version"), &cancel)?;
-        encoder_list(&cancel)
-    })();
+pub(crate) fn describe_capabilities(encoders: &Result<String>) -> Value {
     let describe = |profile: Profile| {
         let available = encoders
             .as_ref()
@@ -180,21 +168,6 @@ pub fn inspect_cancellable(source: &Path, cancel: &AtomicBool) -> Result<VideoSo
     inspect_file(source, cancel)
 }
 
-fn fingerprint(source: &Path, cancel: &AtomicBool) -> Result<String> {
-    let mut file = File::open(source)?;
-    let mut buffer = vec![0u8; 256 * 1024];
-    let mut sha = Sha256::new();
-    loop {
-        check_cancel(cancel)?;
-        let length = file.read(&mut buffer)?;
-        if length == 0 {
-            break;
-        }
-        sha.update(&buffer[..length]);
-    }
-    Ok(format!("{:x}", sha.finalize()))
-}
-
 fn selected_audio(source: &VideoSource, requested: Option<u32>) -> Result<Option<u32>> {
     let chosen = match (requested, source.audio_tracks.as_slice()) {
         (Some(index), tracks) => tracks
@@ -214,27 +187,6 @@ fn selected_audio(source: &VideoSource, requested: Option<u32>) -> Result<Option
         chosen.codec
     );
     Ok(Some(chosen.index))
-}
-
-fn destination_exists(source: &Path, destination: &Path) -> Result<bool> {
-    match fs::symlink_metadata(destination) {
-        Ok(metadata) => {
-            ensure!(
-                !metadata.is_dir(),
-                "Am Ziel liegt ein Ordner: {}",
-                destination.display()
-            );
-            if destination.exists() {
-                ensure!(
-                    !same_file::is_same_file(source, destination)?,
-                    "Die Aufnahme und die Zieldatei müssen verschieden sein"
-                );
-            }
-            Ok(true)
-        }
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
-        Err(err) => Err(err.into()),
-    }
 }
 
 pub fn plan(

@@ -7,6 +7,7 @@ import { createImageComparison } from "./comparison";
 import { createProofSheet } from "./proof-sheet";
 import { sourceFormat as canonicalSourceFormat } from "./variant-conditions";
 import { createVideoExport } from "./video-export";
+import { createAudioExport } from "./audio-export";
 import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
 import "./style.css";
 import { addAppHelp } from "./help";
@@ -144,6 +145,7 @@ const table = el<HTMLTableSectionElement>("rows");
 const comparison = createImageComparison();
 const proof = createProofSheet();
 const video = createVideoExport();
+const audio = createAudioExport();
 const meter = el<HTMLProgressElement>("progress");
 const pngColorNames: Record<string, string> = {
   Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
@@ -352,14 +354,18 @@ function setSource(path: string) {
 }
 async function selectPaths(paths: string[], allowContainer: boolean) {
   if (!paths.length) return;
-  const images = await invoke<Pick<SourceRow, "selection_key" | "input_bytes">[] | "container" | "video">("classify_sources", { paths });
+  const images = await invoke<Pick<SourceRow, "selection_key" | "input_bytes">[] | "container" | "video" | "audio">("classify_sources", { paths });
+  if (images === "audio") {
+    audio.open(paths);
+    return;
+  }
   if (images === "video") {
     await video.open(paths[0]);
     return;
   }
   if (images === "container") {
     if (allowContainer) setSource(paths[0]);
-    else notice("Bitte im Explorer eine oder mehrere Bilddateien kopieren.");
+    else notice("Bitte im Explorer einzelne Dateien kopieren.");
     return;
   }
   const count = selectedFiles.size;
@@ -393,11 +399,11 @@ function browse(kind: "folder" | "file" | "output" | "images") {
   return pick(async () => {
     if (kind === "images") {
       const paths = await open({
-        title: "Bilder, ein Video oder ein ZIP-Archiv wählen",
+        title: "Bilder, Audiodateien, ein Video oder ein ZIP-Archiv wählen",
         multiple: true,
         filters: [{
-          name: "Bilder, Videos und ZIP-Archive",
-          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "psd", "zip", "mp4", "mkv"],
+          name: "Bilder, Audio, Videos und ZIP-Archive",
+          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "psd", "zip", "mp4", "mkv", "wav", "flac", "mp3", "m4a", "opus", "ogg"],
         }],
       });
       if (paths) await selectPaths(paths, true);
@@ -1153,7 +1159,7 @@ button("reset").onclick = () => {
   input("source").focus();
 };
 async function pasteFiles() {
-  if (phase !== "idle" || picking || readingClipboard || comparison.visible || proof.visible || video.visible) return;
+  if (phase !== "idle" || picking || readingClipboard || comparison.visible || proof.visible || video.visible || audio.visible) return;
   readingClipboard = true;
   try {
     const paths = await invoke<string[]>("clipboard_files");
@@ -1194,7 +1200,7 @@ button("cancel").onclick = async () => {
 };
 getCurrentWebview()
   .onDragDropEvent(({ payload }) => {
-    if (phase !== "idle" || picking || comparison.visible || proof.visible || video.visible) return;
+    if (phase !== "idle" || picking || comparison.visible || proof.visible || video.visible || audio.visible) return;
     el("dropzone").classList.toggle("over", payload.type === "enter" || payload.type === "over");
     if (payload.type !== "drop") return;
     void pick(() => selectPaths(payload.paths, true));

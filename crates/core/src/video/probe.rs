@@ -1,5 +1,5 @@
-use super::process::{command, execute};
 use super::{AudioTrack, Profile, VideoSource};
+use crate::media::{command, execute};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::fs::{self, File};

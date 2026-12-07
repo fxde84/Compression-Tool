@@ -22,8 +22,8 @@ struct Empty {}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct VideoFile {
-    /// Path to a video file relative to the source root.
+struct MediaFile {
+    /// Path to the media file relative to the source root.
     source: PathBuf,
 }
 
@@ -36,6 +36,18 @@ struct VideoTarget {
     destination: PathBuf,
     /// Absolute stream index from inspect_video. Required when the source has multiple audio tracks.
     audio_stream: Option<u32>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AudioTarget {
+    /// Audio file path relative to the source root.
+    source: PathBuf,
+    /// File path relative to the output root. Choose .flac, .wav (PCM), .mp3, .m4a (AAC), or .opus.
+    destination: PathBuf,
+    /// Target bitrate in kbit/s for MP3, AAC or Opus. Choose 64, 96, 128 (default), 192 or 256. Omit for FLAC and WAV.
+    #[schemars(extend("enum" = [64, 96, 128, 192, 256, null]))]
+    bitrate_kbps: Option<u32>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -121,7 +133,7 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "List supported image formats, recipe operations, available MP4 and WebM export profiles, and the configured roots.",
+        description = "List supported image formats, recipe operations, available video and audio export profiles, and the configured roots.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_capabilities(&self, Parameters(_): Parameters<Empty>) -> CallToolResult {
@@ -132,7 +144,7 @@ impl CompressionServer {
         description = "Inspect a local video before export. Lists image dimensions, duration and the absolute indices of its audio streams.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
-    async fn inspect_video(&self, Parameters(args): Parameters<VideoFile>) -> CallToolResult {
+    async fn inspect_video(&self, Parameters(args): Parameters<MediaFile>) -> CallToolResult {
         self.execute(move |jobs| jobs.inspect_video(&args.source))
             .await
     }
@@ -144,6 +156,26 @@ impl CompressionServer {
     async fn plan_video(&self, Parameters(args): Parameters<VideoTarget>) -> CallToolResult {
         self.execute(move |jobs| {
             jobs.plan_video(&args.source, &args.destination, args.audio_stream)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Inspect an audio file under the source root. Returns codec, duration, sample rate, channel count and file size.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn inspect_audio(&self, Parameters(args): Parameters<MediaFile>) -> CallToolResult {
+        self.execute(move |jobs| jobs.inspect_audio(&args.source))
+            .await
+    }
+
+    #[tool(
+        description = "Plan a local audio export to FLAC, WAV (PCM), MP3, M4A (AAC) or Ogg Opus. The destination extension selects the encoder. Review the plan before passing its plan_id to run_job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn plan_audio(&self, Parameters(args): Parameters<AudioTarget>) -> CallToolResult {
+        self.execute(move |jobs| {
+            jobs.plan_audio(&args.source, &args.destination, args.bitrate_kbps)
         })
         .await
     }
@@ -216,7 +248,7 @@ impl ServerHandler for CompressionServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
-            .with_instructions("Plan image exports with plan_job or MP4 and WebM video exports with plan_video. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
+            .with_instructions("Plan image exports with plan_job, video exports with plan_video and audio exports with plan_audio. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
     }
 }
 
