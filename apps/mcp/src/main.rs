@@ -32,7 +32,7 @@ struct VideoFile {
 struct VideoTarget {
     /// Video path relative to the source root.
     source: PathBuf,
-    /// MP4 file path relative to the output root.
+    /// File path relative to the output root. The .mp4 or .webm extension selects the container and codecs.
     destination: PathBuf,
     /// Absolute stream index from inspect_video. Required when the source has multiple audio tracks.
     audio_stream: Option<u32>,
@@ -121,7 +121,7 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "List supported formats, recipe operations, exact PNG presets and the configured roots.",
+        description = "List supported image formats, recipe operations, available MP4 and WebM export profiles, and the configured roots.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_capabilities(&self, Parameters(_): Parameters<Empty>) -> CallToolResult {
@@ -138,7 +138,7 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Plan a local video export to MP4 and select its audio stream. Review the plan before passing its plan_id to run_job.",
+        description = "Plan a local video export to MP4 (H.264/AAC) or WebM (VP9/Opus) using the destination extension and selected audio stream. Review the plan before passing its plan_id to run_job.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn plan_video(&self, Parameters(args): Parameters<VideoTarget>) -> CallToolResult {
@@ -216,7 +216,7 @@ impl ServerHandler for CompressionServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
-            .with_instructions("Plan image exports with plan_job or MP4 video exports with plan_video. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
+            .with_instructions("Plan image exports with plan_job or MP4 and WebM video exports with plan_video. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
     }
 }
 

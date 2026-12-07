@@ -296,7 +296,7 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
             return if paths.len() == 1 {
                 Ok(json!("video"))
             } else {
-                Err("Für den MP4-Export bitte genau ein Video wählen.".into())
+                Err("Für den Videoexport bitte genau eine Aufnahme wählen.".into())
             };
         }
         if !info.is_file() || !is_recipe_image(path) {

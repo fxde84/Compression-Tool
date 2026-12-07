@@ -177,10 +177,6 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
             match serde_json::from_reader(file).context("Plandatei lesen")? {
                 SavedPlan::Video(plan) => {
                     ensure!(
-                        plan.kind == "video_mp4" && plan.schema_version == 1,
-                        "Unbekannte Planart oder Videoplanversion"
-                    );
-                    ensure!(
                         !explicit_limits && !progress,
                         "Stapeloptionen erfordern einen Bildstapel"
                     );
@@ -311,7 +307,7 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     }
 }
 
-const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE ZIEL.mp4 [--audio-stream INDEX]\ncompression-tool run --plan VIDEOPLAN.json";
+const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE (ZIEL.mp4|ZIEL.webm) [--audio-stream INDEX]\ncompression-tool run --plan VIDEOPLAN.json";
 
 fn video_command(args: &[OsString]) -> Result<Value> {
     match args {

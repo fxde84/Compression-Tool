@@ -133,7 +133,7 @@ impl FinishedReport {
             }
             Body::Video(report) => {
                 summary["schema_version"] = json!(report.schema_version);
-                summary["kind"] = json!("video_mp4");
+                summary["kind"] = json!(report.kind);
                 summary["input_bytes"] = json!(report.input_bytes);
                 summary["output_bytes"] = json!(report.output_bytes);
             }

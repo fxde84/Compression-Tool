@@ -2,14 +2,14 @@
 
 `compression-mcp` ist ein lokaler MCP-Server für Windows und Linux. Der Client startet das Programm und spricht über Standardeingabe und Standardausgabe mit ihm. Rezepte, Vorschau, Pixelprüfung und Export verwenden denselben Rust-Kern wie die CLI. Bilder werden lokal verarbeitet. An den Client gehen strukturierte Daten wie Pfade, Maße, Prüfsummen und Berichte.
 
-## MP4 aus einer OBS-Aufnahme erzeugen
+## MP4 oder WebM aus einer OBS-Aufnahme erzeugen
 
-Der Server verwendet dieselben lokalen Videowerkzeuge wie die CLI. `get_capabilities` meldet ihre Verfügbarkeit unter `core.video`. Die Sitzung verwendet die konfigurierten Quell- und Zielordner.
+Der Server verwendet dieselben lokalen Videowerkzeuge wie die CLI. `get_capabilities` meldet unter `core.video.profiles` die Verfügbarkeit von `mp4_h264_aac` und `webm_vp9_opus` auf dem Server. Die Sitzung verwendet die konfigurierten Quell- und Zielordner.
 
 1. Rufe `inspect_video` mit `{"source":"Aufnahmen/Stream.mkv"}` auf. Lies bei mehreren OBS-Tonspuren den absoluten `index` der gewünschten Spur aus `audio_tracks`.
-2. Rufe `plan_video` mit `{"source":"Aufnahmen/Stream.mkv","destination":"Web/Clip.mp4","audio_stream":2}` auf. Bei einer einzigen Tonspur oder einer stummen Aufnahme kannst du `audio_stream` weglassen.
+2. Rufe `plan_video` mit `{"source":"Aufnahmen/Stream.mkv","destination":"Web/Clip.webm","audio_stream":2}` auf. Die Endung `.webm` wählt VP9 und Opus, `.mp4` wählt H.264 und AAC. Bei einer einzigen Tonspur oder einer stummen Aufnahme kannst du `audio_stream` weglassen.
 3. Kontrolliere Quelle, Ziel und Tonspur im Plan. Starte `run_job` mit der erhaltenen `plan_id`. Für Status und Abbruch übergib die `job_id` an `get_job_status` bzw. `cancel_job`.
-4. Hole den Abschlussbericht mit `get_report` und der `job_id`. `report.status` unterscheidet `written`, `skipped_existing` und `cancelled`. Die Sitzung speichert auch den vollständigen Videobericht mit Prüfsumme im Berichtsordner der Ausgabefreigabe.
+4. Hole den Abschlussbericht mit `get_report` und der `job_id`. `summary.kind` und `report.kind` nennen das Profil als `video_mp4` oder `video_webm`. `report.status` unterscheidet `written`, `skipped_existing` und `cancelled`. Die Sitzung speichert auch den vollständigen Videobericht mit Prüfsumme im Berichtsordner der Ausgabefreigabe.
 
 ## Einmalige Einrichtung
 
@@ -53,14 +53,14 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 
 | Werkzeug | Eingabe | Ergebnis |
 |---|---|---|
-| `get_capabilities` | `{}` | Freigegebene Verzeichnisse, MCP-Funktionen und gemeinsame Bildkern-Fähigkeiten unter `core`. |
+| `get_capabilities` | `{}` | Freigegebene Verzeichnisse, MCP-Funktionen und Bild- und Video-Unterstützung unter `core`. |
 | `check_images` | `files` mit relativen Dateipfaden, optional `root` als `source` oder `output` | Tatsächliche Dateigröße, SHA-256, Format, Maße, Farbtyp und Bittiefe. Bei PNG zusätzlich SHA-256 der dekodierten RGBA-Pixel als vier 16-Bit-Kanäle in Big-Endian-Reihenfolge. |
 | `plan_job` | `recipe`, genau eines von `input` (Ordner oder ZIP) und `files` (Dateiliste), sowie `output`. Optional `threads` und `ram_mib` als positive ganze Zahlen. | `plan_id`, CLI-kompatibler `plan` mit Quellen, Einzelzielen und Leistungsschätzungen sowie `workload` mit dem geplanten PNG-Kompressionsaufwand. |
 | `run_job` | `plan_id` | Startet den geprüften Auftrag im Hintergrund und liefert `job_id`. Erneutes Starten derselben Plan-ID liefert denselben Lauf. |
 | `get_job_status` | `job_id` | Status und Fortschritt über `completed_outputs` und `total_outputs`. |
 | `get_report` | `job_id`, optional `view`, `offset`, `limit` | Zusammenfassung und Verweis auf die vollständige JSON-Datei. Kleine Berichte stehen beim Standardabruf weiterhin auch unter `report`. Einzelzeilen lassen sich seitenweise abrufen. |
 | `inspect_video` | `source` | Videoeigenschaften und absolute Indizes der Tonspuren. |
-| `plan_video` | `source`, `destination`, optional `audio_stream` | MP4-Exportplan mit einer Ausgabe und einer Sitzungs-ID für `run_job`. |
+| `plan_video` | `source`, `destination`, optional `audio_stream` | MP4- oder WebM-Exportplan mit einer Ausgabe und einer Sitzungs-ID für `run_job`. |
 | `cancel_job` | `job_id` | Fordert einen Abbruch an. Eine laufende Einzelverarbeitung kann noch fertig werden. Bereits geschriebene Dateien stehen im Bericht. |
 
 `workload.total_outputs` zählt alle Ziele. `existing_outputs` zählt die zum Planungszeitpunkt belegten Ziele. Unter `pending_png` steht je Preset, wie viele freie Ziele eine PNG-Optimierung oder eine Skalierung nach PNG erfordern. Bei einer geplanten erweiterten PNG-Suche erläutert `hint` den höheren Aufwand. Für eine Laufzeitschätzung einige repräsentative Quellen mit denselben Größen und Presets in ein frisches Ziel exportieren und die gemessene Zeit pro Quelle auf den Stapel hochrechnen. [Messung an einem RGBA-Stapel](rgba-stapel.md)

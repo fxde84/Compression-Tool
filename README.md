@@ -1,6 +1,6 @@
 # Compression-Tool
 
-Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln sowie zum Export einzelner OBS-Aufnahmen als Web-MP4. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern. Bei Bildern ist die verlustfreie Optimierung in Originalgröße voreingestellt.
+Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln sowie zum Export einzelner OBS-Aufnahmen als MP4 oder WebM. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern. Bei Bildern ist die verlustfreie Optimierung in Originalgröße voreingestellt.
 
 ## Projektstand
 
@@ -12,13 +12,14 @@ Der Marktvergleich ordnet die Funktionen anderer Bildwerkzeuge ein, vergleicht a
 
 Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen sich unter **Leistung und Arbeitsspeicher** die Threadzahl und das RAM-Budget begrenzen. Die Vorschau zeigt den geschätzten Speicherbedarf je Quelle und wie viele Bilder voraussichtlich gleichzeitig verarbeitet werden. Leere Felder verwenden die Automatik. [Einstellungen für CLI und Desktop](docs/cli.md#parallelverarbeitung-und-ram-budget) · [Messung mit Icons und Fotos](docs/leistung-stapel.md)
 
-## Eine OBS-Aufnahme als MP4 exportieren
+## Eine OBS-Aufnahme als MP4 oder WebM exportieren
 
 1. Eine einzelne **MP4** (auch regulär beendete OBS-Hybrid-MP4) oder **MKV** in das App-Fenster ziehen oder über die Dateiauswahl öffnen. Der Videodialog zeigt Dauer, Auflösung, Bildrate und Originalgröße.
-2. Bei mehreren Tonspuren die gewünschte Mischung oder Einzelspur wählen. OBS-Spurnamen wie „Spiel“ oder „Mikrofon“ erscheinen in der Auswahl. Eine einzige unterstützte Tonspur wird vorausgewählt, eine stumme Aufnahme ergibt eine stumme MP4.
-3. Die Zieldatei wählen. Die App schlägt neben der Aufnahme einen Namen mit `-web.mp4` vor. **Export prüfen** und anschließend **MP4 exportieren** anklicken. Die App kodiert verlustbehaftet mit H.264 und gegebenenfalls AAC, behält die Bildmaße bei und legt die MP4 für frühe Browserwiedergabe ab. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
+2. **WebM** für einen Export mit VP9 und Opus wählen. **MP4** verwendet H.264 und AAC mit Faststart für frühe Browserwiedergabe. Beide Profile kodieren verlustbehaftet und behalten die Bildmaße bei.
+3. Bei mehreren Tonspuren die gewünschte Mischung oder Einzelspur wählen, beispielsweise „Spiel“ oder „Mikrofon“. Eine einzelne unterstützte Tonspur wird vorausgewählt. Stumme Aufnahmen ergeben eine stumme Ausgabe.
+4. Die App schlägt eine separate Zieldatei mit `-web.webm` oder `-web.mp4` vor. **Export prüfen** und anschließend **WebM exportieren** bzw. **MP4 exportieren** anklicken. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
 
-Der erste Videoexport unterstützt progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. Der FFmpeg-Build benötigt AAC und einen der H.264-Encoder libx264 oder libopenh264. Das gilt auch bei Verwendung der eigenständig gebauten EXE. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-aus-einer-obs-aufnahme-erzeugen)
+Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. WebM nutzt libvpx-vp9 und libopus, MP4 nutzt libx264 oder libopenh264 und AAC. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-oder-webm-aus-einer-obs-aufnahme-erzeugen)
 
 ## Windows-Oberfläche starten
 

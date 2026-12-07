@@ -16,17 +16,18 @@ compression-tool run "input/Original.webp" "output/Original.webp" --preset thoro
 
 Den gespeicherten Plan als UTF-8 ohne BOM schreiben (z. B. mit PowerShell 7 oder Bash). `plan` liest und prüft die Quelle. Er legt keine Zielordner an. `run --plan` überprüft die Quelldaten mit SHA-256 und kontrolliert den Zielzustand erneut. Wird das Ziel nach der Planung belegt, wird die Ausgabe übersprungen. Wird ein ursprünglich belegtes Ziel frei, muss der Auftrag neu geplant werden.
 
-## Eine OBS-Aufnahme als MP4 exportieren
+## Eine OBS-Aufnahme als MP4 oder WebM exportieren
 
-Für den lokalen Videoexport müssen FFmpeg und FFprobe im Suchpfad verfügbar sein. `compression-tool capabilities` meldet die Video-Unterstützung unter `video`. Das MP4-Profil verarbeitet H.264-Aufnahmen in MP4 oder MKV mit 8 Bit, 4:2:0, SDR und konstanter Bildrate. Mit `video inspect` liest du Auflösung, Laufzeit und Tonspuren der Aufnahme. Für eine Aufnahme mit getrennten OBS-Tonspuren übergib den absoluten `index` der gewünschten AAC-Spur aus `audio_tracks`. Bei genau einer Tonspur wählt die App diese automatisch, sofern sie unterstützt wird. Eine stumme Quelle ergibt ein stummes Video.
+Für den lokalen Videoexport müssen FFmpeg und FFprobe im Suchpfad verfügbar sein. `compression-tool capabilities` meldet unter `video.profiles` für `mp4_h264_aac` und `webm_vp9_opus` jeweils `available` und den erkannten Encoder oder den Grund für die fehlende Unterstützung. Die Zielendung `.mp4` wählt H.264 mit AAC, `.webm` wählt VP9 mit Opus. Beide Profile verarbeiten H.264-Aufnahmen in MP4 oder MKV mit 8 Bit, 4:2:0, SDR und konstanter Bildrate. Mit `video inspect` liest du Auflösung, Laufzeit und Tonspuren der Aufnahme. Für eine Aufnahme mit getrennten OBS-Tonspuren übergib den absoluten `index` der gewünschten AAC-Spur aus `audio_tracks`. Bei genau einer Tonspur wählt die App diese automatisch, sofern sie unterstützt wird. Eine stumme Quelle ergibt ein stummes Video.
 
 ```sh
 compression-tool video inspect "Aufnahmen/Stream.mkv"
-compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2 > videoplan.json
+compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.webm" --audio-stream 2 > videoplan.json
 compression-tool run --plan videoplan.json
+compression-tool video run "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2
 ```
 
-Ein Videoplan trägt `schema_version: 1` und `kind: "video_mp4"`. Speichere ihn als UTF-8 ohne BOM. Um direkt zu exportieren, verwende `compression-tool video run "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2`. Strg+C bricht einen laufenden Export ab. Der Bericht weist `written`, `skipped_existing` oder `cancelled` sowie die gewählte Spur und die gemessenen Dateigrößen aus. Ein Abbruch hat den Rückgabecode 130.
+Speichere Videopläne als UTF-8 ohne BOM. Beide Profile verwenden `schema_version: 1`. Das Feld `kind` gibt das gewählte Ziel als `video_mp4` oder `video_webm` an. Bestehende MP4-Pläne lassen sich weiterhin mit `run --plan` ausführen. Strg+C bricht einen laufenden Export ab. Der Bericht weist `written`, `skipped_existing` oder `cancelled` sowie die gewählte Spur und die gemessenen Dateigrößen aus. Ein Abbruch hat den Rückgabecode 130.
 
 ## Parallelverarbeitung und RAM-Budget
 

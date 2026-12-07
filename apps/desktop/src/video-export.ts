@@ -30,6 +30,16 @@ interface VideoReport {
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 
+const profiles = {
+  mp4: { name: "MP4", video: "H.264", audio: "AAC" },
+  webm: { name: "WebM", video: "VP9", audio: "Opus" },
+};
+
+function withExtension(path: string, extension: string) {
+  if (!path || /[\\/]$/.test(path)) return path;
+  return path.replace(/\.(mp4|webm)$/i, "") + "." + extension;
+}
+
 function trackName(track: AudioTrack, position: number) {
   return [
     "Tonspur " + (position + 1), track.title,
@@ -48,6 +58,8 @@ function durationLabel(seconds: number) {
 export function createVideoExport() {
   const dialog = byId<HTMLDialogElement>("video-export");
   const settings = byId<HTMLFieldSetElement>("video-settings");
+  const profile = byId<HTMLSelectElement>("video-profile");
+  const selectedProfile = () => profiles[profile.value as keyof typeof profiles];
   const track = byId<HTMLSelectElement>("video-track");
   const destination = byId<HTMLInputElement>("video-destination");
   const action = byId<HTMLButtonElement>("video-action");
@@ -70,8 +82,9 @@ export function createVideoExport() {
     close.disabled = busy;
     cancel.hidden = !["inspect", "plan", "run"].includes(phase);
     byId("video-progress").hidden = !["inspect", "plan", "run"].includes(phase);
-    action.textContent = written ? "MP4 exportiert" : planId === undefined ? "Export prüfen" : "MP4 exportieren";
-    action.disabled = busy || !source || written || !destination.value.trim() ||
+    const { name } = selectedProfile();
+    action.textContent = written ? name + " exportiert" : planId === undefined ? "Export prüfen" : name + " exportieren";
+    action.disabled = busy || !source || written || !destination.value.toLowerCase().endsWith("." + profile.value) ||
       (source.audio_tracks.length > 0 && !track.value);
   }
   function settingsChanged() {
@@ -80,6 +93,16 @@ export function createVideoExport() {
     byId("video-sizes").hidden = true;
     message();
     if (source) {
+      const { name, video, audio } = selectedProfile();
+      byId("video-destination-label").textContent = name + "-Zieldatei";
+      byId("video-output-label").textContent = name + "-Export";
+      byId("video-format").textContent = "Verlustbehafteter Export mit " + video +
+        (source.audio_tracks.length ? " und " + audio : "") + " in Originalauflösung.";
+      if (destination.value && !destination.value.toLowerCase().endsWith("." + profile.value)) {
+        message("Für " + name + " muss die Zieldatei auf ." + profile.value + " enden.", true);
+      } else if (source.audio_tracks.length && source.audio_tracks.every(item => item.codec !== "aac")) {
+        message("Für dieses Profil wird eine AAC-Eingangstonspur benötigt.", true);
+      }
       const omitted = source.audio_tracks.flatMap((item, index) =>
         String(item.index) !== track.value ? [trackName(item, index)] : []);
       // Other audio tracks can be listed only after the user has chosen one.
@@ -89,6 +112,10 @@ export function createVideoExport() {
     }
     controls();
   }
+  profile.addEventListener("change", () => {
+    destination.value = withExtension(destination.value, profile.value);
+    settingsChanged();
+  });
   track.addEventListener("change", settingsChanged);
   destination.addEventListener("input", settingsChanged);
   close.onclick = () => dialog.close();
@@ -99,8 +126,9 @@ export function createVideoExport() {
     phase = "browse";
     controls();
     try {
-      const path = await save({ title: "MP4-Zieldatei wählen", defaultPath: destination.value,
-        filters: [{ name: "MP4-Video", extensions: ["mp4"] }] });
+      const { name } = selectedProfile();
+      const path = await save({ title: name + "-Zieldatei wählen", defaultPath: destination.value,
+        filters: [{ name: name + "-Video", extensions: [profile.value] }] });
       if (path) {
         destination.value = path;
         settingsChanged();
@@ -133,13 +161,13 @@ export function createVideoExport() {
           message("Die Zieldatei existiert bereits. Bitte eine andere Zieldatei wählen.", true);
         } else {
           planId = preview.id;
-          message("Export bereit · " + track.selectedOptions[0].textContent);
+          message(selectedProfile().name + "-Export bereit · " + track.selectedOptions[0].textContent);
         }
       } else {
         phase = "run";
         cancel.disabled = false;
         controls();
-        message("MP4 wird kodiert …");
+        message(selectedProfile().name + " wird kodiert …");
         const id = planId;
         planId = undefined;
         const report = await invoke<VideoReport>("export_video", { id });
@@ -170,6 +198,7 @@ export function createVideoExport() {
     get visible() { return dialog.open; },
     async open(path: string) {
       source = undefined;
+      profile.value = "mp4";
       phase = "inspect";
       cancel.disabled = false;
       settings.hidden = true;
@@ -197,14 +226,9 @@ export function createVideoExport() {
           track.add(new Option("Tonspur wählen …", "", true, true), 0);
         }
         track.disabled = !source.audio_tracks.length;
-        byId("video-format").textContent = "Verlustbehafteter Export mit H.264" +
-          (source.audio_tracks.length ? " und AAC" : "") + " in Originalauflösung.";
         destination.value = path.replace(/\.(mkv|mp4)$/i, "") + "-web.mp4";
         settings.hidden = false;
         settingsChanged();
-        if (source.audio_tracks.length && source.audio_tracks.every(item => item.codec !== "aac")) {
-          message("Für den MP4-Export wird eine AAC-Tonspur benötigt.", true);
-        }
       } catch (error) {
         message(String(error), true);
       } finally {

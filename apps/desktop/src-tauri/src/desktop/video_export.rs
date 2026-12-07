@@ -45,7 +45,7 @@ pub(super) async fn plan_video(
     state: State<'_, SharedSession>,
 ) -> Result<Preview, String> {
     if !destination.is_absolute() {
-        return Err("Bitte für die MP4-Zieldatei einen vollständigen Pfad wählen.".into());
+        return Err("Bitte für die Video-Zieldatei einen vollständigen Pfad wählen.".into());
     }
     let cancel = start_video_check(&state)?;
     let worker_cancel = cancel.clone();
