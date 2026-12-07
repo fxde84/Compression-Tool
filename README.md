@@ -171,22 +171,21 @@ Mit `"metadata": {"exif": true, "xmp": true}` im jeweiligen `resize`-Abschnitt �
 
 Bei einem XMP-Konflikt zeigt der Bericht pro Ausgabe den Feldpfad, beide Quellwerte und den ausgewählten Wert. Bei Drehhinweisen und Bildmaßen nennt er zusätzlich den normalisierten Wert für die Zieldatei. Sind mehrere Ziele blockiert, zeigt die Planung alle betroffenen Quellen und Ziele zusammen unter `blocked_outputs`. [Beispiel für den XMP-Konfliktbericht](docs/cli.md#xmp-konfliktbericht)
 
-Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Der GitHub-Actions-Lauf für den betreffenden Commit enthält beide ausführbaren Dateien als Build-Artefakte. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
+Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Ein erfolgreicher manueller Build stellt die ausführbaren Dateien als GitHub-Artefakte bereit. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
 
-## Ersten Codec-Versuch ausführen
+## Lokal testen
 
-Der Test erzeugt ein kleines PNG im Speicher, kodiert es mit zwei WebP-Einstellungen und vergleicht die dekodierten RGBA-Werte, das ICC-Profil und die EXIF-Orientierung. Er läuft unabhängig vom späteren App-Build.
-
-Mit Python 3.12 in einer virtuellen Umgebung im Projektordner ausführen:
+Für die Kurzprüfung im Projektordner werden Rust mit rustfmt und Python 3.12 mit Pillow 13.0.0 benötigt. Der Codec-Test erzeugt ein kleines PNG im Speicher, kodiert es mit zwei WebP-Einstellungen und vergleicht RGBA-Werte, ICC-Profil und EXIF-Orientierung.
 
 ```sh
-python -m pip install imagecodecs==2026.11.11 Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
+cargo fmt --all -- --check
 python tests/codec/test_webp_exact.py
 ```
 
-Die Integrationstests rufen die gebaute CLI auf. Unter Windows im Projektordner ausführen, unter Linux den Programmpfad ohne `.exe` angeben.
+Für die Kurzprüfung genügt `python -m pip install Pillow==13.0.0` in einer virtuellen Python-Umgebung. Für Integrationstests die zur Änderung passenden Fälle aus der folgenden Liste wählen. Sie rufen die lokal gebaute CLI auf. Die erste Zeile installiert die Testabhängigkeiten. Unter Linux den Programmpfad ohne `.exe` angeben.
 
 ```sh
+python -m pip install imagecodecs==2026.11.11 Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
 python tests/integration/png_cli.py target/release/compression-tool.exe
 python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
@@ -215,4 +214,8 @@ python tests/integration/quality_cli.py target/release/compression-tool.exe
 python tests/integration/cancel_cli.py target/release/compression-tool.exe
 ```
 
-GitHub Actions führt die Tests auf Windows und Ubuntu aus. Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die beiden PNG-Presets. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)
+Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die beiden PNG-Presets. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)
+
+## Vollständigen Build manuell starten
+
+Auf GitHub unter **Actions → Build und Abnahme → Run workflow** den gewünschten Branch auswählen und den Start bestätigen. Der Lauf baut und prüft Windows und Ubuntu, führt den separaten Windows-Fenstertest aus und stellt die geprüften Pakete als Artefakte bereit. Lokal bleiben die Kurztests der reguläre Prüfschritt bei Pushes und Pull Requests. [Manuellen Build öffnen](https://github.com/fxde84/Compression-Tool/actions/workflows/build-manuell.yml)
