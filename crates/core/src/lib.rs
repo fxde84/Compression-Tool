@@ -5,6 +5,7 @@ mod capabilities;
 pub use capabilities::capabilities;
 mod comparison;
 mod copy_original;
+pub mod delivery;
 pub use comparison::{ComparisonImage, ComparisonPair, ProofImage};
 mod copyright;
 mod exif;
@@ -761,6 +762,7 @@ enum Publication<'a> {
     Normal,
     WithDigest,
     Replacement(&'a mut NamedTempFile),
+    Delivery(&'a mut NamedTempFile),
     Preview {
         replacing: bool,
         image: Option<&'a mut Vec<u8>>,
@@ -780,13 +782,17 @@ impl Publication<'_> {
     }
 
     fn should_skip(&self, plan: &Plan) -> Result<bool> {
-        Ok(!self.replaces_original()
+        Ok(!matches!(self, Self::Delivery(_))
+            && !self.replaces_original()
             && (plan.destination_exists || entry_exists(&plan.destination)?))
     }
 
     fn output_digest(&self, bytes: &[u8]) -> Option<[u8; 32]> {
-        matches!(self, Self::WithDigest | Self::Replacement(_))
-            .then(|| Sha256::digest(bytes).into())
+        matches!(
+            self,
+            Self::WithDigest | Self::Replacement(_) | Self::Delivery(_)
+        )
+        .then(|| Sha256::digest(bytes).into())
     }
 }
 
@@ -920,7 +926,7 @@ fn publish_or_skip(
         return Ok(None);
     }
     let destination = &plan.destination;
-    if let Publication::Replacement(file) = publication {
+    if let Publication::Replacement(file) | Publication::Delivery(file) = publication {
         write_candidate(file, bytes, plan)?;
         return Ok(None);
     }

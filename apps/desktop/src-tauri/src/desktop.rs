@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
+mod delivery;
 mod proof_sheet;
 mod video_export;
 mod visual_preview;
@@ -29,6 +30,7 @@ struct Session {
     video_plan: Option<compression_core::video::VideoPlan>,
     comparisons: Vec<Result<ComparisonPair, &'static str>>,
     proof_context: proof_sheet::ProofContext,
+    delivery_approval: Option<compression_core::delivery::RepairPlan>,
     proof_sheet: Option<Arc<proof_sheet::Sheet>>,
     visual: VisualPreview,
     active: Option<Arc<AtomicBool>>,
@@ -79,6 +81,7 @@ struct ExportResult {
     #[serde(flatten)]
     report: JobReport,
     completion: Completion,
+    delivery_manifest: Option<Result<PathBuf, String>>,
     comparison_reasons: Vec<Option<&'static str>>,
 }
 
@@ -362,6 +365,7 @@ async fn preview(
         session.preview = None;
         session.comparisons.clear();
         session.proof_sheet = None;
+        session.delivery_approval = None;
         session.proof_context = Default::default();
         session.visual.reset();
         session.active = Some(cancel.clone());
@@ -519,6 +523,7 @@ async fn export(
     id: u64,
     progress: Channel<Value>,
     actions: Option<Actions>,
+    save_manifest: Option<bool>,
     state: State<'_, SharedSession>,
     reader: State<'_, tauri::async_runtime::Mutex<()>>,
     app: AppHandle,
@@ -548,6 +553,13 @@ async fn export(
         let log = worker.state::<Log>();
         let output_root = plan.output_root.clone();
         let expected = plan.inputs.iter().map(|input| input.outputs.len()).sum();
+        let manifest_path = if save_manifest.unwrap_or(false) {
+            let path = delivery::path(&plan)?;
+            compression_core::delivery::validate_manifest_export(&path, &plan)?;
+            Some(path)
+        } else {
+            None
+        };
         let report = run_job_with_output_digests(
             plan,
             &cancel,
@@ -587,12 +599,18 @@ async fn export(
             },
             json!({"status":report.status, "outputs":report.outputs.len()}),
         );
+        let delivery_manifest = manifest_path.map(|path| {
+            compression_core::delivery::create_manifest(&path, path.parent().unwrap(), &report)
+                .map(|_| path)
+                .map_err(|error| format!("{error:#}"))
+        });
         let completion = crate::completion::finish(
             &worker,
             id,
             actions.unwrap_or_default(),
             output_root.as_deref(),
             expected,
+            !matches!(delivery_manifest, Some(Err(_))),
             &report,
             &cancel,
         );
@@ -606,6 +624,7 @@ async fn export(
             ExportResult {
                 report,
                 completion,
+                delivery_manifest,
                 comparison_reasons,
             },
             comparisons,
@@ -682,7 +701,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

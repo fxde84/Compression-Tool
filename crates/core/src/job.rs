@@ -643,7 +643,7 @@ pub(crate) fn plan_inputs(
     Ok(Some(plan))
 }
 
-fn check_plan_paths(plan: &JobPlan) -> Result<HashMap<&Path, PathBuf>> {
+pub(crate) fn check_plan_paths(plan: &JobPlan) -> Result<HashMap<&Path, PathBuf>> {
     originals::validate_inputs(&plan.inputs)?;
     check_paths(
         plan.inputs.iter().flat_map(|input| {
@@ -711,6 +711,45 @@ fn encode_planned_output(
         verify_plan(expected, &actual)?;
         run_original(source, actual, reference, publication)
     }
+}
+
+pub(crate) fn stage_delivery(
+    plan: &Plan,
+    file: &mut tempfile::NamedTempFile,
+    options: PerformanceOptions,
+    cancelled: &AtomicBool,
+) -> Result<Report> {
+    scheduler::check_entry()?;
+    let plans = std::slice::from_ref(plan);
+    let reserved = performance::estimate_input_bytes(plans);
+    let limits = PerformanceLimits::for_plan(options)?;
+    limits.check_input(reserved)?;
+    let _slot = Reservation::acquire(&limits, reserved, cancelled, None)
+        .context("Reparatur abgebrochen")?;
+    let source = SourceReader::default().read_sized(
+        &plan.source,
+        plan.archive_member.as_deref(),
+        Some(plan.input_bytes),
+    )?;
+    ensure!(
+        source.sha256 == plan.source_sha256,
+        "Quelle geändert. Lieferung erneut prüfen"
+    );
+    ensure!(
+        performance::estimate_execution_bytes(&source.bytes, plans)? <= reserved,
+        "RAM-Schätzung passt nicht zur Quelle"
+    );
+    let resize = plan
+        .resize
+        .as_ref()
+        .map(|_| ResizeSource::read(&source))
+        .transpose()?;
+    encode_planned_output(
+        &source,
+        resize.as_ref(),
+        plan,
+        crate::Publication::Delivery(file),
+    )
 }
 
 pub fn run_job(plan: JobPlan) -> Result<JobReport> {

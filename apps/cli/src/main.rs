@@ -1,15 +1,16 @@
+mod recipe_command;
+
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::video;
 use compression_core::{
-    JobPlan, PerformanceOptions, Plan, Preset, Recipe, plan_job, plan_job_cancellable,
-    plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
-    prepare_with_quality, reopen, run, run_job_with_progress, with_performance,
+    JobPlan, JobReport, PerformanceOptions, Plan, Preset, plan_job, plan_job_cancellable,
+    prepare_with_quality, reopen, run, run_job_with_output_digests, with_performance,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,13 +32,24 @@ fn handle_interrupt() -> Result<()> {
 }
 
 fn run_batch(plan: JobPlan, progress: bool) -> Result<Value> {
+    Ok(serde_json::to_value(run_batch_report(
+        plan, progress, false,
+    )?)?)
+}
+
+fn run_batch_report(plan: JobPlan, progress: bool, digests: bool) -> Result<JobReport> {
     let mut err = io::stderr().lock();
-    let report = run_job_with_progress(plan, &CANCELLED, |event| {
-        if progress && serde_json::to_writer(&mut err, &event).is_ok() {
-            let _ = writeln!(err);
-        }
-    })?;
-    Ok(serde_json::to_value(report)?)
+    run_job_with_output_digests(
+        plan,
+        &CANCELLED,
+        digests,
+        |event| {
+            if progress && serde_json::to_writer(&mut err, &event).is_ok() {
+                let _ = writeln!(err);
+            }
+        },
+        |_| {},
+    )
 }
 
 fn progress_option(options: &[OsString]) -> Result<bool> {
@@ -50,6 +62,14 @@ fn progress_option(options: &[OsString]) -> Result<bool> {
 
 fn dispatch(args: &[OsString]) -> Result<Value> {
     let tail = match args {
+        [cmd, action, flag, _, source, _, ..]
+            if cmd == "delivery"
+                && (action == "check" || action == "repair")
+                && flag == "--recipe"
+                && (source == "--input" || source == "--file") =>
+        {
+            6
+        }
         [cmd, kind, _, source, _, ..]
             if (cmd == "plan" || cmd == "run")
                 && kind == "--recipe"
@@ -87,7 +107,16 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
         } else {
             command.push(flag.clone());
             // These flags consume one argument even when its filename starts with "--".
-            if flag == "--output" || flag == "--include-source" || flag == "--file" {
+            if [
+                "--output",
+                "--include-source",
+                "--file",
+                "--manifest",
+                "--approved-plan",
+            ]
+            .iter()
+            .any(|name| flag == *name)
+            {
                 command.push(options.next().context(USAGE)?.clone());
             }
         }
@@ -100,76 +129,16 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(compression_core::capabilities()),
         [cmd, rest @ ..] if cmd == "video" => video_command(rest),
+        [cmd, args @ ..] if cmd == "delivery" => recipe_command::delivery(args),
         [cmd, flag, path, source_flag, first, rest @ ..]
-            if (cmd == "plan" || cmd == "run")
-                && flag == "--recipe"
-                && (source_flag == "--input" || source_flag == "--file") =>
+            if (cmd == "plan" || cmd == "run") && flag == "--recipe" =>
         {
-            let mut args = rest;
-            let mut files = Vec::new();
-            let mut selected = Vec::new();
-            let mut output = None;
-            let mut progress = false;
-            if source_flag == "--file" {
-                files.push(PathBuf::from(first));
-            }
-            while !args.is_empty() {
-                args = match args {
-                    [flag, path, tail @ ..] if flag == "--file" && source_flag == "--file" => {
-                        files.push(PathBuf::from(path));
-                        tail
-                    }
-                    [flag, key, tail @ ..] if flag == "--include-source" => {
-                        ensure!(
-                            source_flag == "--input",
-                            "--include-source erfordert --input mit einem Ordner oder ZIP"
-                        );
-                        selected.push(
-                            key.to_str()
-                                .context("Quellenschlüssel ist kein Unicode-Text")?
-                                .to_owned(),
-                        );
-                        tail
-                    }
-                    [flag, dir, tail @ ..] if flag == "--output" && output.is_none() => {
-                        output = Some(Path::new(dir));
-                        tail
-                    }
-                    [flag, tail @ ..] if flag == "--progress" && !progress => {
-                        progress = true;
-                        tail
-                    }
-                    _ => bail!(USAGE),
-                };
-            }
-            ensure!(cmd == "run" || !progress, "--progress erfordert run");
-            let recipe: Recipe =
-                serde_json::from_reader(std::fs::File::open(path).context("Rezept öffnen")?)
-                    .context("Rezept lesen")?;
-            handle_interrupt()?;
-            let plan = if files.is_empty() {
-                let input = Path::new(first);
-                let output = recipe.output_directory(input, output)?;
-                let keys = (!selected.is_empty()).then_some(selected.as_slice());
-                plan_recipe_selection_with_diagnostics(
-                    recipe,
-                    input,
-                    &output,
-                    keys,
-                    &CANCELLED,
-                    |_| {},
-                )?
+            let action = if cmd == "plan" {
+                recipe_command::Action::Plan
             } else {
-                let output = recipe.files_output_directory(&files, output)?;
-                plan_recipe_files_with_diagnostics(recipe, &files, &output, &CANCELLED, |_| {})?
+                recipe_command::Action::Run
             };
-            match plan {
-                Some(plan) if cmd == "plan" => Ok(serde_json::to_value(plan)?),
-                Some(plan) => run_batch(plan, progress),
-                None => Ok(
-                    json!({"schema_version":1,"status":"cancelled","phase":"planning","outputs":[]}),
-                ),
-            }
+            recipe_command::execute(action, Path::new(path), source_flag, first, rest)
         }
         [cmd, flag, path, options @ ..] if cmd == "run" && flag == "--plan" => {
             let progress = progress_option(options)?;
@@ -341,7 +310,7 @@ fn video_command(args: &[OsString]) -> Result<Value> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-        println!("{USAGE}\n{VIDEO_USAGE}");
+        println!("{USAGE}\n{VIDEO_USAGE}\n{}", recipe_command::DELIVERY_USAGE);
         return ExitCode::SUCCESS;
     }
     let (value, code) = match dispatch(&args) {

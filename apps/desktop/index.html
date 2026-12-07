@@ -171,6 +171,11 @@
               <p class="hint" id="output-hint">
                 Standardziel ist „Export“ bei der Quelle.
               </p>
+              <details id="delivery-options">
+                <summary>Lieferprüfung</summary>
+                <label class="completion-check"><input id="delivery-save" type="checkbox" />Prüfliste beim Export speichern</label>
+                <button type="button" id="delivery-check" aria-haspopup="dialog" aria-controls="delivery-review" disabled>Lieferung prüfen</button>
+              </details>
               <details id="performance-options">
                 <summary>Leistung und Arbeitsspeicher</summary>
                 <div class="resource-fields">
@@ -202,6 +207,7 @@
             </div>
             <div id="notice" role="status" aria-live="polite" hidden></div>
             <button type="button" id="proof-open" aria-haspopup="dialog" aria-controls="proof-sheet" hidden>Prüfbogen öffnen</button>
+            <p id="delivery-saved" role="status" hidden></p>
             <div id="completion-result" hidden>
               <p id="completion-status" role="status" hidden></p>
               <p id="report-location" hidden>Gespeicherter Abschlussbericht · <span id="report-path"></span></p>
@@ -372,6 +378,24 @@
         <progress id="video-progress" aria-label="Video wird verarbeitet" hidden></progress>
         <button id="video-cancel" hidden>Abbrechen</button>
         <button id="video-action" class="primary" disabled>Export prüfen</button>
+      </footer>
+    </dialog>
+    <dialog id="delivery-review" aria-labelledby="delivery-title">
+      <header class="compare-heading">
+        <h2 id="delivery-title">Lieferprüfung und Reparaturplan</h2>
+        <button id="delivery-close" autofocus>Schließen</button>
+      </header>
+      <div class="delivery-content">
+        <p id="delivery-path"></p>
+        <table id="delivery-table" aria-label="Reparaturplan" hidden>
+          <thead><tr><th scope="col">Zieldatei</th><th scope="col">Prüfergebnis</th><th scope="col">Aktion</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <footer>
+        <p id="delivery-summary" role="status"></p>
+        <button id="delivery-cancel" hidden>Reparatur abbrechen</button>
+        <button id="delivery-repair" class="primary" hidden>Dateien neu erzeugen</button>
       </footer>
     </dialog>
     <dialog id="proof-sheet" aria-labelledby="proof-title">

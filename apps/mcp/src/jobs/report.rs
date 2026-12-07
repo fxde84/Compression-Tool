@@ -1,10 +1,12 @@
 use crate::report_file::ReportFile;
 use anyhow::{Context, Result, bail, ensure};
+use compression_core::delivery::RepairResult;
 use compression_core::{JobReport, OutputReport, video::VideoReport};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::ErrorKind;
+use std::path::PathBuf;
 
 // rmcp sends the JSON as both structuredContent and text. Bound the native
 // report or row array before rmcp creates its second, escaped representation.
@@ -48,6 +50,7 @@ pub(super) struct FinishedReport {
     report: Body,
     counts: Counts,
     file: Result<ReportFile, String>,
+    manifest: Option<Result<PathBuf, String>>,
 }
 
 #[derive(Serialize)]
@@ -55,6 +58,7 @@ pub(super) struct FinishedReport {
 enum Body {
     Images(JobReport),
     Video(VideoReport),
+    Repair(RepairResult),
 }
 
 impl FinishedReport {
@@ -71,6 +75,7 @@ impl FinishedReport {
         Self {
             report: Body::Images(report),
             counts,
+            manifest: None,
             file: file.map_err(|e| format!("{e:#}")),
         }
     }
@@ -85,15 +90,36 @@ impl FinishedReport {
         Self {
             report: Body::Video(report),
             counts,
+            manifest: None,
             file: file.map_err(|e| format!("{e:#}")),
         }
     }
 
+    pub(super) fn repair(result: RepairResult, file: Result<ReportFile>) -> Self {
+        Self {
+            counts: Counts {
+                written: result.written.len(),
+                skipped: result.reverified.len() + result.omitted.len(),
+                ..Default::default()
+            },
+            report: Body::Repair(result),
+            file: file.map_err(|e| format!("{e:#}")),
+            manifest: None,
+        }
+    }
+
+    pub(super) fn set_manifest(&mut self, file: Option<Result<PathBuf>>) {
+        self.manifest = file.map(|r| r.map_err(|e| format!("{e:#}")));
+    }
+
     pub(super) fn status(&self) -> &str {
+        if matches!(self.manifest, Some(Err(_))) {
+            return "partial";
+        }
         match &self.report {
             Body::Images(report) => report.status,
             Body::Video(report) if report.status == "cancelled" => "cancelled",
-            Body::Video(_) => "completed",
+            Body::Video(_) | Body::Repair(_) => "completed",
         }
     }
 
@@ -101,6 +127,7 @@ impl FinishedReport {
         match &self.report {
             Body::Images(report) => report.outputs.len(),
             Body::Video(_) => 1,
+            Body::Repair(result) => result.repaired.len(),
         }
     }
 
@@ -109,6 +136,11 @@ impl FinishedReport {
     }
 
     pub(super) fn add_file_info(&self, result: &mut Value) {
+        match &self.manifest {
+            Some(Ok(path)) => result["delivery_manifest"] = json!(path),
+            Some(Err(error)) => result["delivery_manifest_error"] = json!(error),
+            None => (),
+        }
         match &self.file {
             Ok(file) => result["report_file"] = json!(file),
             Err(message) => result["report_file_error"] = json!(message),
@@ -132,6 +164,7 @@ impl FinishedReport {
                 summary["size_totals"] = json!(report.size_totals);
                 summary["performance"] = json!(report.performance);
             }
+            Body::Repair(_) => summary["kind"] = json!("delivery_repair"),
             Body::Video(report) => {
                 summary["schema_version"] = json!(report.schema_version);
                 summary["kind"] = json!(report.kind);
@@ -154,6 +187,7 @@ impl FinishedReport {
             );
             let (rows, next) = match &self.report {
                 Body::Images(report) => page(&report.outputs, offset, limit),
+                Body::Repair(result) => page(&result.repaired, offset, limit),
                 Body::Video(report) => page(std::slice::from_ref(report), offset, limit),
             }
             .with_context(|| match &self.file {
@@ -191,7 +225,7 @@ fn encode_bounded(value: &impl Serialize, buffer: &mut [u8]) -> Result<Option<us
     }
 }
 
-fn page<T: Serialize>(
+pub(super) fn page<T: Serialize>(
     outputs: &[T],
     offset: usize,
     limit: usize,

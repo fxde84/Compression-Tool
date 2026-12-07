@@ -57,6 +57,7 @@ pub(crate) fn finish(
     actions: Actions,
     root: Option<&Path>,
     expected: usize,
+    manifest_ready: bool,
     report: &JobReport,
     cancel: &AtomicBool,
 ) -> Completion {
@@ -64,7 +65,7 @@ pub(crate) fn finish(
     let result = finish_with(
         actions,
         root,
-        fully_exported(report, expected),
+        manifest_ready && fully_exported(report, expected),
         cancel,
         || {
             let path = log

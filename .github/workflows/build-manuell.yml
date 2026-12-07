@@ -41,6 +41,10 @@ jobs:
       - run: cargo test --release --locked --workspace
       - name: MCP-Auftragsablauf, Ordnerfreigaben und Bildprüfsummen prüfen
         run: python tests/integration/mcp_jobs.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Lieferprüfung und gezielte Reparatur mit Ordner und ZIP über CLI prüfen
+        run: python tests/integration/lieferpruefung.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Liefermanifest und Freigabe über MCP prüfen
+        run: python tests/integration/delivery_mcp.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: MCP-Bericht mit 5.408 Ausgaben, Seitenabruf und SHA-256 prüfen
         run: python tests/integration/mcp_large_report.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Verbindliche Dateigrößen für JPEG und WebP über CLI und MCP prüfen

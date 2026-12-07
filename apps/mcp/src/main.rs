@@ -4,7 +4,7 @@ mod report_file;
 
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{PerformanceOptions, with_performance};
-use jobs::{Jobs, ReportArgs};
+use jobs::{DeliveryMode, Jobs, ReportArgs};
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -56,6 +56,8 @@ struct PlanArgs {
     input: Option<PathBuf>,
     /// Destination directory relative to the configured output root.
     output: PathBuf,
+    /// record writes bildlieferung.json for a fresh export. check previews only repairs against an existing manifest.
+    delivery_mode: Option<DeliveryMode>,
     /// Optional maximum number of compute threads for this batch.
     #[schemars(range(min = 1))]
     threads: Option<usize>,
@@ -69,6 +71,15 @@ struct PlanArgs {
 struct PlanId {
     /// ID returned by plan_job in this server session.
     plan_id: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DeliveryPage {
+    plan_id: String,
+    offset: usize,
+    #[schemars(range(min = 1, max = 100))]
+    limit: Option<usize>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -149,7 +160,7 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, matching outputs, reasons for variants excluded by recipe conditions, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch."
+        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, matching outputs, reasons for variants excluded by recipe conditions, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch. delivery_mode=record creates a manifest on export. delivery_mode=check reads that manifest and previews repairs. Review the repair rows before run_job."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
         self.execute(move |jobs| {
@@ -163,6 +174,7 @@ impl CompressionServer {
                     args.files,
                     args.input,
                     args.output,
+                    args.delivery_mode,
                 )
             })
         })
@@ -170,7 +182,19 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Start exporting a previously reviewed plan and return its job ID for progress and reporting."
+        description = "Read the next page of a previously checked delivery's repair plan before approving it.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_delivery_page(
+        &self,
+        Parameters(args): Parameters<DeliveryPage>,
+    ) -> CallToolResult {
+        self.execute(move |jobs| jobs.delivery_page(&args.plan_id, args.offset, args.limit))
+            .await
+    }
+
+    #[tool(
+        description = "Execute the reviewed export or explicitly approve a delivery repair plan. Repair replaces only previously checked affected outputs. Returns a job ID for progress and reporting."
     )]
     async fn run_job(&self, Parameters(args): Parameters<PlanId>) -> CallToolResult {
         self.execute(move |jobs| jobs.run_job(&args.plan_id)).await

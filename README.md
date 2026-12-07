@@ -54,6 +54,10 @@ Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile d
 
 Wähle für transparente Motive einen weißen, schwarzen oder karierten Hintergrund. Bei **1:1** entspricht ein Bildpixel einem Bildschirmpixel. Die Vergrößerung gilt für beide Seiten. So siehst du ein 64er-Icon in seiner tatsächlichen Größe oder kannst einzelne Pixel an der Kontur untersuchen. Die App prüft beim Öffnen die Dateien anhand ihrer Prüfsummen. Fehlt das Original oder wurde eine Datei inzwischen geändert, nennt der Dialog den Grund. [Abnahme des Bildvergleichs](docs/funktionskatalog.md#visueller-bildvergleich)
 
+### Eine Bildlieferung prüfen und reparieren
+
+Öffne in der Rezeptauswahl beim Zielordner **Lieferprüfung** und aktiviere für den ersten Export **Prüfliste beim Export speichern**. Die App legt im Zielordner die Datei `bildlieferung.json` an. Für eine spätere Prüfung dieselben Quellen und denselben Zielordner mit dem gewünschten Rezept wählen. **Lieferung prüfen** zeigt pro Datei den Zustand und die geplante Aktion. Erst **Dateien neu erzeugen** startet die angezeigte Reparatur. [Status, CLI und MCP](docs/lieferpruefung.md)
+
 ### Einen ganzen Stapel im Prüfbogen ansehen
 
 Klicke nach dem Export rechts auf **Prüfbogen öffnen**. Die Karten zeigen die am Ziel gespeicherten Bilder. Auf hellem und dunklem Grund entspricht ein Bildpixel einem Bildschirmpixel. Ein 64er-Icon bleibt so auch neben einem großen Foto 64 Pixel breit. Größere Bilder kannst du innerhalb der Karte durchscrollen oder einzeln öffnen.

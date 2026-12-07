@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
+import { createDeliveryReview } from "./delivery";
 import { createImageComparison } from "./comparison";
 import { createProofSheet } from "./proof-sheet";
 import { sourceFormat as canonicalSourceFormat } from "./variant-conditions";
@@ -123,6 +124,7 @@ interface Report {
   original_actions?: Original[];
   omitted_variants?: OmittedVariant[];
   completion: CompletionResult;
+  delivery_manifest?: { Ok: string } | { Err: string } | null;
 }
 interface Progress {
   index: number;
@@ -141,6 +143,7 @@ const recipe = el<HTMLSelectElement>("recipe");
 const sourceFormat = el<HTMLSelectElement>("source-format");
 const completionEnd = el<HTMLSelectElement>("completion-end");
 const table = el<HTMLTableSectionElement>("rows");
+const reviewDelivery = createDeliveryReview();
 const comparison = createImageComparison();
 const proof = createProofSheet();
 const video = createVideoExport();
@@ -163,7 +166,7 @@ const reasons: Record<string, string> = {
   cancelled: "Auftrag abgebrochen.",
 };
 let reviewed: Preview | undefined;
-let phase: "idle" | "preview" | "estimate" | "export" = "idle";
+let phase: "idle" | "preview" | "estimate" | "export" | "delivery" = "idle";
 let cancelRecipeRead: (() => void) | undefined;
 let picking = false;
 let logAvailable = false;
@@ -290,13 +293,14 @@ function controls() {
   button("preview").disabled =
     busy || !sourceRows.some(isIncluded) ||
     !currentRecipeReady();
+  button("delivery-check").disabled = button("preview").disabled;
   button("run").disabled = busy || !reviewed;
   button("estimate").disabled = busy || !reviewed;
   for (const trial of table.querySelectorAll<HTMLButtonElement>(".trial-open")) trial.disabled = busy || !reviewed;
   button("reset").disabled =
-    busy || !(selectedFiles.size || input("source").value || input("output").value || input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
+    busy || !(input("delivery-save").checked || selectedFiles.size || input("source").value || input("output").value || input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
       el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length);
-  button("cancel").hidden = phase === "idle";
+  button("cancel").hidden = phase === "idle" || phase === "delivery";
 }
 
 function notice(message = "") {
@@ -325,6 +329,7 @@ function resetView() {
   el("summary").textContent = "Vorschau ausstehend";
   el("count").textContent = "";
   for (const id of ["content", "actions", "base", "performance-preview", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
+  el("delivery-saved").hidden = true;
   el("report-path").textContent = "";
   el("completion-status").textContent = "";
   el("content").classList.remove("reported");
@@ -817,6 +822,7 @@ async function preview() {
     });
     showPlan(view, restrictedContainer);
     reviewed = view.plan.inputs.length ? view : undefined;
+    return view;
   } catch (error) {
     showError(error);
     if (restrictedContainer) refreshSourceList();
@@ -1075,9 +1081,16 @@ async function run() {
     el("summary").textContent = completed + " von " + event.total + " Ausgaben abgeschlossen";
   };
   try {
-    const report = await invoke<Report>("export", { id, progress, actions });
+    const report = await invoke<Report>("export", { id, progress, actions, saveManifest: input("delivery-save").checked });
     showReport(report, id, outputRoot);
     showCompletion(report.completion, actions);
+    const saved = report.delivery_manifest;
+    if (saved) {
+      const status = el("delivery-saved");
+      status.textContent = "Ok" in saved ? "Prüfliste gespeichert · " + displayPath(saved.Ok) : "Prüfliste konnte nicht gespeichert werden. " + saved.Err;
+      status.classList.toggle("bad", "Err" in saved);
+      status.hidden = false;
+    }
   } catch (error) {
     showError(error);
     el("summary").textContent = "Export fehlgeschlagen";
@@ -1096,6 +1109,7 @@ const editor = createRecipeEditor(() => recipeSettingsChanged(250), pick, () => 
 
 for (const id of ["thread-limit", "ram-limit"]) input(id).addEventListener("input", resetView);
 
+input("delivery-save").addEventListener("change", controls);
 el("completion-options").addEventListener("change", () => {
   showCompletionSelection();
   controls();
@@ -1140,6 +1154,7 @@ for (const kind of ["folder", "file", "output"] as const) {
 button("add-files").onclick = () => browse("images");
 button("clear-files").onclick = () => setSource("");
 button("reset").onclick = () => {
+  input("delivery-save").checked = false;
   resetCompletionSelection();
   selectedFiles.clear();
   resetSourceSelection();
@@ -1178,6 +1193,14 @@ document.addEventListener("paste", event => {
   void pasteFiles();
 });
 button("preview").onclick = preview;
+button("delivery-check").onclick = async () => {
+  const view = await preview();
+  if (!view) return;
+  phase = "delivery";
+  controls();
+  try { await reviewDelivery(view.id, resetView); }
+  finally { phase = "idle"; controls(); }
+};
 button("run").onclick = run;
 button("cancel").onclick = async () => {
   button("cancel").disabled = true;

@@ -2,7 +2,8 @@ use crate::{access::Access, report_file};
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
     JobPlan, Operation, OriginalAction, Preset, Recipe, check_image,
-    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_progress, video,
+    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_output_digests,
+    video,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -15,6 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const SESSION_LIMIT: usize = 32;
 
+mod delivery;
+pub(crate) use delivery::DeliveryMode;
 mod report;
 use report::FinishedReport;
 pub(crate) use report::ReportArgs;
@@ -82,14 +85,31 @@ impl Workload {
 }
 
 enum Approved {
-    Images { plan: JobPlan, output: PathBuf },
+    Images {
+        plan: JobPlan,
+        output: PathBuf,
+        record: bool,
+    },
+    Repair(delivery::Review),
     Video(video::VideoPlan),
 }
 
 impl Approved {
     fn validate(&self, access: &Access) -> Result<()> {
         match self {
-            Self::Images { plan, output } => access.validate_plan(plan, output),
+            Self::Images {
+                plan,
+                output,
+                record,
+            } => {
+                access.validate_plan(plan, output)?;
+                if *record {
+                    let path = delivery::manifest_path(access, output)?;
+                    compression_core::delivery::validate_manifest_export(&path, plan)?;
+                }
+                Ok(())
+            }
+            Self::Repair(review) => review.validate(access),
             Self::Video(plan) => {
                 access
                     .source
@@ -111,14 +131,32 @@ impl Approved {
     ) -> Result<FinishedReport> {
         self.validate(access)?;
         match self {
-            Self::Images { plan, .. } => {
-                let report = run_job_with_progress(plan, cancel, |event| {
-                    if event.status != "started" {
-                        completed.fetch_add(1, Ordering::Relaxed);
-                    }
-                })?;
+            Self::Repair(review) => review.run(access, id, cancel),
+            Self::Images {
+                plan,
+                output,
+                record,
+            } => {
+                let report = run_job_with_output_digests(
+                    plan,
+                    cancel,
+                    record,
+                    |event| {
+                        if event.status != "started" {
+                            completed.fetch_add(1, Ordering::Relaxed);
+                        }
+                    },
+                    |_| {},
+                )?;
                 let file = report_file::save(&access.output, id, &report);
-                Ok(FinishedReport::new(report, file))
+                let manifest = (record && report.status == "completed").then(|| {
+                    let path = delivery::manifest_path(access, &output)?;
+                    compression_core::delivery::create_manifest(&path, &output, &report)?;
+                    Ok(path.strip_prefix(&access.output.path)?.to_owned())
+                });
+                let mut finished = FinishedReport::new(report, file);
+                finished.set_manifest(manifest);
+                Ok(finished)
             }
             Self::Video(plan) => {
                 let report = video::run(&plan, cancel)?;
@@ -211,8 +249,9 @@ impl Jobs {
     pub(crate) fn get_capabilities(&self) -> Result<Value> {
         Ok(json!({
             "core": compression_core::capabilities(),
-            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","inspect_video","plan_video"],
+            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","get_delivery_page","inspect_video","plan_video"],
             "source_root": self.access.source.path, "output_root": self.access.output.path,
+            "delivery_modes":["record","check"],
             "original_actions": ["keep"], "path_mode": "relative_to_root",
             "on_conflict": "skip", "max_active_jobs": 1, "max_session_plans": SESSION_LIMIT,
             "reports": {"views":["auto","summary","page"],"file_root":"output","digest":"sha256",
@@ -228,6 +267,7 @@ impl Jobs {
         files: Option<Vec<PathBuf>>,
         input: Option<PathBuf>,
         output: PathBuf,
+        delivery_mode: Option<DeliveryMode>,
     ) -> Result<Value> {
         self.open()?;
         let recipe: Recipe = serde_json::from_value(recipe).context("Ungültiges Rezept")?;
@@ -280,12 +320,21 @@ impl Jobs {
         }
         .context("Planung abgebrochen")?;
         self.access.validate_plan(&plan, &target)?;
+        if matches!(delivery_mode, Some(DeliveryMode::Check)) {
+            return self.check_delivery(plan, target);
+        }
+        let record = matches!(delivery_mode, Some(DeliveryMode::Record));
+        if record {
+            let path = delivery::manifest_path(&self.access, &target)?;
+            compression_core::delivery::validate_manifest_export(&path, &plan)?;
+        }
         let workload = Workload::from_plan(&plan);
         let view = serde_json::to_value(&plan)?;
         let id = self.register(
             Approved::Images {
                 plan,
                 output: target,
+                record,
             },
             workload.total_outputs,
         )?;
