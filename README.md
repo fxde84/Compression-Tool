@@ -47,6 +47,18 @@ Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile d
 
 Wähle für transparente Motive einen weißen, schwarzen oder karierten Hintergrund. Bei **1:1** entspricht ein Bildpixel einem Bildschirmpixel. Die Vergrößerung gilt für beide Seiten. So siehst du ein 64er-Icon in seiner tatsächlichen Größe oder kannst einzelne Pixel an der Kontur untersuchen. Die App prüft beim Öffnen die Dateien anhand ihrer Prüfsummen. Fehlt das Original oder wurde eine Datei inzwischen geändert, nennt der Dialog den Grund. [Abnahme des Bildvergleichs](docs/funktionskatalog.md#visueller-bildvergleich)
 
+### Einen ganzen Stapel im Prüfbogen ansehen
+
+Klicke nach dem Export rechts auf **Prüfbogen öffnen**. Die Karten zeigen die am Ziel gespeicherten Bilder. Auf hellem und dunklem Grund entspricht ein Bildpixel einem Bildschirmpixel. Ein 64er-Icon bleibt so auch neben einem großen Foto 64 Pixel breit. Größere Bilder kannst du innerhalb der Karte durchscrollen oder einzeln öffnen.
+
+Wähle die gewünschte Rezeptvariante, um zum Beispiel alle 64er eines Ordners oder ZIPs nebeneinander zu sehen. Der Bogen zeigt zwölf Einträge pro Seite. Die Auswahl nach Variante und Status gilt für den gesamten Stapel.
+
+- **Bewusst ausgelassen** zeigt die nicht erfüllte Rezeptbedingung. Bei einem vollständig entfallenen Auftrag kannst du den Bogen direkt aus der Vorschau öffnen.
+- **Datei fehlt** nennt den erwarteten Zielpfad. Mit **Dateien erneut prüfen** erkennst du auch nachträglich entfernte oder wiederhergestellte Exporte.
+- Ein belegtes Ziel, ein Exportfehler oder eine seit dem Export veränderte Datei erhält einen eigenen Hinweis. Beim Laden eines Bildes prüft die App seine Bytes gegen die SHA-256-Prüfsumme des Exports.
+
+Klicke auf ein Bild, um es genauer anzusehen. Bei unterstützten Paaren öffnet sich der Vergleich mit dem Original. [Prüfung mit Ordner und ZIP](tests/integration/desktop_proof.py)
+
 ### Eigene Ausgabegrößen im Rezepteditor
 
 Unter **Bedingungen für das Quellbild** kannst du für jede Variante festlegen, für welche Originale sie gilt. Wähle zum Beispiel JPEG und eine Mindestbreite von 1.600 Pixeln für ein Webfoto. Für Icons kannst du PNG und WebP zulassen und tatsächlich transparente Pixel verlangen. Ohne Bedingungen gilt die Variante für alle ausgewählten Quellen. In der Exportvorschau siehst du auch die entfallenen Varianten mit dem Grund. [Beispielrezept für Fotos, transparente Icons und Originalkopien](examples/fotos-und-transparente-icons.json)
@@ -133,6 +145,8 @@ Auf einem angemeldeten Windows-Desktop mit gebauter CLI und Oberfläche lässt s
 python -m pip install Pillow==13.0.0 playwright==1.58.0
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
 ```
+
+Mit `--proof-only` prüft derselbe Aufruf gezielt den Stapel-Prüfbogen.
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 

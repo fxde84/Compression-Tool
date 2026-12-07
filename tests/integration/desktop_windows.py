@@ -22,6 +22,7 @@ import byte_limit
 import variant_conditions
 import desktop_completion as completion
 import desktop_comparison as comparison
+import desktop_proof as proof
 from desktop_comparison import byte_label, change_label
 from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
@@ -1886,6 +1887,7 @@ def main():
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
     parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
+    parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
     parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
@@ -1904,11 +1906,20 @@ def main():
         try:
             browser = pw.chromium.connect_over_cdp(connect_url(port, process))
             page = wait_for_app_page(browser)
+            # Keep the disposable OLE drop target on the primary display. A window
+            # spanning monitors with different DPI can give the drag source a
+            # physical target outside the desktop even when the WebView is visible.
+            window = completion.native_window(process)
+            assert ctypes.windll.user32.SetWindowPos(window, None, 24, 24, 0, 0, 0x0015)
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
             check_context_help(page)
+            if args.proof_only:
+                proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose,
+                               configure=configure, screenshot=args.screenshot)
+                return
             if not args.copy_original_only:
                 conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
             if args.conditions_only:
@@ -1931,6 +1942,7 @@ def main():
             filtered_sources(page, process, args.cli.resolve(), root / "Quellenauswahl")
             comparison.exercise(page, args.cli.resolve(), root / "Bildvergleich", choose=choose,
                                 drop_file=lambda path: native_files("windows_drop.ps1", process.pid, path))
+            proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose, configure=configure)
             for name, zipped in [("Ordner", False), ("Archiv", True)]:
                 successful(page, process, args.cli.resolve(), root / name, zipped)
             partial_root = root / "Teilfehler"

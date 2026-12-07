@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createImageComparison } from "./comparison";
+import { createProofSheet } from "./proof-sheet";
 import { sourceFormat as canonicalSourceFormat } from "./variant-conditions";
 import { createVideoExport } from "./video-export";
 import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
@@ -141,6 +142,7 @@ const sourceFormat = el<HTMLSelectElement>("source-format");
 const completionEnd = el<HTMLSelectElement>("completion-end");
 const table = el<HTMLTableSectionElement>("rows");
 const comparison = createImageComparison();
+const proof = createProofSheet();
 const video = createVideoExport();
 const meter = el<HTMLProgressElement>("progress");
 const pngColorNames: Record<string, string> = {
@@ -313,6 +315,7 @@ function showError(error: unknown) {
 }
 function resetView() {
   comparison.close();
+  proof.setJob();
   reviewed = undefined;
   el("size-estimate").hidden = true;
   el("estimate-result").textContent = "";
@@ -664,6 +667,26 @@ function showOmissions(omissions: OmittedVariant[]) {
   }
   el("omitted-rows").replaceChildren(rows);
 }
+function offerProof(id: number, outputRoot: string, report?: Report) {
+  const sourceRoot = selectedFiles.size ? "" : input("source").value;
+  proof.setJob({
+    id,
+    sourceName: path => sourceRoot ? relative(path, sourceRoot) : displayPath(path),
+    outputName: path => relative(path, outputRoot),
+    output(index) {
+      if (!report) return;
+      const row = report.outputs[index];
+      if (!row) return;
+      const plan = row.plan;
+      const reason = report.comparison_reasons[index];
+      return {
+        pixels: (plan.resize?.output_width ?? plan.width) * (plan.resize?.output_height ?? plan.height),
+        reason: reason ?? undefined,
+        compare: reason === null ? () => { void comparison.open(comparisonTarget(plan), { id, index }); } : undefined,
+      };
+    },
+  });
+}
 function showPlan(view: Preview, restrictedContainer: boolean) {
   const hasOutputs = view.plan.inputs.length > 0;
   el("size-estimate").hidden = !hasOutputs;
@@ -734,6 +757,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   }
   const omissions = view.plan.omitted_variants ?? [];
   showOmissions(omissions);
+  if (!hasOutputs && omissions.length) offerProof(view.id, base);
   el<HTMLDetailsElement>("omitted-variants").open = omissions.length > 0;
   const sources = view.source_rows?.length ?? sourceRows.filter(isIncluded).length;
   el("count").textContent =
@@ -898,9 +922,10 @@ function showSizeTotals(totals: SizeTotals, written: number) {
   el("size-totals").hidden = false;
 }
 
-function showReport(report: Report, id: number) {
+function showReport(report: Report, id: number, outputRoot: string) {
   el("view-title").textContent = "Exportergebnis";
   showOmissions(report.omitted_variants ?? []);
+  if (report.outputs.length || report.omitted_variants?.length) offerProof(id, outputRoot, report);
   const active = report.performance.peak_active_inputs;
   const performance = el("performance-preview");
   performance.textContent = `Höchstens ${active} ${active === 1 ? "Bild" : "Bilder"} gleichzeitig verarbeitet · Höchste RAM-Reservierung ${mib(report.performance.peak_reserved_bytes)}`;
@@ -1017,6 +1042,7 @@ function showCompletion(result: CompletionResult, actions: CompletionActions) {
 async function run() {
   if (!reviewed || phase !== "idle") return;
   const id = reviewed.id;
+  const outputRoot = reviewed.plan.output_root;
   const actions = selectedCompletion();
   reviewed = undefined;
   el("size-estimate").hidden = true;
@@ -1048,7 +1074,7 @@ async function run() {
   };
   try {
     const report = await invoke<Report>("export", { id, progress, actions });
-    showReport(report, id);
+    showReport(report, id, outputRoot);
     showCompletion(report.completion, actions);
   } catch (error) {
     showError(error);
@@ -1125,7 +1151,7 @@ button("reset").onclick = () => {
   input("source").focus();
 };
 async function pasteFiles() {
-  if (phase !== "idle" || picking || readingClipboard || comparison.visible || video.visible) return;
+  if (phase !== "idle" || picking || readingClipboard || comparison.visible || proof.visible || video.visible) return;
   readingClipboard = true;
   try {
     const paths = await invoke<string[]>("clipboard_files");
@@ -1166,7 +1192,7 @@ button("cancel").onclick = async () => {
 };
 getCurrentWebview()
   .onDragDropEvent(({ payload }) => {
-    if (phase !== "idle" || picking || comparison.visible || video.visible) return;
+    if (phase !== "idle" || picking || comparison.visible || proof.visible || video.visible) return;
     el("dropzone").classList.toggle("over", payload.type === "enter" || payload.type === "over");
     if (payload.type !== "drop") return;
     void pick(() => selectPaths(payload.paths, true));

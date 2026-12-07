@@ -102,6 +102,12 @@ Der Vergleich unterstützt geprüfte Ausgaben aus statischen PNG-, JPEG- und Web
 
 Der Fenstertest vergleicht die angezeigten Pixel mit dem Original und einer separaten CLI-Ausgabe. Er prüft Teiltransparenz auf Weiß und Schwarz, den Schachbretthintergrund, Zoom, Tastaturbedienung sowie geänderte und fehlende Dateien. Gleichnamige Bilder in verschiedenen Ordnern eines ZIPs müssen der richtigen Ergebniszeile zugeordnet bleiben. [Windows-Abnahme](../tests/integration/desktop_comparison.py)
 
+#### Prüfbogen für ganze Stapel
+
+Der Prüfbogen zeigt die tatsächlichen Exporte in Originalgröße auf hellem oder dunklem Grund. Die Reihenfolge folgt den Quellen und ihren Rezeptvarianten. Ganze Seiten, einzelne Varianten sowie bewusst ausgelassene und fehlende Ausgaben lassen sich sichten. Die Originale dürfen für die Kontrolle der exportierten Bilder inzwischen verschoben oder entfernt worden sein.
+
+Die Windows-Abnahme verarbeitet sieben Bilder mit zwei Rezeptvarianten als Ordner und ZIP. In beiden Fällen vergleicht sie elf Exportbilder mit der CLI und prüft die drei begründeten Auslassungen. Sie kontrolliert den Maßstab auf hellem und dunklem Grund und entfernt, verändert und restauriert gezielt einzelne Zieldateien. Eine zweite Serie vergleicht die angezeigten Pixel von TIFF, JPEG XL, WebP, GIF, AVIF und HEIC mit einer gemeinsamen Referenz. [Bedienung](../README.md#einen-ganzen-stapel-im-prüfbogen-ansehen) · [Fenstertest](../tests/integration/desktop_proof.py)
+
 #### Dateigrößen im Exportergebnis
 
 Der Bericht zeigt je geschriebener Ausgabe und für den Auftrag die Größe vorher und nachher sowie die Differenz in Byte und Prozent. Bei Skalierung und Formatwechsel steht die ausgeführte Änderung bei der Variante. Für die Stapelsumme zählt jedes Original mit mindestens einer geschriebenen Ausgabe einmal. Bei ZIPs zählt jedes verwendete Bild mit seiner entpackten Dateigröße. Jede geschriebene Variante geht einmal in die Ausgangssumme ein. Übersprungene, fehlgeschlagene und abgebrochene Ausgaben behalten ihren Status.

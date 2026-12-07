@@ -3,10 +3,112 @@ use crate::{
     recipe::SourceReader,
 };
 use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
+    fs::File,
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
 };
+
+/// A verified export can still be inspected when the source was removed after export.
+#[derive(Clone)]
+pub struct ProofImage {
+    path: PathBuf,
+    digest: [u8; 32],
+    length: usize,
+    fits_display: bool,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct ProofImageError {
+    pub status: &'static str,
+    pub message: String,
+}
+
+impl ProofImageError {
+    fn new(status: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    fn io(error: std::io::Error) -> Self {
+        if error.kind() == ErrorKind::NotFound {
+            Self::new("missing", "Die exportierte Datei fehlt am Zielpfad.")
+        } else {
+            Self::new(
+                "unreadable",
+                format!("Die Ausgabedatei lässt sich nicht lesen: {error}"),
+            )
+        }
+    }
+
+    fn changed() -> Self {
+        Self::new(
+            "changed",
+            "Die Datei am Zielpfad wurde seit dem Export geändert.",
+        )
+    }
+}
+
+impl Report {
+    pub fn proof_image(&self) -> Option<ProofImage> {
+        let length = self.output_bytes.filter(|_| self.verified)?;
+        let (width, height, depth) = self.resize_result.as_ref().map_or(
+            (self.plan.width, self.plan.height, self.plan.bit_depth),
+            |r| (r.output_width, r.output_height, r.output_bit_depth),
+        );
+        Some(ProofImage {
+            path: self.plan.destination.clone(),
+            digest: self.output_digest?,
+            length,
+            fits_display: length <= MAX_BYTES && fits_raster(width, height, depth),
+        })
+    }
+}
+
+impl ProofImage {
+    fn check(&self, meta: std::fs::Metadata) -> Result<(), ProofImageError> {
+        if !meta.is_file() {
+            return Err(ProofImageError::new(
+                "unreadable",
+                "Am Zielpfad liegt keine reguläre Bilddatei.",
+            ));
+        }
+        if meta.len() != self.length as u64 {
+            return Err(ProofImageError::changed());
+        }
+        if !self.fits_display {
+            return Err(ProofImageError::new(
+                "unreadable",
+                "Die Datei oder ihr Pixelpuffer überschreitet die Anzeigegrenze von 128 MiB je Bild.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Stat only the files on the requested page. Hash on load before giving bytes to the UI.
+    pub fn check_file(&self) -> Result<(), ProofImageError> {
+        self.check(self.path.metadata().map_err(ProofImageError::io)?)
+    }
+
+    pub fn display_bytes(&self) -> Result<Vec<u8>, ProofImageError> {
+        let file = File::open(&self.path).map_err(ProofImageError::io)?;
+        self.check(file.metadata().map_err(ProofImageError::io)?)?;
+        let mut bytes = Vec::with_capacity(self.length);
+        file.take(self.length as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(ProofImageError::io)?;
+        if bytes.len() != self.length || <[u8; 32]>::from(Sha256::digest(&bytes)) != self.digest {
+            return Err(ProofImageError::changed());
+        }
+        crate::proof_display_image(bytes, &crate::extension(&self.path)).map_err(|error| {
+            ProofImageError::new("unreadable", format!("Ausgabe anzeigen: {error:#}"))
+        })
+    }
+}
 
 /// A reference to the exact bytes verified during a local export. It is intentionally
 /// neither serializable nor constructible from client-supplied paths or hashes.
@@ -36,7 +138,7 @@ impl ComparisonImage {
         );
         // The source and encoder have already validated the static images and their
         // dimensions. Return those exact containers, including their color profiles.
-        check_container(&image.bytes, false)?;
+        check_container(&image.bytes, true)?;
         Ok(image.bytes)
     }
 }
@@ -96,6 +198,15 @@ impl ComparisonPair {
                 result.output_width,
                 result.output_height,
                 result.output_bit_depth,
+            ),
+            None if plan.operation == Operation::CopyOriginal => (
+                matches!(
+                    crate::extension(&plan.destination).as_str(),
+                    "png" | "jpg" | "jpeg" | "jpe" | "webp"
+                ),
+                plan.width,
+                plan.height,
+                plan.bit_depth,
             ),
             None => (
                 matches!(

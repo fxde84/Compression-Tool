@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
+mod proof_sheet;
 mod video_export;
 mod visual_preview;
 use visual_preview::VisualPreview;
@@ -27,6 +28,8 @@ struct Session {
     video_id: u64,
     video_plan: Option<compression_core::video::VideoPlan>,
     comparisons: Vec<Result<ComparisonPair, &'static str>>,
+    proof_context: proof_sheet::ProofContext,
+    proof_sheet: Option<Arc<proof_sheet::Sheet>>,
     visual: VisualPreview,
     active: Option<Arc<AtomicBool>>,
     list_request: u64,
@@ -166,14 +169,11 @@ fn prepare(
     input: PathBuf,
     files: Option<Vec<PathBuf>>,
     included_sources: Option<Vec<String>>,
-    selection: String,
-    file: Option<PathBuf>,
-    draft: Option<Value>,
+    recipe: Recipe,
     output: Option<PathBuf>,
     cancel: &AtomicBool,
     on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
-    let recipe = load_recipe(&selection, file.as_deref(), draft)?;
     if let Some(paths) = files {
         ensure!(
             output.as_deref().is_none_or(Path::is_absolute),
@@ -361,6 +361,8 @@ async fn preview(
         }
         session.preview = None;
         session.comparisons.clear();
+        session.proof_sheet = None;
+        session.proof_context = Default::default();
         session.visual.reset();
         session.active = Some(cancel.clone());
         session.id += 1;
@@ -381,16 +383,19 @@ async fn preview(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let log = worker.state::<Log>();
         with_performance(performance.unwrap_or_default(), || {
-            prepare(input, files, included_sources, selection, file, draft, output, &cancel, |row| {
+            let recipe = load_recipe(&selection, file.as_deref(), draft)?;
+            let context = proof_sheet::ProofContext::new(&recipe, files.as_deref());
+            let plan = prepare(input, files, included_sources, recipe, output, &cancel, |row| {
                 log.record(&worker, Some(id), "preview.blocked", "error",
                     json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
-            })
+            })?;
+            Ok(plan.map(|plan| (plan, context)))
         })
     })
     .await;
     let mut session = state.lock().unwrap();
     session.active = None;
-    let Some(plan) = result
+    let Some((plan, context)) = result
         .context("Vorschau erstellen")
         .and_then(|v| v)
         .map_err(|error| {
@@ -439,6 +444,10 @@ async fn preview(
         .collect();
     let view =
         json!({"id":id, "plan":&plan, "source_rows":source_rows, "visual_preview_reasons":reasons});
+    if plan.inputs.is_empty() {
+        session.proof_sheet = Some(Arc::new(context.sheet(&[], &plan.omitted_variants)));
+    }
+    session.proof_context = context;
     session.preview = Some(plan);
     Ok(view)
 }
@@ -515,7 +524,7 @@ async fn export(
     app: AppHandle,
 ) -> Result<ExportResult, Value> {
     let cancel = Arc::new(AtomicBool::new(false));
-    let plan = {
+    let (plan, proof_context) = {
         let mut session = state.lock().unwrap();
         let Some(plan) = session.begin_export(id, cancel.clone()) else {
             let detail = json!({"message":"Bitte die Vorschau neu erstellen."});
@@ -523,7 +532,7 @@ async fn export(
                 .record(&app, Some(id), "export.rejected", "warning", detail.clone());
             return Err(detail);
         };
-        plan
+        (plan, std::mem::take(&mut session.proof_context))
     };
     let log = app.state::<Log>();
     log.record(
@@ -588,6 +597,7 @@ async fn export(
             &cancel,
         );
         let comparisons = report.comparison_pairs();
+        let proof_sheet = proof_context.sheet(&report.outputs, &report.omitted_variants);
         let comparison_reasons = comparisons
             .iter()
             .map(|pair| pair.as_ref().err().copied())
@@ -599,6 +609,7 @@ async fn export(
                 comparison_reasons,
             },
             comparisons,
+            proof_sheet,
         ))
     })
     .await;
@@ -607,8 +618,9 @@ async fn export(
     result
         .context("Stapelexport ausführen")
         .and_then(|v| v)
-        .map(|(response, comparisons)| {
+        .map(|(response, comparisons, proof_sheet)| {
             session.comparisons = comparisons;
+            session.proof_sheet = Some(Arc::new(proof_sheet));
             response
         })
         .map_err(|error| {
@@ -670,7 +682,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

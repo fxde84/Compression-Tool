@@ -199,6 +199,7 @@
               <p id="estimate-result" role="status"></p>
             </div>
             <div id="notice" role="status" aria-live="polite" hidden></div>
+            <button type="button" id="proof-open" aria-haspopup="dialog" aria-controls="proof-sheet" hidden>Prüfbogen öffnen</button>
             <div id="completion-result" hidden>
               <p id="completion-status" role="status" hidden></p>
               <p id="report-location" hidden>Gespeicherter Abschlussbericht · <span id="report-path"></span></p>
@@ -365,6 +366,35 @@
         <button id="video-cancel" hidden>Abbrechen</button>
         <button id="video-action" class="primary" disabled>Export prüfen</button>
       </footer>
+    </dialog>
+    <dialog id="proof-sheet" aria-labelledby="proof-title">
+      <header class="compare-heading">
+        <h2 id="proof-title">Prüfbogen</h2>
+        <button id="proof-close" autofocus>Schließen</button>
+      </header>
+      <div class="proof-toolbar">
+        <label for="proof-variant">Rezeptvariante
+          <select id="proof-variant"><option value="">Alle Varianten</option></select>
+        </label>
+        <label for="proof-filter">Status
+          <select id="proof-filter">
+            <option value="all">Alle Einträge</option>
+            <option value="omitted">Bewusst ausgelassen</option>
+            <option value="missing">Fehlende Dateien</option>
+          </select>
+        </label>
+        <label for="proof-background">Hintergrund
+          <select id="proof-background"><option value="light">Hell</option><option value="dark">Dunkel</option></select>
+        </label>
+        <span title="Ein Bildpixel entspricht einem Bildschirmpixel.">1:1</span>
+        <button id="proof-refresh">Dateien erneut prüfen</button>
+      </div>
+      <p id="proof-message" role="status" hidden></p>
+      <div id="proof-grid" data-background="light" aria-busy="false"></div>
+      <nav class="proof-pages" aria-label="Prüfbogenseiten">
+        <button id="proof-prev">Zurück</button><span id="proof-page" role="status"></span><button id="proof-next">Weiter</button>
+        <button id="proof-back" hidden>Zur Seitenübersicht</button>
+      </nav>
     </dialog>
     <dialog id="image-comparison" aria-labelledby="compare-title" aria-describedby="compare-scale-note">
       <header class="compare-heading">

@@ -26,7 +26,7 @@ fn encoder(preset: Preset) -> JxlEncoder {
         })
 }
 
-fn read(bytes: &[u8]) -> Result<JxlImage> {
+pub(super) fn read(bytes: &[u8]) -> Result<JxlImage> {
     let mut reader = JxlImage::builder()
         .alloc_tracker(AllocTracker::with_limit(4 * MAX_BYTES))
         .build_uninit();

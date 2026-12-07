@@ -394,26 +394,18 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, ResizeInfo, Metadata)> {
     ))
 }
 
-pub fn encode_resized(
-    image: &Raster,
-    png_info: ResizeInfo,
-    icc: Option<&[u8]>,
-    metadata: &Metadata,
-    preset: crate::Preset,
-) -> Result<(Vec<u8>, &'static str)> {
-    let (width, height) = (image.pixels.width(), image.pixels.height());
-    let (depth, color) = (image.depth(), image.color);
-    let packed;
-    let samples = match depth {
-        png::BitDepth::Eight if color == png::ColorType::Rgba => image.pixels.buffer(),
+pub(super) fn packed_samples(image: &Raster) -> Result<std::borrow::Cow<'_, [u8]>> {
+    let color = image.color;
+    Ok(match image.depth() {
+        png::BitDepth::Eight if color == png::ColorType::Rgba => image.pixels.buffer().into(),
         png::BitDepth::Eight => {
             let pixels = image.pixels.buffer().chunks_exact(4);
-            packed = match color {
+            match color {
                 png::ColorType::Grayscale => pixels.map(|p| p[0]).collect(),
                 png::ColorType::GrayscaleAlpha => pixels.flat_map(|p| [p[0], p[3]]).collect(),
                 _ => pixels.flat_map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>(),
-            };
-            &packed
+            }
+            .into()
         }
         png::BitDepth::Sixteen => {
             let channels: &[usize] = match color {
@@ -423,18 +415,29 @@ pub fn encode_resized(
                 png::ColorType::Rgba => &[0, 1, 2, 3],
                 png::ColorType::Indexed => anyhow::bail!("Ungültiger 16-Bit-PNG-Farbtyp"),
             };
-            let mut bytes =
-                Vec::with_capacity(width as usize * height as usize * channels.len() * 2);
+            let mut bytes = Vec::with_capacity(image.pixels.buffer().len() / 4 * channels.len());
             for pixel in image.pixels.typed_image::<U16x4>().unwrap().pixels() {
                 for &channel in channels {
                     bytes.extend_from_slice(&pixel.0[channel].to_be_bytes());
                 }
             }
-            packed = bytes;
-            &packed
+            bytes.into()
         }
         _ => unreachable!("Skalierungsraster erfordert 8 oder 16 Bit"),
-    };
+    })
+}
+
+pub fn encode_resized(
+    image: &Raster,
+    png_info: ResizeInfo,
+    icc: Option<&[u8]>,
+    metadata: &Metadata,
+    preset: crate::Preset,
+) -> Result<(Vec<u8>, &'static str)> {
+    let (width, height) = (image.pixels.width(), image.pixels.height());
+    let (depth, color) = (image.depth(), image.color);
+    let packed = packed_samples(image)?;
+    let samples = packed.as_ref();
     let mut bytes = Vec::new();
     let mut info = png::Info::with_size(width, height);
     info.color_type = color;

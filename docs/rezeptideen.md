@@ -51,6 +51,8 @@ Beide Varianten wurden separat aus demselben RGB-Original mit Pillow 13.0.0 und 
 
 ## Empfohlene Reihenfolge
 
+Stand 7. Dezember 2026 sind die Originalkopie, die Variantennamen, das Dateigrößenlimit für JPEG und WebP, die Bildvorschau, die Bedingungen pro Variante und der Prüfbogen in der Windows-App verfügbar. [Prüfbogen bedienen](../README.md#einen-ganzen-stapel-im-prüfbogen-ansehen)
+
 1. **Für die nächste Lieferung** die geprüfte Originalkopie ergänzen und Namen pro Variante im Windows-Editor freigeben. Das spart direkt Handarbeit bei bestehenden Rezepten.
 2. **Für den allgemeinen Einsatz** Byteobergrenze und visuellen Probeexport aus dem ersten Marktvergleich mit Bedingungen pro Variante verbinden. Der Plan kann dann auch bei gemischten Ordnern sagen, was entsteht und weshalb eine Ausgabe entfällt.
 3. **Nach Einsatzgebiet ausbauen.** Für Katalog- und Streamgrafiken zuerst den Prüfbogen, dann den gemeinsamen Zuschnitt. Für Shop- und Webfotos zuerst Motivpunkt und Hintergrund, dann die JPEG-Farbwahl an einem größeren Bildsatz messen. Gemeinsame PNG-Paletten und Web-App-Pakete können danach getrennt erprobt werden.
