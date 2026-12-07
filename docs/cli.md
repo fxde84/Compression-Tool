@@ -36,12 +36,14 @@ Für den lokalen Videoexport müssen FFmpeg und FFprobe im Suchpfad verfügbar s
 
 ```sh
 compression-tool video inspect "Aufnahmen/Stream.mkv"
-compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.webm" --audio-stream 2 > videoplan.json
+compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.webm" --audio-stream 2 --max-bytes 25000000 > videoplan.json
 compression-tool run --plan videoplan.json
 compression-tool video run "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2
 ```
 
-Speichere Videopläne als UTF-8 ohne BOM. Beide Profile verwenden `schema_version: 1`. Das Feld `kind` gibt das gewählte Ziel als `video_mp4` oder `video_webm` an. Bestehende MP4-Pläne lassen sich weiterhin mit `run --plan` ausführen. Strg+C bricht einen laufenden Export ab. Der Bericht weist `written`, `skipped_existing` oder `cancelled` sowie die gewählte Spur und die gemessenen Dateigrößen aus. Ein Abbruch hat den Rückgabecode 130.
+Speichere Videopläne als UTF-8 ohne BOM. Beide Profile verwenden `schema_version: 1`. Das Feld `kind` gibt das gewählte Ziel als `video_mp4` oder `video_webm` an. Bestehende MP4-Pläne lassen sich weiterhin mit `run --plan` ausführen. Strg+C bricht einen laufenden Export ab. Das optionale `--max-bytes` erwartet eine positive ganze Bytezahl. 25 MB entsprechen 25.000.000 Byte. Das Limit umfasst das ganze Video, die ausgewählte Tonspur und den Container. Passt das Standardprofil bereits, wird dieser Export übernommen. Andernfalls versucht die App bis zu drei weitere vollständige Kodierungen mit geringeren Bitraten für Bild und Ton. Dauer, Bildmaße und Bildrate bleiben erhalten.
+
+Der Bericht weist `written`, `skipped_existing`, `byte_limit_unmet` oder `cancelled` aus. Bei `written` ist `output_bytes` die gemessene Dateigröße. Bei `byte_limit_unmet` bleibt das Ziel frei. `smallest_tested_bytes` nennt die kleinste geprüfte Kodierung, `max_bytes` das angeforderte Limit. Die CLI liefert dann Exitcode 1. Ein Abbruch hat den Rückgabecode 130.
 
 ## Parallelverarbeitung und RAM-Budget
 

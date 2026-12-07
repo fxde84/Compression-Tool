@@ -19,7 +19,9 @@ interface VideoSource {
   omitted_streams: string[];
 }
 interface VideoReport {
-  status: "written" | "cancelled" | "skipped_existing";
+  status: "written" | "cancelled" | "skipped_existing" | "byte_limit_unmet";
+  max_bytes?: number | null;
+  smallest_tested_bytes?: number | null;
   input_bytes: number;
   output_bytes: number | null;
   saved_bytes: number | null;
@@ -34,6 +36,16 @@ const profiles = {
   mp4: { name: "MP4", video: "H.264", audio: "AAC" },
   webm: { name: "WebM", video: "VP9", audio: "Opus" },
 };
+
+// Return null for an unlimited export and undefined for an invalid MB entry.
+function uploadBytes(input: string): number | null | undefined {
+  const value = input.trim();
+  if (!value) return null;
+  if (!/^(?:\d+(?:[.,]\d{1,6})?|[.,]\d{1,6})$/.test(value)) return undefined;
+  const [whole, fraction = ""] = value.split(/[.,]/);
+  const count = Number(whole + fraction.padEnd(6, "0"));
+  return Number.isSafeInteger(count) && count > 0 ? count : undefined;
+}
 
 function withExtension(path: string, extension: string) {
   if (!path || /[\\/]$/.test(path)) return path;
@@ -61,6 +73,7 @@ export function createVideoExport() {
   const profile = byId<HTMLSelectElement>("video-profile");
   const selectedProfile = () => profiles[profile.value as keyof typeof profiles];
   const track = byId<HTMLSelectElement>("video-track");
+  const limit = byId<HTMLInputElement>("video-max-mb");
   const destination = byId<HTMLInputElement>("video-destination");
   const action = byId<HTMLButtonElement>("video-action");
   const close = byId<HTMLButtonElement>("video-close");
@@ -68,6 +81,7 @@ export function createVideoExport() {
   const status = byId("video-status");
   let source: VideoSource | undefined;
   let planId: number | undefined;
+  let maxBytes: number | null | undefined;
   let phase: "idle" | "inspect" | "browse" | "plan" | "run" = "idle";
   let written = false;
 
@@ -84,12 +98,14 @@ export function createVideoExport() {
     byId("video-progress").hidden = !["inspect", "plan", "run"].includes(phase);
     const { name } = selectedProfile();
     action.textContent = written ? name + " exportiert" : planId === undefined ? "Export prüfen" : name + " exportieren";
-    action.disabled = busy || !source || written || !destination.value.toLowerCase().endsWith("." + profile.value) ||
+    action.disabled = busy || !source || written || maxBytes === undefined || !destination.value.toLowerCase().endsWith("." + profile.value) ||
       (source.audio_tracks.length > 0 && !track.value);
   }
   function settingsChanged() {
     planId = undefined;
     written = false;
+    maxBytes = uploadBytes(limit.value);
+    limit.setAttribute("aria-invalid", String(maxBytes === undefined));
     byId("video-sizes").hidden = true;
     message();
     if (source) {
@@ -98,7 +114,9 @@ export function createVideoExport() {
       byId("video-output-label").textContent = name + "-Export";
       byId("video-format").textContent = "Verlustbehafteter Export mit " + video +
         (source.audio_tracks.length ? " und " + audio : "") + " in Originalauflösung.";
-      if (destination.value && !destination.value.toLowerCase().endsWith("." + profile.value)) {
+      if (maxBytes === undefined) {
+        message("Bitte ein positives Uploadlimit in MB mit höchstens sechs Nachkommastellen eingeben (z. B. 2,5).", true);
+      } else if (destination.value && !destination.value.toLowerCase().endsWith("." + profile.value)) {
         message("Für " + name + " muss die Zieldatei auf ." + profile.value + " enden.", true);
       } else if (source.audio_tracks.length && source.audio_tracks.every(item => item.codec !== "aac")) {
         message("Für dieses Profil wird eine AAC-Eingangstonspur benötigt.", true);
@@ -118,6 +136,7 @@ export function createVideoExport() {
   });
   track.addEventListener("change", settingsChanged);
   destination.addEventListener("input", settingsChanged);
+  limit.addEventListener("input", settingsChanged);
   close.onclick = () => dialog.close();
   dialog.addEventListener("cancel", event => {
     if (phase !== "idle") event.preventDefault();
@@ -147,7 +166,7 @@ export function createVideoExport() {
     catch (error) { message(String(error), true); cancel.disabled = false; }
   };
   action.onclick = async () => {
-    if (!source || phase !== "idle") return;
+    if (!source || phase !== "idle" || maxBytes === undefined) return;
     try {
       if (planId === undefined) {
         phase = "plan";
@@ -155,19 +174,21 @@ export function createVideoExport() {
         controls();
         message("Quelle, Tonspur und Ziel werden geprüft …");
         const preview = await invoke<{ id: number; destination_exists: boolean }>("plan_video", {
-          source, destination: destination.value, audioStreamIndex: track.value ? Number(track.value) : null,
+          source, destination: destination.value, audioStreamIndex: track.value ? Number(track.value) : null, maxBytes,
         });
         if (preview.destination_exists) {
           message("Die Zieldatei existiert bereits. Bitte eine andere Zieldatei wählen.", true);
         } else {
           planId = preview.id;
-          message(selectedProfile().name + "-Export bereit · " + track.selectedOptions[0].textContent);
+          const limitLabel = maxBytes == null ? "" : " · Uploadlimit " + bytes(maxBytes);
+          message(selectedProfile().name + "-Export bereit · " + track.selectedOptions[0].textContent + limitLabel);
         }
       } else {
         phase = "run";
         cancel.disabled = false;
         controls();
-        message(selectedProfile().name + " wird kodiert …");
+        message(maxBytes == null ? selectedProfile().name + " wird kodiert …" :
+          selectedProfile().name + " wird für das Uploadlimit von " + bytes(maxBytes) + " kodiert …");
         const id = planId;
         planId = undefined;
         const report = await invoke<VideoReport>("export_video", { id });
@@ -180,6 +201,12 @@ export function createVideoExport() {
           });
           byId("video-sizes").hidden = false;
           message("Gespeichert unter " + report.destination);
+        } else if (report.status === "byte_limit_unmet") {
+          const requested = report.max_bytes ?? maxBytes;
+          const smallest = report.smallest_tested_bytes;
+          const detail = smallest == null ? "" : " Die kleinste getestete Datei hatte " + bytes(smallest) + ".";
+          message("Uploadlimit" + (requested == null ? "" : " von " + bytes(requested)) +
+            " verfehlt. Es wurde keine Datei gespeichert." + detail, true);
         } else if (report.status === "cancelled") {
           message("Videoexport abgebrochen.");
         } else {
@@ -199,6 +226,7 @@ export function createVideoExport() {
     async open(path: string) {
       source = undefined;
       profile.value = "mp4";
+      limit.value = "";
       phase = "inspect";
       cancel.disabled = false;
       settings.hidden = true;

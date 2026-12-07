@@ -354,6 +354,10 @@
           <label for="video-track">Tonspur für den Export</label>
           <select id="video-track"></select>
           <p id="video-omitted" class="video-note" hidden></p>
+          <label for="video-max-mb">Uploadlimit in MB (optional)</label>
+          <input id="video-max-mb" type="text" inputmode="decimal" autocomplete="off"
+            placeholder="Ohne Limit" aria-describedby="video-limit-hint" />
+          <p class="video-note" id="video-limit-hint">1 MB entspricht 1.000.000 Byte. Mit Limit kann der Export mehrere Durchläufe brauchen.</p>
           <label id="video-destination-label" for="video-destination">MP4-Zieldatei</label>
           <div class="input-group">
             <input id="video-destination" spellcheck="false" autocomplete="off" />

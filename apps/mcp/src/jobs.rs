@@ -155,7 +155,10 @@ impl Entry {
             "completed_outputs":self.completed.load(Ordering::Relaxed),"total_outputs":self.total});
         match &self.phase {
             Phase::Failed(message) => result["message"] = json!(message),
-            Phase::Finished(finished) => finished.add_file_info(&mut result),
+            Phase::Finished(finished) => {
+                finished.add_file_info(&mut result);
+                finished.add_video_limit(&mut result);
+            }
             _ => {}
         }
         Ok(result)
@@ -303,11 +306,18 @@ impl Jobs {
         source: &Path,
         destination: &Path,
         audio_stream: Option<u32>,
+        max_bytes: Option<u64>,
     ) -> Result<Value> {
         self.open()?;
         let path = self.access.source.file(source)?;
         let target = self.access.output.destination(destination)?;
-        let plan = video::plan(&path, &target, audio_stream)?;
+        let plan = video::plan_cancellable_with_limit(
+            &path,
+            &target,
+            audio_stream,
+            max_bytes,
+            &self.closing,
+        )?;
         let existing = usize::from(plan.destination_exists);
         let view = serde_json::to_value(&plan)?;
         let approved = Approved::Video(plan);
