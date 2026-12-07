@@ -46,14 +46,14 @@ def check_palette(binary, root):
     image.save(source, compress_level=0, icc_profile=profile, exif=exif, pnginfo=tags, dpi=(144, 144))
     original = source.read_bytes()
     sizes = {}
-    for preset, color in [(RGBA, "Rgba"), (SEARCH, "Indexed")]:
+    for preset, color in [(RGBA, "Rgba"), (SEARCH, "Indexed"), ("adaptive", None)]:
         target = root / f"{preset}.png"
         plan = invoke(binary, "plan", source, target, "--preset", preset)
         assert plan["preset"] == preset and not target.exists()
         saved = root / "plan.json"
         saved.write_text(json.dumps(plan), encoding="utf-8")
         report = invoke(binary, "run", "--plan", saved)
-        check_output(report, target, color)
+        check_output(report, target, color or report["png_output"]["color_type"])
         with Image.open(target) as output, Image.open(source) as reference:
             assert output.size == image.size and output.convert("RGBA").tobytes() == image.tobytes()
             for key in ("icc_profile", "exif", "Kommentar", "XML:com.adobe.xmp", "dpi"):
@@ -69,8 +69,9 @@ def check_palette(binary, root):
     with Image.open(target) as output:
         assert output.tobytes() == image.tobytes()
     for suffix in ("webp", "jpg"):
-        error = invoke(binary, "plan", source, root / f"bad.{suffix}", "--preset", SEARCH, success=False)
-        assert error["status"] == "error"
+        for preset in [SEARCH, "adaptive"]:
+            error = invoke(binary, "plan", source, root / f"bad.{suffix}", "--preset", preset, success=False)
+            assert error["status"] == "error"
     error = invoke(binary, "plan", root / f"{SEARCH}.png", root / "rgba.png", "--preset", RGBA, success=False)
     assert "RGBA" in error["message"]
 
@@ -108,7 +109,7 @@ def check_resize(binary, root):
     pattern().save(src)
     outputs = []
     for width in (72, 39):
-        for preset in ("thorough", SEARCH, RGBA):
+        for preset in ("thorough", SEARCH, RGBA, "adaptive"):
             outputs.append({"destination": f"w{width}-{preset}.png", "preset": preset,
                             "resize": {"size": {"mode": "width", "width": width}, "resampling": "nearest"}})
     job = root / "resize.json"

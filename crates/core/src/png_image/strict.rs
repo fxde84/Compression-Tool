@@ -154,8 +154,11 @@ pub(super) fn smallest(
         }
     }
     if allow_palette
-        && let Some(indexed) =
-            palette::smallest(source, best.as_ref().map_or(source.len(), Vec::len))?
+        && let Some(indexed) = palette::search(
+            source,
+            best.as_ref().map_or(source.len(), Vec::len),
+            palette::Search::Full,
+        )?
     {
         best = Some(indexed);
     }

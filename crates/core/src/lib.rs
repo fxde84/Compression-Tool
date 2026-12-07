@@ -90,6 +90,7 @@ pub fn error_report(cause: &anyhow::Error) -> serde_json::Value {
 pub enum Preset {
     Fast,
     FastRgba,
+    Adaptive,
     Thorough,
     SmallestPixelExact,
     SmallestPixelExactRgba,
@@ -99,7 +100,10 @@ impl Preset {
     fn is_png_only(self) -> bool {
         matches!(
             self,
-            Self::FastRgba | Self::SmallestPixelExact | Self::SmallestPixelExactRgba
+            Self::FastRgba
+                | Self::Adaptive
+                | Self::SmallestPixelExact
+                | Self::SmallestPixelExactRgba
         )
     }
 

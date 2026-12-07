@@ -23,6 +23,7 @@ pub(crate) use report::ReportArgs;
 struct PendingPng {
     fast: usize,
     fast_rgba: usize,
+    adaptive: usize,
     thorough: usize,
     smallest_pixel_exact: usize,
     smallest_pixel_exact_rgba: usize,
@@ -57,6 +58,7 @@ impl Workload {
                 let count = match output.preset {
                     Preset::Fast => &mut work.pending_png.fast,
                     Preset::FastRgba => &mut work.pending_png.fast_rgba,
+                    Preset::Adaptive => &mut work.pending_png.adaptive,
                     Preset::Thorough => &mut work.pending_png.thorough,
                     Preset::SmallestPixelExact => &mut work.pending_png.smallest_pixel_exact,
                     Preset::SmallestPixelExactRgba => {
@@ -69,6 +71,10 @@ impl Workload {
         if work.pending_png.smallest_pixel_exact + work.pending_png.smallest_pixel_exact_rgba > 0 {
             work.hint = Some(
                 "Die smallest_pixel_exact-Presets suchen zusätzliche verlustfreie PNG-Kodierungen. Für eine Laufzeitschätzung einige repräsentative Quellen mit demselben Rezept in ein freies Ziel exportieren. fast und fast_rgba verwenden weniger Kompressionsversuche bei derselben Skalierung.",
+            );
+        } else if work.pending_png.adaptive > 0 {
+            work.hint = Some(
+                "adaptive startet mit schneller PNG-Kompression und wählt weitere verlustfreie Versuche nach dem Bildinhalt. Der Zeitbedarf hängt vom Motiv ab.",
             );
         }
         work

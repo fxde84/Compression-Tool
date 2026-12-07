@@ -82,6 +82,10 @@ Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. 
 
 Quelldatei und dekodierter Pixelpuffer sind jeweils auf 128 MiB begrenzt. Decoder und Optimierer benötigen zusätzliche Arbeitspuffer. Ein RGBA8-Bild mit 4000 × 4000 Pixeln belegt als Pixelpuffer 64.000.000 Bytes. Der Integrationstest erzeugt eine eigene Referenz dieser Größe mit transparenten, halbtransparenten und deckenden Pixeln, ICC, EXIF und Text. Animierte PNGs werden in dieser Version bei der Eingabe abgewiesen.
 
+## Adaptive PNG-Optimierung
+
+`--preset adaptive` startet bei statischen PNGs mit schneller verlustfreier Kompression und wählt weitere Versuche nach den Bildeigenschaften. Eine exakte Palette ist zulässig, wenn sie alle Farb- und Alphawerte erhält, auch das RGB vollständig transparenter Pixel. In Rezepten gilt `"preset": "adaptive"` pro PNG-Ausgabe. Für eine Lieferung mit vorgeschriebenem RGBA-Farbtyp stehen `fast_rgba` und `smallest_pixel_exact_rgba` bereit.
+
 ## Kleinste pixelgleiche PNG
 
 `--preset smallest_pixel_exact` wählt für statische PNGs die kleinste **geprüfte** Variante aus der Suche. In Aufträgen und Rezepten steht derselbe Wert im Feld `preset` der jeweiligen Ausgabe. Die Originaldatei und das Ergebnis von `thorough` nehmen am Größenvergleich teil. Bei Originalmaßen und unveränderten Metadaten ist die Ausgabe dadurch höchstens so groß wie die Quelle. Bei einer Skalierung dient das für diese Zielgröße frisch berechnete Raster als Pixelreferenz.

@@ -389,6 +389,13 @@ pub(crate) fn estimate_input_bytes(outputs: &[Plan]) -> u64 {
                 {
                     (64, 32 * MIB)
                 }
+                _ if plan.preset == Preset::Adaptive
+                    && pixels(w, h) <= crate::png_image::MAX_SEARCH_PIXELS =>
+                {
+                    // Only the bounded second search retains the fast candidate and
+                    // the indexed pixel buffers. Larger images finish in the fast path.
+                    (32, pixels(w, h) * 8)
+                }
                 _ => (32, 0),
             };
             weight = weight
@@ -464,6 +471,27 @@ mod tests {
         assert_eq!(estimated_parallel_inputs(&[40, 100, 40], &limits), 2);
         assert_eq!(estimated_parallel_inputs(&[80, 80, 80], &limits), 1);
         assert_eq!(estimated_parallel_inputs(&[], &limits), 0);
+    }
+
+    #[test]
+    fn adaptive_png_reserves_extra_memory_only_up_to_its_search_limit() {
+        let mut plan: Plan = serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "operation": "optimize_png_lossless",
+            "source": "quelle.png", "destination": "export.png", "preset": "fast",
+            "source_sha256": "", "input_bytes": 1000, "width": 2048, "height": 2048,
+            "bit_depth": 8, "color_type": "Rgba", "destination_exists": false,
+        }))
+        .unwrap();
+        for (height, expected_extra) in [(2048, 32 * MIB), (2049, 0)] {
+            plan.height = height;
+            plan.preset = Preset::Fast;
+            let fast = estimate_input_bytes(std::slice::from_ref(&plan));
+            plan.preset = Preset::Adaptive;
+            assert_eq!(
+                estimate_input_bytes(std::slice::from_ref(&plan)),
+                fast + expected_extra
+            );
+        }
     }
 
     #[test]

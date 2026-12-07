@@ -94,6 +94,12 @@ Wenn du mit einer anderen Vorlage weiterarbeitest, bleibt die vorherige ungespei
 
 Der Export misst die fertig kodierten Dateien einschließlich der gewählten Metadaten. Passt ein Versuch, schreibt die App die höchste getestete Qualitätsstufe innerhalb des Limits. Passt keiner, überspringt sie die Ausgabe und zeigt die kleinste gemessene Dateigröße an. Die im Rezept gewählten Bildmaße gelten für alle Versuche. [Rezept für ein Shopfoto mit höchstens 500 kB](examples/shopfoto-500kb.json)
 
+### Adaptive PNG-Optimierung
+
+Wähle im Rezepteditor für eine PNG-Variante **Adaptiv · verlustfreies PNG**. Das Werkzeug beginnt mit der schnellen Kompression und prüft je nach Bild, ob eine andere PNG-Kodierung Platz spart. Bei Grafiken mit wenigen Farben kann es beispielsweise eine exakte Palette verwenden. Maße, Farbwerte und Transparenz bleiben beim Optimieren in Originalgröße erhalten, auch die Farben vollständig transparenter Pixel. Für Lieferungen mit vorgeschriebenem RGBA-Farbtyp gibt es im selben Menü die Presets **RGBA beibehalten**.
+
+Die CLI verwendet `--preset adaptive`. In gespeicherten Rezepten für Desktop, CLI und MCP lautet der Wert `"preset": "adaptive"`. [Vergleich mit Schnell und Gründlich](docs/adaptive-png.md)
+
 ### Kleinste pixelgleiche PNG
 
 Wähle im Rezeptmenü **Kleinste pixelgleiche PNG**, um statische PNGs in Originalgröße zu optimieren. Die App probiert mehrere Kodierungen und übernimmt die kleinste geprüfte Datei. Auch die Farbwerte vollständig transparenter Pixel bleiben erhalten. Bei Logos mit wenigen Farben kann eine exakte Palette besonders viel Platz sparen.
@@ -254,7 +260,7 @@ python tests/integration/video_cli.py target/release/compression-tool.exe target
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe --obs-video-only
 ```
 
-Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die beiden PNG-Presets. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)
+Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die PNG-Presets Schnell, Adaptiv und Gründlich. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)
 
 ## Vollständigen Build manuell starten
 

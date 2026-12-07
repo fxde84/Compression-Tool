@@ -4,12 +4,14 @@ use fast_image_resize::{PixelType, images::Image as PixelImage, pixels::U16x4};
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
+mod adaptive;
 mod copyright;
 mod palette;
 mod strict;
 pub(crate) use copyright::{copyright_metadata, text_copyright, with_copyright_metadata};
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
+pub(crate) use adaptive::MAX_SEARCH_PIXELS;
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 fn write_chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) -> Result<()> {
@@ -567,10 +569,11 @@ pub fn optimize(
     reference: &Fingerprint,
     preset: crate::Preset,
 ) -> Result<crate::Candidate> {
-    use crate::{Candidate, Preset};
+    use crate::Preset;
     let level = match preset {
         Preset::Fast | Preset::FastRgba => 1,
         Preset::Thorough => 4,
+        Preset::Adaptive => return adaptive::optimize(source_bytes, reference),
         Preset::SmallestPixelExact | Preset::SmallestPixelExactRgba => {
             return strict::smallest(
                 source_bytes,
@@ -579,6 +582,15 @@ pub fn optimize(
             );
         }
     };
+    optimize_level(source_bytes, reference, level)
+}
+
+fn optimize_level(
+    source_bytes: &[u8],
+    reference: &Fingerprint,
+    level: u8,
+) -> Result<crate::Candidate> {
+    use crate::Candidate;
     let candidate = strict::encode_oxipng(source_bytes, level)?;
     if candidate == source_bytes {
         return Ok(Candidate::Original("no_savings"));

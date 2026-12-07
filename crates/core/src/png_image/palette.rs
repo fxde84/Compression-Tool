@@ -285,19 +285,11 @@ fn shortlist(best: &mut Vec<Vec<u8>>, bytes: Vec<u8>, limit: usize) {
     }
 }
 
-pub(super) fn smallest(source: &[u8], best_len: usize) -> Result<Option<Vec<u8>>> {
-    let Some((overhead, expected_metadata)) = metadata(source)? else {
-        return Ok(None);
-    };
-    let Some(image) = IndexedImage::read(source)? else {
-        return Ok(None);
-    };
-    let compact = match image.colors.len() {
-        0..=2 => BitDepth::One,
-        3..=4 => BitDepth::Two,
-        5..=16 => BitDepth::Four,
-        _ => BitDepth::Eight,
-    };
+fn full_search(
+    image: &IndexedImage,
+    compact: BitDepth,
+    mut bound: usize,
+) -> Result<Option<Vec<u8>>> {
     // On larger images limit full compression trials and retained candidate buffers.
     let extended = image.pixels.len() <= 512 * 1024;
     let mut depths = vec![compact];
@@ -316,7 +308,6 @@ pub(super) fn smallest(source: &[u8], best_len: usize) -> Result<Option<Vec<u8>>
         }
     }
     let mut winner = None;
-    let mut bound = best_len.saturating_sub(overhead);
     for bytes in best {
         let bytes = strict::zopfli_candidate(&bytes)?.unwrap_or(bytes);
         if bytes.len() < bound {
@@ -324,6 +315,43 @@ pub(super) fn smallest(source: &[u8], best_len: usize) -> Result<Option<Vec<u8>>
             winner = Some(bytes);
         }
     }
+    Ok(winner)
+}
+
+fn quick_search(image: &IndexedImage, compact: BitDepth) -> Result<Vec<u8>> {
+    // First-seen color order keeps neighboring runs together. Move opaque colors
+    // to the end so trailing 255 values need no transparency table entries.
+    let mut order: Vec<_> = (0..image.colors.len()).collect();
+    order.sort_by_key(|&index| image.colors[index][3] == 255);
+    let bytes = image.encode(&order, compact)?;
+    Ok(strict::oxipng_candidate(&bytes, 1)?
+        .filter(|trial| trial.len() < bytes.len())
+        .unwrap_or(bytes))
+}
+
+pub(super) enum Search {
+    Quick,
+    Full,
+}
+
+pub(super) fn search(source: &[u8], best_len: usize, search: Search) -> Result<Option<Vec<u8>>> {
+    let Some((overhead, expected_metadata)) = metadata(source)? else {
+        return Ok(None);
+    };
+    let Some(image) = IndexedImage::read(source)? else {
+        return Ok(None);
+    };
+    let compact = match image.colors.len() {
+        0..=2 => BitDepth::One,
+        3..=4 => BitDepth::Two,
+        5..=16 => BitDepth::Four,
+        _ => BitDepth::Eight,
+    };
+    let bound = best_len.saturating_sub(overhead);
+    let winner = match search {
+        Search::Quick => Some(quick_search(&image, compact)?).filter(|v| v.len() < bound),
+        Search::Full => full_search(&image, compact, bound)?,
+    };
     let Some(winner) = winner else {
         return Ok(None);
     };
@@ -404,7 +432,9 @@ mod tests {
             add_chunk(&rgb, b"vpAG", b"position-dependent", b"IDAT")?,
         ] {
             super::super::inspect(&source)?;
-            assert!(smallest(&source, usize::MAX)?.is_none());
+            for mode in [Search::Quick, Search::Full] {
+                assert!(search(&source, usize::MAX, mode)?.is_none());
+            }
         }
         Ok(())
     }

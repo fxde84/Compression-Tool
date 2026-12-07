@@ -717,10 +717,10 @@ def pixel_exact_png(page, app, cli, root):
     original = source.read_bytes()
     exact, rgba, fast = "smallest_pixel_exact", "smallest_pixel_exact_rgba", "fast_rgba"
     labels = {exact: "Kleinste pixelgleiche PNG", rgba: "Kleinste pixelgleiche PNG · RGBA beibehalten",
-              fast: "Schnell · RGBA beibehalten"}
+              fast: "Schnell · RGBA beibehalten", "adaptive": "Adaptiv · verlustfreies PNG"}
 
-    def compare(settings, dest, modes):
-        args = ["--recipe", settings, "--input", album, "--output"]
+    def compare(settings, dest, modes, container=album):
+        args = ["--recipe", settings, "--input", container, "--output"]
         preview(page)
         planned = check_preview(page, invoke(cli, "plan", *args, dest), dest)
         assert [row["preset"] for row in planned] == modes
@@ -734,10 +734,13 @@ def pixel_exact_png(page, app, cli, root):
             path = Path(row["destination"])
             check_images(path, ref / path.relative_to(dest))
             depth, color = path.read_bytes()[24:26]  # PNG IHDR
-            assert (color, depth) == ((3, 2) if mode == exact else (6, 8))
+            if mode == "adaptive":
+                assert (color, depth) in ((3, 2), (6, 8))
+            else:
+                assert (color, depth) == ((3, 2) if mode == exact else (6, 8))
             assert result["verified"] and result["png_output"] == {
-                "color_type": "Indexed" if mode == exact else "Rgba", "bit_depth": depth}
-            actual = "Palette · 2 Bit je Index" if mode == exact else "RGBA · 8 Bit je Kanal"
+                "color_type": "Indexed" if color == 3 else "Rgba", "bit_depth": depth}
+            actual = "Palette · 2 Bit je Index" if color == 3 else "RGBA · 8 Bit je Kanal"
             expect(page.locator("#rows tr").nth(i).locator(".png-output")).to_have_text("PNG · " + actual)
             expected = raster.resize((48, 32), Image.Resampling.NEAREST) if mode == rgba else raster
             with Image.open(path) as output, Image.open(source) as source_image:
@@ -758,7 +761,7 @@ def pixel_exact_png(page, app, cli, root):
     preset.select_option(exact)
     fmt.select_option("webp")
     expect(preset).to_have_value("fast")
-    for mode in (exact, rgba, fast):
+    for mode in (exact, rgba, fast, "adaptive"):
         option = preset.locator(f'option[value="{mode}"]')
         expect(option).to_have_js_property("disabled", True)
         expect(option).to_have_js_property("hidden", True)
@@ -774,23 +777,36 @@ def pixel_exact_png(page, app, cli, root):
     add_variant(page)
     variants.last.locator(".variant-preset").select_option(fast)
     variants.last.locator(".variant-folder").fill("Schnell")
-    saved = root / "Drei PNG-Varianten.json"
+    add_variant(page)
+    variants.last.locator(".variant-preset").select_option("adaptive")
+    variants.last.locator(".variant-folder").fill("Adaptiv")
+    saved = root / "Vier PNG-Varianten.json"
     editor_dialog(page, app, "editor-save", saved)
-    assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba, fast]
+    assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba, fast, "adaptive"]
     new_recipe(page)
     editor_dialog(page, app, "editor-open", saved)
     expect(first.locator(".variant-preset")).to_have_value(exact)
     expect(variants.nth(1).locator(".variant-preset")).to_have_value(rgba)
-    expect(variants.last.locator(".variant-preset")).to_have_value(fast)
+    expect(variants.nth(2).locator(".variant-preset")).to_have_value(fast)
+    expect(variants.last.locator(".variant-preset")).to_have_value("adaptive")
     variants.nth(1).locator(".variant-folder").fill("RGBA")
     edited = root / "Bearbeitete PNG-Varianten.json"
     editor_dialog(page, app, "editor-save", edited)
     variants_json = json.loads(edited.read_bytes())["outputs"]
     assert [(v.get("format"), v.get("preset"), v["folder"]) for v in variants_json] == [
-        (None, exact, "Automatisch"), ("png", rgba, "RGBA"), ("png", fast, "Schnell")]
+        (None, exact, "Automatisch"), ("png", rgba, "RGBA"), ("png", fast, "Schnell"), ("png", "adaptive", "Adaptiv")]
     dest = root / "Editor-Export"
     page.locator("#output").fill(str(dest))
-    compare(edited, dest, [exact, rgba, fast])
+    presets = [exact, rgba, fast, "adaptive"]
+    compare(edited, dest, presets)
+    archive = root / "PNG-Originale.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+        package.write(source, source.name)
+    zip_dest = root / "ZIP-Export"
+    page.locator("#source").fill(str(archive))
+    page.locator("#output").fill(str(zip_dest))
+    compare(edited, zip_dest, presets, archive)
+    check_images(zip_dest / "Adaptiv" / source.name, dest / "Adaptiv" / source.name)
 
     jpeg_album = root / "JPEG-Originale"
     jpeg_album.mkdir()
@@ -1953,6 +1969,7 @@ def main():
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
     parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
+    parser.add_argument("--png-only", action="store_true", help="Only test PNG preset selection, recipe round trips and export.")
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
     parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
@@ -1983,6 +2000,9 @@ def main():
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
             check_context_help(page)
+            if args.png_only:
+                pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
+                return
             if args.proof_only:
                 proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose,
                                configure=configure, screenshot=args.screenshot)
