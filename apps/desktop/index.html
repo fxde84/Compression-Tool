@@ -31,7 +31,7 @@
           </fieldset>
           <div class="drop-empty">
             <span class="folder" aria-hidden="true"></span>
-            <strong>Bilder, Audiodateien, ein Video, Ordner oder ZIP hier ablegen</strong>
+            <strong>Bilder, Audiodateien, Videos, Ordner oder ZIP hier ablegen</strong>
             <p>Im Explorer kopierte Dateien mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
           </div>
           <section id="source-list" aria-label="Quelldateien" hidden>
@@ -431,6 +431,59 @@
         <button id="video-action" class="primary" disabled>Export prüfen</button>
       </footer>
     </dialog>
+    <dialog id="video-batch" aria-labelledby="video-batch-title">
+      <header class="compare-heading">
+        <h2 id="video-batch-title">Video-Stapelexport</h2>
+        <button id="video-batch-close" autofocus>Schließen</button>
+      </header>
+      <div class="video-body">
+        <fieldset id="video-batch-settings" aria-label="Stapeleinstellungen">
+          <div class="batch-options">
+            <label>Ausgabeprofil
+              <select id="video-batch-profile">
+                <option value="mp4">MP4 · H.264 / AAC</option>
+                <option value="webm">WebM · VP9 / Opus</option>
+              </select>
+            </label>
+            <div>
+              <label for="video-batch-output">Gemeinsamer Zielordner</label>
+              <div class="input-group">
+                <input id="video-batch-output" spellcheck="false" autocomplete="off" />
+                <button id="video-batch-browse">Wählen …</button>
+              </div>
+            </div>
+          </div>
+          <label for="video-batch-limit">Uploadlimit für alle Aufnahmen in MB</label>
+          <div class="input-group batch-limit-all">
+            <input id="video-batch-limit" aria-describedby="video-batch-limit-hint video-batch-limit-error" inputmode="decimal" placeholder="Ohne Limit" autocomplete="off" />
+            <button id="video-batch-apply-limit">Für alle übernehmen</button>
+          </div>
+          <p id="video-batch-limit-error" class="batch-result" data-error hidden>Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.</p>
+          <p id="video-batch-limit-hint" class="video-note">1 MB entspricht 1.000.000 Byte. Du kannst das Limit pro Aufnahme ändern.</p>
+          <ul id="video-batch-rows" aria-label="Aufnahmen und Exportergebnisse"></ul>
+        </fieldset>
+      </div>
+      <footer>
+        <div class="batch-progress">
+          <p id="video-batch-status" role="status"></p>
+          <progress id="video-batch-progress" aria-label="Fortschritt im Stapel" hidden></progress>
+        </div>
+        <button id="video-batch-cancel" hidden>Abbrechen</button>
+        <button id="video-batch-action" class="primary" disabled>Stapel prüfen</button>
+      </footer>
+    </dialog>
+    <template id="video-batch-row">
+      <li>
+        <label class="batch-heading"><input type="checkbox" class="batch-include" checked /><strong class="batch-name"></strong></label>
+        <p class="video-note batch-source"></p>
+        <div class="batch-controls" role="group">
+          <label>Tonspur <select class="batch-track"></select></label>
+          <label>Uploadlimit in MB <input class="batch-limit" inputmode="decimal" placeholder="Ohne Limit" autocomplete="off" /></label>
+        </div>
+        <p class="batch-destination video-note"></p>
+        <p class="batch-result"></p>
+      </li>
+    </template>
     <dialog id="delivery-review" aria-labelledby="delivery-title">
       <header class="compare-heading">
         <h2 id="delivery-title">Lieferprüfung und Reparaturplan</h2>

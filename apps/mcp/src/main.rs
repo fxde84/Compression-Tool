@@ -55,6 +55,31 @@ struct AudioTarget {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct VideoBatchItem {
+    /// Recording path relative to the source root.
+    source: PathBuf,
+    /// Absolute stream index from inspect_video for this recording.
+    audio_stream_index: Option<u32>,
+    /// Maximum total bytes for this recording's finished file.
+    #[schemars(range(min = 1))]
+    max_bytes: Option<u64>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoBatchArgs {
+    /// Destination folder relative to the configured output root. Use "." for the root itself.
+    output_root: PathBuf,
+    /// Common output container.
+    #[schemars(with = "String", extend("enum" = ["mp4", "webm"]))]
+    format: compression_core::video::batch::Format,
+    /// Recordings in export order, with their individual audio track and upload limit.
+    #[schemars(length(min = 1))]
+    items: Vec<VideoBatchItem>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PlanArgs {
     /// CLI recipe object, with schema_version 1 and a non-empty outputs array.
     #[schemars(extend("required" = ["schema_version", "outputs"], "properties" = {
@@ -200,6 +225,17 @@ impl CompressionServer {
     }
 
     #[tool(
+        description = "Plan a batch of OBS recordings as MP4 or WebM, with per-recording audio stream selection and maximum file size. Review each row's plan or error before run_job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn plan_video_batch(
+        &self,
+        Parameters(args): Parameters<VideoBatchArgs>,
+    ) -> CallToolResult {
+        self.execute(move |jobs| jobs.plan_video_batch(args)).await
+    }
+
+    #[tool(
         description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, matching outputs, reasons for variants excluded by recipe conditions, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch. delivery_mode=record creates a manifest on export. delivery_mode=check reads that manifest and previews repairs. Review the repair rows before run_job."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
@@ -280,7 +316,7 @@ impl ServerHandler for CompressionServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
-            .with_instructions("Plan image exports with plan_job, video exports with plan_video and audio exports with plan_audio. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
+            .with_instructions("Plan image exports with plan_job, video exports with plan_video or plan_video_batch and audio exports with plan_audio. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
     }
 }
 

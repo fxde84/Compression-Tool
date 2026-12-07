@@ -911,7 +911,7 @@ progress {
 .compare-unavailable, .trial-unavailable {
   margin-top: 6px;
 }
-#image-comparison, #video-export, #audio-export {
+#image-comparison, #video-export, #video-batch, #audio-export {
   width: min(1120px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
   overflow: auto;
@@ -921,7 +921,7 @@ progress {
   border-radius: 12px;
   box-shadow: 0 16px 60px #10231b38;
 }
-#image-comparison::backdrop, #video-export::backdrop, #audio-export::backdrop {
+#image-comparison::backdrop, #video-export::backdrop, #video-batch::backdrop, #audio-export::backdrop {
   background: #14251ec2;
 }
 .compare-heading, .compare-controls {
@@ -1000,6 +1000,54 @@ progress {
   display: block;
   margin-top: 3px;
   color: var(--muted);
+}
+#video-batch[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(810px, calc(100vw - 32px));
+}
+#video-batch .video-body {
+  min-height: 0;
+  overflow: auto;
+}
+.batch-options, .batch-controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(220px, 2fr);
+  gap: 12px;
+}
+.batch-options label, .batch-controls label { margin-top: 0; }
+.batch-controls { grid-template-columns: minmax(160px, 2fr) minmax(110px, 1fr); }
+.batch-limit-all { max-width: 380px; }
+#video-batch button { white-space: nowrap; }
+#video-batch-rows {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  margin: 18px 0 0;
+  list-style: none;
+}
+#video-batch-rows li {
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  padding: 12px;
+}
+#video-batch-rows .batch-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+.batch-heading input { width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+.batch-source { margin-bottom: 10px; }
+.batch-progress { flex: 1; min-width: 0; }
+.batch-progress progress { display: block; width: 100%; margin-top: 5px; }
+.batch-result, #video-batch-status { font-size: 13px; overflow-wrap: anywhere; }
+.batch-result { margin-top: 6px; font-variant-numeric: tabular-nums; }
+.batch-result[data-error], #video-batch-status[data-error] { color: #983f34; }
+@media (max-width: 580px) {
+  .batch-options, .batch-controls { grid-template-columns: 1fr; }
+  #video-batch footer { flex-wrap: wrap; }
+  .batch-progress { flex-basis: 100%; }
 }
 .compare-controls {
   flex-wrap: wrap;

@@ -23,6 +23,7 @@ enum SavedPlan {
     Batch(JobPlan),
     Video(video::VideoPlan),
     Audio(audio::AudioPlan),
+    VideoBatch(video::batch::Plan),
 }
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -161,6 +162,14 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
             match saved {
                 SavedPlan::Video(plan) => Ok(serde_json::to_value(video::run(&plan, &CANCELLED)?)?),
                 SavedPlan::Audio(plan) => Ok(serde_json::to_value(audio::run(&plan, &CANCELLED)?)?),
+                SavedPlan::VideoBatch(plan) => {
+                    ensure!(
+                        !explicit_limits,
+                        "--threads und --ram-mib erfordern einen Bildstapel"
+                    );
+                    handle_interrupt()?;
+                    run_video_batch(&plan, progress)
+                }
                 SavedPlan::Single(plan) => {
                     ensure!(!progress, "--progress erfordert einen Stapelplan");
                     ensure!(
@@ -286,12 +295,65 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     }
 }
 
-const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE (ZIEL.mp4|ZIEL.webm) [--audio-stream INDEX] [--max-bytes N]\ncompression-tool run --plan VIDEOPLAN.json";
+const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE (ZIEL.mp4|ZIEL.webm) [--audio-stream INDEX] [--max-bytes N]\ncompression-tool video plan|run --batch AUFTRAG.json [--progress bei run]\ncompression-tool run --plan VIDEOPLAN.json [--progress bei Stapelplänen]";
+
+fn run_video_batch(plan: &video::batch::Plan, progress: bool) -> Result<Value> {
+    let report = video::batch::run(plan, &CANCELLED, |index, row| {
+        if progress {
+            let item = &plan.items[index];
+            let status = row.map_or("started", |row| row.status.as_str());
+            let event = json!({"schema_version":1, "index":index + 1, "total":plan.items.len(), "source":item.source,
+                "destination":item.destination, "status":status});
+            let mut err = io::stderr().lock();
+            if serde_json::to_writer(&mut err, &event).is_ok() {
+                let _ = writeln!(err);
+            }
+        }
+    })?;
+    Ok(serde_json::to_value(report)?)
+}
+
+fn video_batch(action: &OsString, path: &Path, options: &[OsString]) -> Result<Value> {
+    let progress = progress_option(options)?;
+    ensure!(action == "run" || !progress, "--progress erfordert run");
+    let path = std::path::absolute(path)?;
+    let base = path.parent().context("Auftragsordner fehlt")?;
+    let file = std::fs::File::open(&path).context("Videostapeldatei öffnen")?;
+    let mut request: video::batch::Request =
+        serde_json::from_reader(file).context("Videostapeldatei lesen")?;
+    ensure!(
+        !request.output_root.as_os_str().is_empty(),
+        "Bitte einen Zielordner wählen"
+    );
+    for item in &mut request.items {
+        item.source = base.join(&item.source);
+    }
+    request.output_root = base.join(&request.output_root);
+    handle_interrupt()?;
+    let planned = video::batch::plan(&request, &CANCELLED);
+    if CANCELLED.load(Ordering::Relaxed) {
+        return Ok(
+            json!({"schema_version":1,"kind":"video_batch","status":"cancelled",
+            "phase":"planning","items":[]}),
+        );
+    }
+    let plan = planned?;
+    if action == "plan" {
+        Ok(serde_json::to_value(plan)?)
+    } else {
+        run_video_batch(&plan, progress)
+    }
+}
 
 fn video_command(args: &[OsString]) -> Result<Value> {
     match args {
         [action, source] if action == "inspect" => {
             Ok(serde_json::to_value(video::inspect(Path::new(source))?)?)
+        }
+        [action, flag, path, options @ ..]
+            if (action == "plan" || action == "run") && flag == "--batch" =>
+        {
+            video_batch(action, Path::new(path), options)
         }
         [action, source, destination, options @ ..] if action == "plan" || action == "run" => {
             let mut audio_stream = None;
@@ -389,7 +451,7 @@ fn main() -> ExitCode {
         Ok(value) => {
             let code = match value["status"].as_str() {
                 Some("cancelled") => ExitCode::from(130),
-                Some("partial" | "error" | "byte_limit_unmet") => ExitCode::FAILURE,
+                Some("partial" | "failed" | "error" | "byte_limit_unmet") => ExitCode::FAILURE,
                 _ => ExitCode::SUCCESS,
             };
             (value, code)

@@ -1,6 +1,6 @@
 # Compression-Tool
 
-Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln, zum Komprimieren und Umwandeln von Audiodateien sowie zum Export einzelner OBS-Aufnahmen als MP4 oder WebM. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern.
+Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln, zum Komprimieren und Umwandeln von Audiodateien sowie zum Einzel- und Stapelexport von OBS-Aufnahmen als MP4 oder WebM. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern.
 
 ## Projektstand
 
@@ -29,6 +29,13 @@ FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. Der Export übernimmt di
 5. Die App schlägt eine separate Zieldatei mit `-web.webm` oder `-web.mp4` vor. **Export prüfen** und anschließend **WebM exportieren** bzw. **MP4 exportieren** anklicken. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
 
 Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. WebM nutzt libvpx-vp9 und libopus, MP4 nutzt libx264 oder libopenh264 und AAC. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-oder-webm-aus-einer-obs-aufnahme-erzeugen)
+
+## Mehrere OBS-Aufnahmen auf einmal exportieren
+
+1. Mehrere MP4- oder MKV-Aufnahmen gemeinsam ins Fenster ziehen oder in der Dateiauswahl markieren. Im Stapeldialog **MP4** oder **WebM** und den gemeinsamen Zielordner wählen.
+2. Pro Aufnahme die gewünschte Tonspur und bei Bedarf das **Uploadlimit in MB** wählen. Für dasselbe Limit bei mehreren Dateien lässt sich ein Wert auf alle Zeilen übertragen und anschließend einzeln anpassen. Ein leeres Limit verwendet das Standardprofil.
+3. **Stapel prüfen** anklicken. Die Vorschau zeigt für jede Aufnahme den Zielnamen, beispielsweise `Stream-web.mp4`. Bereits belegte Ziele werden übersprungen. Würden zwei Aufnahmen denselben Namen erhalten, meldet die Vorschau den Konflikt für beide.
+4. **MP4 exportieren** bzw. **WebM exportieren** startet die Verarbeitung. Jede fertige Aufnahme erhält einen eigenen Größenvergleich. Fehler und verfehlte Limits werden bei der betroffenen Aufnahme angezeigt. Ein Abbruch beendet die weitere Verarbeitung und erhält die bereits fertig exportierten Dateien.
 
 ## Photoshop-Datei als WebP exportieren
 
@@ -176,7 +183,7 @@ python -m pip install Pillow==13.0.0 playwright==1.58.0
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
 ```
 
-Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft beide OBS-Ausgabeformate samt Tonspurwahl und Größenvergleich.
+Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft Einzel- und Stapelexport mit beiden Formaten, Tonspurwahl, Dateilimits und Größenvergleich.
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 
@@ -274,6 +281,7 @@ Der OBS-Test verarbeitet die mitgelieferte zweispurige Hybrid-MP4 offline mit FF
 
 ```sh
 python tests/integration/video_cli.py target/release/compression-tool.exe target/release/compression-mcp.exe
+python tests/integration/video_batch.py target/release/compression-tool.exe target/release/compression-mcp.exe
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe --obs-video-only
 python tests/integration/audio_cli.py target/release/compression-tool.exe target/release/compression-mcp.exe
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe --audio-only

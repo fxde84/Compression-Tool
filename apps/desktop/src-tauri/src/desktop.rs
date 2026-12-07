@@ -29,6 +29,7 @@ struct Session {
     preview: Option<JobPlan>,
     video_id: u64,
     video_plan: Option<compression_core::video::VideoPlan>,
+    video_batch_plan: Option<compression_core::video::batch::Plan>,
     audio_id: u64,
     audio_plans: Vec<(usize, compression_core::audio::AudioPlan)>,
     comparisons: Vec<Result<ComparisonPair, &'static str>>,
@@ -50,6 +51,7 @@ impl Session {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         self.video_plan = None;
+        self.video_batch_plan = None;
         self.audio_plans.clear();
         self.active = Some(cancel.clone());
         Ok(cancel)
@@ -288,6 +290,24 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
     if paths.is_empty() {
         return Err("Bitte mindestens eine Quelle wählen.".into());
     }
+    let videos = paths
+        .iter()
+        .filter(|path| {
+            path.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("mkv")
+            }) && !path.is_dir()
+        })
+        .count();
+    if videos > 0 {
+        return if videos == paths.len() {
+            Ok(json!("video"))
+        } else {
+            Err(
+                "Bitte für den Videoexport ausschließlich MP4- oder MKV-Aufnahmen auswählen."
+                    .into(),
+            )
+        };
+    }
     let mut images = Vec::with_capacity(paths.len());
     let mut has_audio = false;
     for path in &paths {
@@ -302,17 +322,6 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
                 Ok(json!("container"))
             } else {
                 Err("Bitte einen Ordner oder ein ZIP einzeln öffnen.".into())
-            };
-        }
-        if info.is_file()
-            && path.extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("mkv")
-            })
-        {
-            return if paths.len() == 1 {
-                Ok(json!("video"))
-            } else {
-                Err("Für den Videoexport bitte genau eine Aufnahme wählen.".into())
             };
         }
         if info.is_file() && compression_core::audio::is_audio_path(path) {
@@ -726,7 +735,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, audio_export::plan_audio, audio_export::export_audio, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::inspect_video_batch, video_export::plan_video, video_export::export_video, video_export::plan_video_batch, video_export::export_video_batch, audio_export::plan_audio, audio_export::export_audio, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }
