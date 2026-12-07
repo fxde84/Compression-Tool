@@ -190,7 +190,10 @@ def bench(cli, root, repetitions, catalog_icons):
                 actual, chunks = raster(path)
                 if not np.array_equal(actual, ref) or chunks != metadata:
                     raise ValueError(f"Pixels or ancillary metadata changed: {group}/{preset}/{source.name}")
-                outputs[preset] = {"bytes": path.stat().st_size, "sha256": hashes[group, preset, source.name]}
+                with path.open("rb") as encoded:
+                    header = encoded.read(26)
+                outputs[preset] = {"bytes": path.stat().st_size, "sha256": hashes[group, preset, source.name],
+                                   "png_bit_depth": header[24], "png_color_type": header[25]}
             if outputs["adaptive"]["bytes"] > outputs["fast"]["bytes"]:
                 raise ValueError(f"Adaptive discarded a smaller fast candidate: {source.name}")
             data = source.read_bytes()

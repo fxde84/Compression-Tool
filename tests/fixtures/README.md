@@ -34,3 +34,11 @@ Der HEIC-Test erzeugt seine Orientierungs-, Farbprofil-, Transparenz- und Kachel
 ```sh
 python tests/integration/heic_cli.py target/release/compression-tool.exe --camera-samples IMG_5195.HEIC iphone_13_pro_max.HEIC
 ```
+
+## Prüfbogen der Windows-App
+
+`pruefbogen-windows.png` zeigt den Prüfbogen mit den generierten Testbildern aus `desktop_proof.py`. Der PNG-Vergleich verwendet die gespeicherte Aufnahme als feste Bildschirmreferenz. Mit der gebauten Windows-App lässt sich die Ansicht erneut aufnehmen.
+
+```powershell
+python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe --proof-only --screenshot target/pruefbogen-windows.png
+```
