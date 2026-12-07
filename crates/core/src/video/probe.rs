@@ -1,7 +1,8 @@
-use super::{AudioTrack, Profile, VideoSource};
-use crate::media::{command, execute};
+use super::{AudioTrack, Profile, VideoSource, track_names};
+use crate::media::{check_cancel, command, execute};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -105,6 +106,7 @@ struct Format {
 #[derive(Deserialize)]
 struct Stream {
     index: u32,
+    id: Option<String>,
     codec_type: String,
     codec_name: Option<String>,
     width: Option<u32>,
@@ -129,6 +131,48 @@ struct Tags {
     name: Option<String>,
     handler_name: Option<String>,
     language: Option<String>,
+}
+
+impl Tags {
+    fn track_name(&self) -> Option<&str> {
+        [&self.title, &self.name]
+            .into_iter()
+            .filter_map(|value| value.as_deref())
+            .find(|name| !name.trim().is_empty())
+    }
+}
+
+impl Stream {
+    fn mp4_track_id(&self) -> Option<u32> {
+        let id = self.id.as_deref()?;
+        if let Some(hex) = id.strip_prefix("0x") {
+            u32::from_str_radix(hex, 16).ok()
+        } else {
+            id.parse().ok()
+        }
+    }
+
+    fn audio_track(&self, names: &BTreeMap<u32, String>) -> AudioTrack {
+        let title = self
+            .tags
+            .track_name()
+            .or_else(|| names.get(&self.mp4_track_id()?).map(String::as_str))
+            .or_else(|| {
+                self.tags.handler_name.as_deref().filter(|name| {
+                    !name.trim().is_empty()
+                        && !matches!(
+                            *name,
+                            "OBS Audio Handler" | "SoundHandler" | "Core Media Audio"
+                        )
+                })
+            });
+        AudioTrack {
+            index: self.index,
+            codec: self.codec_name.clone().unwrap_or_else(|| "unknown".into()),
+            title: title.map(str::to_owned),
+            language: self.tags.language.clone(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -185,7 +229,7 @@ fn inspect_media(path: &Path, output: Option<Profile>, cancel: &AtomicBool) -> R
     };
     let mut cmd = command("ffprobe")?;
     cmd.args(["-v", "error", "-of", "json", "-show_entries",
-        "format=duration:stream=index,codec_type,codec_name,width,height,pix_fmt,r_frame_rate,avg_frame_rate,color_transfer,color_primaries,field_order,sample_aspect_ratio:stream_tags=title,name,handler_name,language:stream_disposition=attached_pic:stream_side_data=side_data_type"]);
+        "format=duration:stream=index,id,codec_type,codec_name,width,height,pix_fmt,r_frame_rate,avg_frame_rate,color_transfer,color_primaries,field_order,sample_aspect_ratio:stream_tags=title,name,handler_name,language:stream_disposition=attached_pic:stream_side_data=side_data_type"]);
     container.input(&mut cmd, &path);
     let probe: Description = serde_json::from_slice(&execute(&mut cmd, cancel)?)
         .context("FFprobe-Spurinformationen lesen")?;
@@ -263,29 +307,20 @@ fn inspect_media(path: &Path, output: Option<Profile>, cancel: &AtomicBool) -> R
             "Die Aufnahme weist wechselnde Bildraten auf. Dieses Profil unterstützt konstante Bildraten"
         );
     }
-    let audio_tracks = probe
-        .streams
-        .iter()
-        .filter(|s| s.codec_type == "audio")
-        .map(|s| AudioTrack {
-            index: s.index,
-            codec: s.codec_name.clone().unwrap_or_else(|| "unknown".into()),
-            title: s
-                .tags
-                .title
-                .clone()
-                .or_else(|| s.tags.name.clone())
-                .or_else(|| {
-                    s.tags.handler_name.clone().filter(|n| {
-                        !matches!(
-                            n.as_str(),
-                            "OBS Audio Handler" | "SoundHandler" | "Core Media Audio"
-                        )
-                    })
-                }),
-            language: s.tags.language.clone(),
-        })
-        .collect();
+    let audio = probe.streams.iter().filter(|s| s.codec_type == "audio");
+    let mut names = BTreeMap::new();
+    if output.is_none()
+        && container == Container::Mp4
+        && audio
+            .clone()
+            .any(|s| s.tags.track_name().is_none() && s.mp4_track_id().is_some())
+    {
+        // Older MOV demuxers expose the track ID but omit OBS's per-track name.
+        // Optional metadata must not prevent a playable recording from opening.
+        names = track_names::read(&path, cancel).unwrap_or_default();
+        check_cancel(cancel)?;
+    }
+    let audio_tracks = audio.map(|stream| stream.audio_track(&names)).collect();
     let omitted_streams = probe
         .streams
         .iter()
@@ -321,7 +356,35 @@ fn inspect_media(path: &Path, output: Option<Profile>, cancel: &AtomicBool) -> R
 
 #[cfg(test)]
 mod tests {
-    use super::has_webm_doctype;
+    use super::{Stream, has_webm_doctype};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn resolves_audio_titles_by_container_id_and_preserves_probe_metadata() {
+        let names = BTreeMap::from([(1, "Andere Spur".into()), (42, "Mikrofon".into())]);
+        let mut stream: Stream = serde_json::from_value(json!({
+            "index": 1, "id": "0x2a", "codec_type": "audio", "codec_name": "aac",
+            "disposition": {"attached_pic": 0},
+            "tags": {"handler_name": "OBS Audio Handler"}
+        }))
+        .unwrap();
+        let track = stream.audio_track(&names);
+        assert_eq!(track.index, 1);
+        assert_eq!(track.title.as_deref(), Some("Mikrofon"));
+
+        stream.tags.name = Some("Name aus FFprobe".into());
+        assert_eq!(stream.audio_track(&names).title, stream.tags.name);
+        stream.tags.title = Some("Gesetzter Titel".into());
+        assert_eq!(stream.audio_track(&names).title, stream.tags.title);
+
+        stream.id = None;
+        stream.tags.name = None;
+        stream.tags.title = None;
+        assert_eq!(stream.audio_track(&names).title, None);
+        stream.tags.handler_name = Some("Kommentar".into());
+        assert_eq!(stream.audio_track(&names).title, stream.tags.handler_name);
+    }
 
     #[test]
     fn checks_the_ebml_doctype_element() {

@@ -152,6 +152,18 @@ def test_cli(binary, source, output):
     plan = cli(binary, "video", "plan", clip, dest, "--audio-stream", "2")
     assert plan["kind"] == "video_mp4" and plan["audio_stream_index"] == 2
     saved = output / "plan.json"
+    # Reopen a plan from an older probe that only exposed an absent title or a handler name.
+    game, mic = plan["source"]["audio_tracks"]
+    game["title"] = None
+    mic["title"] = "OBS Audio"
+    saved.write_text(json.dumps({**plan, "source_sha256": "0" * 64}), encoding="utf-8")
+    cli(binary, "run", "--plan", saved, success=False)
+    assert not dest.exists()
+    changed_tracks = [{**game, "index": 9}, mic]
+    changed_source = {**plan["source"], "audio_tracks": changed_tracks}
+    saved.write_text(json.dumps({**plan, "source": changed_source}), encoding="utf-8")
+    cli(binary, "run", "--plan", saved, success=False)
+    assert not dest.exists()
     saved.write_text(json.dumps(plan), encoding="utf-8")
     report = cli(binary, "run", "--plan", saved)
     sizes(report, clip, dest)

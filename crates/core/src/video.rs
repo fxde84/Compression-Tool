@@ -1,5 +1,6 @@
 //! Single-file MP4 and WebM web exports. Video data stays on disk throughout planning and encoding.
 mod probe;
+mod track_names;
 
 use crate::media::{
     Cancelled, check_cancel, command, destination_exists, encoder_list, execute, fingerprint,
@@ -505,7 +506,16 @@ fn run_checked(plan: &VideoPlan, cancel: &AtomicBool) -> Result<VideoReport> {
         "Videoplan enthält relative Pfade"
     );
     check_cancel(cancel)?;
-    let source = inspect_file(&plan.source.path, cancel)?;
+    let mut source = inspect_file(&plan.source.path, cancel)?;
+    // Older probes sometimes reported the handler name or no title. Display names
+    // do not select a stream; validate its index, codec and all other source data.
+    for (current, saved) in source
+        .audio_tracks
+        .iter_mut()
+        .zip(&plan.source.audio_tracks)
+    {
+        current.title.clone_from(&saved.title);
+    }
     ensure!(
         source == plan.source && fingerprint(&source.path, cancel)? == plan.source_sha256,
         "Die Aufnahme wurde seit der Planung geändert. Bitte neu planen."
