@@ -36,6 +36,7 @@ interface PlanRow {
   resize?: {
     output_width: number; output_height: number; settings: { resampling: string };
     exif_orientation?: number; applied_orientation?: number;
+    series_crop?: { x: number; y: number; width: number; height: number; padding: number; empty: boolean };
   };
   copyright?: CopyrightChange;
 }
@@ -328,7 +329,7 @@ function resetView() {
   el("view-title").textContent = "Exportvorschau";
   el("summary").textContent = "Vorschau ausstehend";
   el("count").textContent = "";
-  for (const id of ["content", "actions", "base", "performance-preview", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
+  for (const id of ["content", "actions", "base", "performance-preview", "series-crop-preview", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
   el("delivery-saved").hidden = true;
   el("report-path").textContent = "";
   el("completion-status").textContent = "";
@@ -710,6 +711,8 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   el("content").hidden = false;
   table.closest("table")!.hidden = !hasOutputs;
   const rows = document.createDocumentFragment();
+  const cropInfo = el("series-crop-preview");
+  cropInfo.hidden = true;
   const actions = new Set<string>();
   for (const [index, group] of view.plan.inputs.entries()) {
     const first = group.outputs[0];
@@ -730,6 +733,13 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
         names.append(part("small", "Limit " + bytes(p.max_bytes) + " · Qualität " + range, "byte-limit-plan"));
       }
       if (p === first) names.append(part("small", "Geschätzter RAM je Quelle · " + mib(group.estimated_ram_bytes), "estimated-ram"));
+      const crop = p.resize?.series_crop;
+      if (crop && cropInfo.hidden) {
+        const width = crop.width + 2 * crop.padding, height = crop.height + 2 * crop.padding;
+        cropInfo.textContent = `Gemeinsamer Zuschnitt · Motivrahmen ${crop.width} × ${crop.height} px ab x=${crop.x}, y=${crop.y} · ${crop.padding} px Rand je Seite · ${width} × ${height} px vor dem Skalieren`;
+        cropInfo.hidden = false;
+      }
+      if (crop?.empty) names.append(part("small", "Vollständig transparente Quelle · gleicher Serienrahmen", "series-crop-empty"));
       if (p.resize) {
         const filter = resamplingFilters.get(p.resize.settings.resampling);
         if (filter) names.append(part("small", "Skalierungsfilter · " + filter, "resize-filter"));

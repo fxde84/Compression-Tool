@@ -248,6 +248,21 @@ Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
 
+### Gemeinsamer Zuschnitt für Icon-Serien
+
+Der optionale Rezeptschritt `"series_crop": {"padding": 2}` gilt für die ausgewählten, aufeinander ausgerichteten statischen PNG-Master eines Auftrags. Sie müssen in sichtbarer Ausrichtung dieselben Abmessungen haben. Die Planung bildet das kleinste Rechteck, das über alle ausgewählten Master hinweg jeden Pixel mit Alpha größer null enthält. Das gilt auch für Alpha 1 von 65.535 und für Transparenz in Paletten. Ein deckender Master belegt mit seiner gesamten Fläche den Rahmen.
+
+Alle bearbeiteten Varianten kopieren denselben Ausschnitt und erhalten auf jeder Seite den eingestellten transparenten Rand. Ein Motiv am äußeren Bildrand bekommt den vollen Rand. Die Einheit ist ein Quellpixel vor der anschließenden Skalierung. Bei `padding: 0` bleibt nur der gemeinsame Motivrahmen. Eine vollständig transparente Variante erhält denselben Rahmen und wird als leer ausgewiesen. Eine ausschließlich transparente Serie hat keinen Motivrahmen und wird bei der Planung gemeldet. Die normalen Grenzen für Rastergröße und RAM gelten auch für den Rand.
+
+Die Vorschau listet für jede zugeschnittene Ausgabe unter `resize.series_crop` die linke obere Ecke `x`, `y`, `width`, `height` des Motivrahmens, den Rand `padding` und die Leerkennzeichnung `empty`. Die Felder `output_width` und `output_height` enthalten die fertigen Maße. Die Bildauswahl bestimmt den Rahmen vor den Bedingungen der einzelnen Ausgabevarianten. Eine Variante mit `copy_original` liefert eine bytegleiche Masterkopie. Der gleiche Rezeptschritt ist in der Windows-App, über die CLI und mit MCP `plan_job` nutzbar.
+
+```powershell
+compression-tool plan --recipe examples/icon-serienzuschnitt.json --input Icons.zip --output Lieferung
+compression-tool run --recipe examples/icon-serienzuschnitt.json --input Icons.zip --output Lieferung
+```
+
+[Beispielrezept](../examples/icon-serienzuschnitt.json) · [Pixelprüfung für Ordner und ZIP](../tests/integration/series_crop.py)
+
 ### Bedingungen pro Rezeptvariante
 
 Ein optionales Objekt `outputs[].when` prüft die Eigenschaften der jeweiligen Quelle vor der Ausgabeplanung. Alle eingetragenen Bedingungen müssen zutreffen. Ein Rezept ohne `when` verarbeitet weiterhin alle ausgewählten Quellen.

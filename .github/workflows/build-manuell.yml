@@ -49,6 +49,8 @@ jobs:
         run: python tests/integration/mcp_large_report.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Verbindliche Dateigrößen für JPEG und WebP über CLI und MCP prüfen
         run: python tests/integration/byte_limit.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Gemeinsamen Serienzuschnitt mit Ordner und ZIP pixelgenau prüfen
+        run: python tests/integration/series_crop.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Rezeptbedingungen mit Ordner und ZIP über CLI und MCP prüfen
         run: python tests/integration/variant_conditions.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Icon-Katalog-Test mit 16 Ausgaben und gezieltem Nachtrag über MCP und CLI

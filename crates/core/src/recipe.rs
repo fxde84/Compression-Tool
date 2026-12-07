@@ -40,12 +40,18 @@ pub struct Recipe {
     pub outputs: Vec<Variant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copyright: Option<crate::CopyrightEdit>,
+    // Append optional fields to preserve positionally encoded schema-v1 data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_crop: Option<crate::SeriesCropSettings>,
 }
 
 impl Recipe {
     fn output_templates(&self, output: &Path) -> Result<Vec<(PathBuf, Arc<Template>)>> {
         ensure!(self.schema_version == 1, "Unbekannte Rezeptversion");
         ensure!(!self.outputs.is_empty(), "Rezept enthält keine Ausgaben");
+        if let Some(crop) = self.series_crop {
+            crop.validate()?;
+        }
         if let Some(edit) = &self.copyright {
             edit.validate()?;
         }
@@ -1197,6 +1203,9 @@ fn plan_recipe_with_clock(
             let source_format = format_family(&src_ext);
             let target_format = format_family(&dest_ext);
             let resize = variant.resize.or_else(|| {
+                if recipe.series_crop.is_some() && !variant.copy_original {
+                    return Some(ResizeSettings::original_size());
+                }
                 (source_format != target_format
                     && source_format != "jxl"
                     && !(source_format == "jpg" && target_format == "jxl"))
@@ -1228,7 +1237,14 @@ fn plan_recipe_with_clock(
             outputs,
         });
     }
-    job::plan_inputs(inputs, Path::new(""), cancelled, Some(root), on_blocked)
+    job::plan_inputs(
+        inputs,
+        Path::new(""),
+        cancelled,
+        Some(root),
+        recipe.series_crop,
+        on_blocked,
+    )
 }
 
 #[cfg(test)]

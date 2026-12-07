@@ -21,6 +21,7 @@ pub use estimate::SizeEstimate;
 mod preview;
 pub use preview::{PreviewImages, VariantPreview};
 mod scheduler;
+pub(crate) mod series_crop;
 use scheduler::{JobUsage, Reservation};
 
 #[derive(Deserialize)]
@@ -424,7 +425,7 @@ pub fn plan_job_cancellable(
             outputs: input.outputs.into_iter().map(|o| (o, None)).collect(),
         })
         .collect();
-    plan_inputs(inputs, base, cancelled, None, |_| {})
+    plan_inputs(inputs, base, cancelled, None, None, |_| {})
 }
 
 pub(crate) fn plan_inputs(
@@ -432,6 +433,7 @@ pub(crate) fn plan_inputs(
     base: &Path,
     cancelled: &AtomicBool,
     output_root: Option<PathBuf>,
+    series_settings: Option<crate::SeriesCropSettings>,
     mut on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
     scheduler::check_entry()?;
@@ -471,8 +473,19 @@ pub(crate) fn plan_inputs(
     let mut omitted_variants = Vec::new();
     let options = PerformanceOptions::current()?;
     let limits = PerformanceLimits::for_plan(options)?;
+    let series = match series_settings {
+        Some(settings) => {
+            let Some(series) = series_crop::analyze(&batch, settings, &limits, cancelled)? else {
+                return Ok(None);
+            };
+            Some(series)
+        }
+        None => None,
+    };
     let mut weights = Vec::with_capacity(batch.len());
-    for mut input in batch {
+    for (index, mut input) in batch.into_iter().enumerate() {
+        let crop_member = series.as_ref().map(|members| &members[index]);
+        let frame = crop_member.map(|member| member.frame);
         // The size of an unplanned raster is not known when opening the source.
         // Reserve the budget exclusively for this preflight before reading it.
         let Some(_reservation) =
@@ -486,6 +499,12 @@ pub(crate) fn plan_inputs(
         let source = reader.byte_len(&source_path, member).and_then(|length| {
             limits.check_input(performance::estimate_read_bytes(length))?;
             let source = reader.read_sized(&source_path, member, Some(length.try_into()?))?;
+            if let Some(member) = crop_member {
+                ensure!(
+                    source.sha256 == member.source_sha256,
+                    "Quelle seit der Rahmenberechnung geändert. Serienzuschnitt neu planen"
+                );
+            }
             crate::recipe::conditions::apply(
                 &source,
                 &mut input.outputs,
@@ -526,6 +545,7 @@ pub(crate) fn plan_inputs(
             limits.check_input(performance::estimate_batch_planning_bytes(
                 &source.bytes,
                 &input.outputs,
+                frame,
             ))?;
             Ok(source)
         });
@@ -567,9 +587,14 @@ pub(crate) fn plan_inputs(
                     }
                 }
                 (Err(error), _, _) | (_, Err(error), Some(_)) => Err(anyhow::anyhow!("{error:#}")),
-                (Ok(source), Ok(Some(resize)), Some(settings)) => {
-                    resize.prepare(source, target, preset, output.quality, settings)
-                }
+                (Ok(source), Ok(Some(resize)), Some(settings)) => resize.prepare_with_crop(
+                    source,
+                    target,
+                    preset,
+                    output.quality,
+                    settings,
+                    frame,
+                ),
                 (Ok(source), _, None) => {
                     prepare_original(source, target, preset, output.quality).map(|(plan, _)| plan)
                 }
@@ -644,6 +669,7 @@ pub(crate) fn plan_inputs(
 }
 
 pub(crate) fn check_plan_paths(plan: &JobPlan) -> Result<HashMap<&Path, PathBuf>> {
+    series_crop::validate_planned(&plan.inputs)?;
     originals::validate_inputs(&plan.inputs)?;
     check_paths(
         plan.inputs.iter().flat_map(|input| {
@@ -696,12 +722,13 @@ fn encode_planned_output(
         run_original(source, actual, crate::Reference::CopyOriginal, publication)
     } else if let Some(resize) = &expected.resize {
         let resize_source = resize_source.context("Skalierungsquelle fehlt")?;
-        let actual = resize_source.prepare(
+        let actual = resize_source.prepare_with_crop(
             source,
             target,
             expected.preset,
             expected.quality,
             resize.settings,
+            resize.series_crop,
         )?;
         verify_plan(expected, &actual)?;
         resize_source.run(source, actual, publication)

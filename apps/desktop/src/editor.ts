@@ -54,6 +54,7 @@ interface RecipeDraft {
   name?: string | null;
   batch_title?: string | null;
   preserve_folders?: boolean;
+  series_crop?: { padding: number } | null;
   copyright?: { value: string; mode?: "fill_missing" | "replace" } | null;
   outputs: Variant[];
 }
@@ -117,6 +118,9 @@ export function createRecipeEditor(
   const name = byId<HTMLInputElement>("editor-name");
   const batchTitle = byId<HTMLInputElement>("editor-batch-title");
   const batchLabel = byId("editor-batch-label");
+  const cropEnabled = byId<HTMLInputElement>("editor-series-crop");
+  const cropPadding = byId<HTMLInputElement>("editor-series-padding");
+  const cropPaddingField = byId("editor-series-padding-field");
   const preserve = byId<HTMLInputElement>("editor-preserve");
   const useInputFolder = byId<HTMLInputElement>("editor-use-input-folder");
   const skipIfLarger = byId<HTMLInputElement>("editor-skip-if-larger");
@@ -193,6 +197,9 @@ export function createRecipeEditor(
 
   function validate() {
     let message = "";
+    if (draft.series_crop && !cropPadding.validity.valid) {
+      message = "Der Rand benötigt eine ganze Zahl zwischen 0 und 32.767 Quellpixeln.";
+    }
     if (draft.copyright && !draft.copyright.value.trim()) {
       message = "Bitte den Copyright-Vermerk für die ausgewählten Bilder eingeben.";
       byId<HTMLDetailsElement>("editor-advanced").open = true;
@@ -532,6 +539,9 @@ export function createRecipeEditor(
     name.value = draft.name ?? "";
     batchTitle.value = draft.batch_title ?? "";
     showBatchTitle();
+    cropEnabled.checked = !!draft.series_crop;
+    cropPaddingField.hidden = !draft.series_crop;
+    cropPadding.value = String(draft.series_crop?.padding ?? 0);
     preserve.checked = draft.preserve_folders ?? true;
     useInputFolder.checked = draft.use_input_folder ?? false;
     skipIfLarger.checked = draft.skip_if_larger ?? false;
@@ -627,6 +637,21 @@ export function createRecipeEditor(
   };
   batchTitle.onblur = showBatchTitle;
   bindNameTokens(name, byId<HTMLSelectElement>("name-token"));
+  cropEnabled.onchange = () => {
+    cropPaddingField.hidden = !cropEnabled.checked;
+    if (cropEnabled.checked) {
+      draft.series_crop = { padding: cropPadding.valueAsNumber };
+    } else {
+      delete draft.series_crop;
+    }
+    edited();
+  };
+  cropPadding.oninput = () => {
+    if (draft.series_crop) {
+      draft.series_crop.padding = cropPadding.valueAsNumber;
+      edited();
+    }
+  };
   preserve.onchange = () => { draft.preserve_folders = preserve.checked; edited(); };
   useInputFolder.onchange = () => { draft.use_input_folder = useInputFolder.checked; edited(); };
   skipIfLarger.onchange = () => { draft.skip_if_larger = skipIfLarger.checked; edited(); };

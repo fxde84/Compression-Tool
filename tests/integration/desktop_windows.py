@@ -1970,6 +1970,7 @@ def main():
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
     parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
     parser.add_argument("--png-only", action="store_true", help="Only test PNG preset selection, recipe round trips and export.")
+    parser.add_argument("--series-crop-only", action="store_true", help="Test shared series cropping for folder and ZIP.")
     parser.add_argument("--delivery-only", action="store_true", help="Only test delivery verification and selective repair.")
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
     parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
@@ -2003,6 +2004,10 @@ def main():
             check_context_help(page)
             if args.png_only:
                 pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
+                return
+            if args.series_crop_only:
+                from desktop_series_crop import exercise
+                exercise(page, process, args.cli.resolve(), root / "Serienzuschnitt", editor_dialog, preview)
                 return
             if args.delivery_only:
                 from desktop_delivery import exercise
@@ -2041,6 +2046,8 @@ def main():
             comparison.exercise(page, args.cli.resolve(), root / "Bildvergleich", choose=choose,
                                 drop_file=lambda path: native_files("windows_drop.ps1", process.pid, path))
             proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose, configure=configure)
+            from desktop_series_crop import exercise as check_series_crop
+            check_series_crop(page, process, args.cli.resolve(), root / "Serienzuschnitt", editor_dialog, preview)
             from desktop_delivery import exercise as check_delivery
             check_delivery(page, args.cli.resolve(), root / "Lieferprüfung", choose=choose, configure=configure)
             for name, zipped in [("Ordner", False), ("Archiv", True)]:

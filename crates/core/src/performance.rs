@@ -304,9 +304,17 @@ fn gif_planning_scratch(size: (u32, u32), settings: crate::ResizeSettings) -> u6
         .unwrap_or(0)
 }
 
+pub(crate) fn estimate_series_scan_bytes(data: &[u8]) -> u64 {
+    header_dimensions(data).map_or_else(
+        || estimate_read_bytes(data.len() as u64),
+        |(w, h)| source_weight(data.len() as u64, w, h),
+    )
+}
+
 pub(crate) fn estimate_batch_planning_bytes(
     data: &[u8],
     outputs: &[(crate::Output, Option<crate::recipe::PackName>)],
+    frame: Option<crate::SeriesCrop>,
 ) -> u64 {
     if outputs.iter().all(|(output, _)| output.copy_original) {
         return estimate_read_bytes(data.len() as u64);
@@ -314,7 +322,16 @@ pub(crate) fn estimate_batch_planning_bytes(
     let Some(size) = header_dimensions(data) else {
         return estimate_read_bytes(data.len() as u64);
     };
-    let base = source_weight(data.len() as u64, size.0, size.1);
+    let mut base = source_weight(data.len() as u64, size.0, size.1);
+    let working_size = if let Some(frame) = frame {
+        let Ok(canvas) = frame.canvas_size() else {
+            return u64::MAX;
+        };
+        base = base.saturating_add(pixels(canvas.0, canvas.1).saturating_mul(8));
+        canvas
+    } else {
+        size
+    };
     let scratch = outputs
         .iter()
         .filter_map(|(out, _)| {
@@ -322,7 +339,13 @@ pub(crate) fn estimate_batch_planning_bytes(
                 let settings = out.resize.or_else(|| {
                     crate::ResizeSettings::for_conversion(data, &out.destination, out.quality)
                 })?;
-                Some(gif_planning_scratch(size, settings))
+                let mut scratch = gif_planning_scratch(working_size, settings);
+                if frame.is_some() && settings.resampling != Resampling::Nearest {
+                    // A padded frame can dwarf the source; color conversion may build a full F32x4 plane.
+                    scratch = scratch
+                        .saturating_add(pixels(working_size.0, working_size.1).saturating_mul(16));
+                }
+                Some(scratch)
             } else {
                 None
             }
@@ -346,10 +369,28 @@ pub(crate) fn estimate_execution_bytes(data: &[u8], outputs: &[Plan]) -> Result<
                 "Plan und Bildkopf haben unterschiedliche Abmessungen. Auftrag neu planen"
             );
             if let Some(resize) = &plan.resize {
+                let working_size = if let Some(frame) = resize.series_crop {
+                    ensure!(
+                        frame.width > 0
+                            && frame.height > 0
+                            && frame
+                                .x
+                                .checked_add(frame.width)
+                                .is_some_and(|x| x <= plan.width)
+                            && frame
+                                .y
+                                .checked_add(frame.height)
+                                .is_some_and(|y| y <= plan.height),
+                        "Serienrahmen liegt außerhalb der Quelle. Auftrag neu planen"
+                    );
+                    frame.canvas_size()?
+                } else {
+                    (plan.width, plan.height)
+                };
                 ensure!(
                     resize
                         .settings
-                        .estimated_dimensions(plan.width, plan.height)
+                        .estimated_dimensions(working_size.0, working_size.1)
                         == Some((resize.output_width, resize.output_height)),
                     "Zielmaße stimmen nicht mit dem Rezept überein. Auftrag neu planen"
                 );
@@ -411,18 +452,30 @@ pub(crate) fn estimate_input_bytes(outputs: &[Plan]) -> u64 {
                 weight = weight.saturating_add(candidate.min(limit));
             }
             if let Some(resize) = &plan.resize {
+                let working_size = if let Some(frame) = resize.series_crop {
+                    let Ok(canvas) = frame.canvas_size() else {
+                        return u64::MAX;
+                    };
+                    let bytes_per_pixel = if resize.settings.resampling == Resampling::Nearest {
+                        8
+                    } else {
+                        24
+                    };
+                    weight = weight
+                        .saturating_add(pixels(canvas.0, canvas.1).saturating_mul(bytes_per_pixel));
+                    canvas
+                } else {
+                    (plan.width, plan.height)
+                };
                 weight = weight.saturating_add(filter_scratch(
-                    (plan.width, plan.height),
+                    working_size,
                     (w, h),
                     resize.settings.resampling,
                 ));
                 if let Some(timing) = &resize.gif_timing {
                     let palette_check =
                         source_weight(plan.input_bytes as u64, plan.width, plan.height)
-                            .saturating_add(gif_planning_scratch(
-                                (plan.width, plan.height),
-                                resize.settings,
-                            ));
+                            .saturating_add(gif_planning_scratch(working_size, resize.settings));
                     weight = weight.max(palette_check).saturating_add(
                         pixels(w, h)
                             .saturating_mul(timing.delays_cs.len() as u64)

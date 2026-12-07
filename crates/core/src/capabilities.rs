@@ -57,6 +57,13 @@ pub fn capabilities() -> Value {
         "minimum_display_pixels": ["min_width", "min_height"],
         "omissions_field": "omitted_variants"
     });
+    result["recipe"]["series_crop"] = json!({
+        "source_formats": ["png"], "same_display_dimensions": true,
+        "padding_unit": "source_pixels_per_side", "max_padding": 32767,
+        "alpha_rule": "greater_than_zero_at_native_precision",
+        "bounds": "union_of_selected_sources", "all_transparent": "error",
+        "plan_field": "resize.series_crop"
+    });
     result["delivery"] = json!({
         "manifest_schema_version": 1,
         "default_manifest": crate::delivery::MANIFEST_NAME,

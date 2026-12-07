@@ -49,6 +49,8 @@ Beide Varianten wurden separat aus demselben RGB-Original mit Pillow 13.0.0 und 
 
 **Für PNG ist eine andere Option interessant.** Heute kann der Kern geeignete Bilder mit einer exakten Palette speichern. Für ausdrücklich freigegebene Webkopien könnte ein Rezept zusätzlich eine begrenzte Palette über mehrere Motive teilen und Markenfarben reservieren. [libimagequant](https://pngquant.org/lib/) unterstützt gemeinsame Histogramme, feste Farben und eine Mindestqualität. Abnahme an Farbverläufen, halbtransparenten Schatten und Markenpixeln, einschließlich einer Sichtprüfung auf hell und dunkel. Bei vorgeschriebenem RGBA oder pixelgenauer Lieferung bleibt diese verlustbehaftete Option aus. Die Größenwirkung dieses Vorschlags wurde hier nicht gemessen.
 
+Der gemeinsame Zuschnitt für Icon-Serien ist umgesetzt. Im Windows-Rezepteditor lässt sich ein Rand in Quellpixeln einstellen. Ordner- und ZIP-Tests prüfen die gemeinsame Lage versetzter Details, Schatten bis Alpha 1 von 65.535 und die vollständig transparente Variante. [Bedienung und Beispielrezept](cli.md#gemeinsamer-zuschnitt-für-icon-serien)
+
 ## Empfohlene Reihenfolge
 
 Stand 7. Dezember 2026 sind die Originalkopie, die Variantennamen, das Dateigrößenlimit für JPEG und WebP, die Bildvorschau, die Bedingungen pro Variante und der Prüfbogen in der Windows-App verfügbar. [Prüfbogen bedienen](../README.md#einen-ganzen-stapel-im-prüfbogen-ansehen)

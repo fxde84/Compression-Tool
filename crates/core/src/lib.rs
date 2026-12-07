@@ -16,6 +16,7 @@ mod icc;
 mod inspection;
 pub use inspection::check_image;
 mod job;
+pub use job::series_crop::{SeriesCrop, SeriesCropSettings};
 mod jpeg_image;
 mod jxl_image;
 mod originals;
@@ -616,12 +617,13 @@ pub fn reopen(plan: Plan) -> Result<Prepared> {
         )
     } else if let Some(resize) = &plan.resize {
         let image = resize::ResizeSource::read(&source)?;
-        let actual = image.prepare(
+        let actual = image.prepare_with_crop(
             &source,
             Target::from_plan(&plan),
             plan.preset,
             plan.quality,
             resize.settings,
+            resize.series_crop,
         )?;
         (actual, Reference::Resize(Box::new(image)))
     } else {

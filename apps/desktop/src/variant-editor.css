@@ -61,6 +61,11 @@
   grid-column: 1 / -1;
 }
 
+.editor-fields.editor-series-crop {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 10px 0;
+}
+
 .variant-conditions {
   margin-top: 8px;
 }

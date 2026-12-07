@@ -87,6 +87,10 @@ Für eine unveränderte Masterdatei in der Lieferung wähle in einer Variante **
 
 Wenn du mit einer anderen Vorlage weiterarbeitest, bleibt die vorherige ungespeicherte Fassung während der Sitzung unter **Weitere ungespeicherte Entwürfe** erreichbar. Für spätere Sitzungen verwende **Speichern unter …**. **Neuer Auftrag** leert die Bildauswahl.
 
+### Gemeinsamer Zuschnitt für Icon-Serien
+
+Wähle die zusammengehörigen PNG-Master einer Serie aus. Aktiviere im Rezepteditor **Gemeinsamer Zuschnitt für Icon-Serien** und stelle den **Rand je Seite (Quellpixel)** ein. Die Vorschau zeigt den gemeinsamen Motivrahmen und markiert vollständig transparente Bilder. Ein Rand von 2 fügt links, rechts, oben und unten je zwei transparente Pixel hinzu. Jede Ausgabegröße entsteht aus diesem Rahmen. [Rezeptbeispiel](examples/icon-serienzuschnitt.json) · [Rahmenberechnung und Grenzen](docs/cli.md#gemeinsamer-zuschnitt-für-icon-serien)
+
 ### Ausgabeordner, Dateigröße und Originale im Rezept
 
 - **Eingabeordner als Ziel.** Lass das Feld „Zielordner“ leer und aktiviere die Option im Rezepteditor. Beim Ordnerimport landen die Varianten im gewählten Quellordner, beim ZIP neben dem Archiv. Ein ausdrücklich gewählter Zielordner hat Vorrang.
