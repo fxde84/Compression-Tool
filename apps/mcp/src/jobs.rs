@@ -31,6 +31,7 @@ struct PendingPng {
 #[derive(Default, Serialize)]
 struct Workload {
     total_outputs: usize,
+    omitted_variants: usize,
     existing_outputs: usize,
     pending_png: PendingPng,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -39,7 +40,10 @@ struct Workload {
 
 impl Workload {
     fn from_plan(plan: &JobPlan) -> Self {
-        let mut work = Self::default();
+        let mut work = Self {
+            omitted_variants: plan.omitted_variants.len(),
+            ..Self::default()
+        };
         for output in plan.inputs.iter().flat_map(|input| &input.outputs) {
             work.total_outputs += 1;
             if output.destination_exists {

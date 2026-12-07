@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createImageComparison } from "./comparison";
+import { sourceFormat as canonicalSourceFormat } from "./variant-conditions";
 import { createVideoExport } from "./video-export";
 import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
 import "./style.css";
@@ -36,9 +37,16 @@ interface PlanRow {
   };
   copyright?: CopyrightChange;
 }
+interface OmittedVariant {
+  source: string;
+  archive_member?: string;
+  variant_index: number;
+  label?: string;
+  reasons: string[];
+}
 interface Preview {
   id: number;
-  source_keys: string[] | null;
+  source_rows: SourceRow[] | null;
   visual_preview_reasons: (string | null)[][];
   plan: {
     output_root: string;
@@ -47,6 +55,7 @@ interface Preview {
       total_memory_bytes: number; available_memory_bytes: number; estimated_parallel_inputs: number;
     };
     inputs: { original_action: OriginalAction; estimated_ram_bytes: number; outputs: PlanRow[] }[];
+    omitted_variants?: OmittedVariant[];
   };
 }
 interface SourceRow {
@@ -111,6 +120,7 @@ interface Report {
   outputs: ResultRow[];
   comparison_reasons: (string | null)[];
   original_actions?: Original[];
+  omitted_variants?: OmittedVariant[];
   completion: CompletionResult;
 }
 interface Progress {
@@ -162,7 +172,6 @@ const uncheckedSources = new Set<string>();
 let sourceMessage: string | undefined;
 let sortOrder: { column: SortColumn; ascending: boolean } | undefined;
 const collator = new Intl.Collator("de", { numeric: true });
-const formatAliases: Record<string, string> = { jpg: "jpeg", jpe: "jpeg", tif: "tiff", heif: "heic" };
 let listRequest = Date.now();
 let activeListRequest: number | undefined;
 let listTimer: number | undefined;
@@ -308,6 +317,7 @@ function resetView() {
   el("size-estimate").hidden = true;
   el("estimate-result").textContent = "";
   table.replaceChildren();
+  showOmissions([]);
   el("view-title").textContent = "Exportvorschau";
   el("summary").textContent = "Vorschau ausstehend";
   el("count").textContent = "";
@@ -435,7 +445,7 @@ function resetSourceSelection() {
 function isVisible(row: SourceRow) {
   if (!sourceFormat.value) return true;
   const extension = row.name.slice(row.name.lastIndexOf(".") + 1).toLowerCase();
-  return (formatAliases[extension] ?? extension) === sourceFormat.value;
+  return canonicalSourceFormat(extension) === sourceFormat.value;
 }
 
 function isIncluded(row: SourceRow) {
@@ -636,8 +646,27 @@ function compareButton(css: string, label: string, open: () => void) {
   button.onclick = open;
   return button;
 }
+function showOmissions(omissions: OmittedVariant[]) {
+  const panel = el<HTMLDetailsElement>("omitted-variants");
+  panel.hidden = !omissions.length;
+  panel.querySelector("summary")!.textContent = omissions.length === 1
+    ? "1 Variante entfällt" : omissions.length + " Varianten entfallen";
+  const rows = document.createDocumentFragment();
+  for (const omitted of omissions) {
+    const row = document.createElement("li");
+    const path = omitted.archive_member ?? (selectedFiles.size
+      ? displayPath(omitted.source) : relative(omitted.source, input("source").value));
+    const source = part("small", path, "omitted-source");
+    source.title = [displayPath(omitted.source), omitted.archive_member].filter(Boolean).join("\n");
+    row.append(source, part("strong", omitted.label || "Variante " + (omitted.variant_index + 1), "omitted-variant"),
+      part("span", omitted.reasons.join(" "), "omitted-reasons"));
+    rows.append(row);
+  }
+  el("omitted-rows").replaceChildren(rows);
+}
 function showPlan(view: Preview, restrictedContainer: boolean) {
-  el("size-estimate").hidden = false;
+  const hasOutputs = view.plan.inputs.length > 0;
+  el("size-estimate").hidden = !hasOutputs;
   const base = view.plan.output_root;
   el("base").textContent = "Zielordner · " + displayPath(base);
   el("base").hidden = false;
@@ -646,17 +675,14 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   const performance = el("performance-preview");
   performance.textContent = `Geschätzt bis zu ${concurrency} ${concurrency === 1 ? "Bild" : "Bilder"} gleichzeitig · Threadlimit ${limits.max_threads} · RAM-Budget ${mib(limits.ram_budget_bytes)}`;
   performance.title = `${limits.logical_cpus} logische Prozessoren · ${mib(limits.available_memory_bytes)} verfügbar von ${mib(limits.total_memory_bytes)} RAM`;
-  performance.hidden = false;
+  performance.hidden = !hasOutputs;
   el("empty").hidden = true;
   el("content").hidden = false;
+  table.closest("table")!.hidden = !hasOutputs;
   const rows = document.createDocumentFragment();
   const actions = new Set<string>();
-  const plannedSources: SourceRow[] = [];
   for (const [index, group] of view.plan.inputs.entries()) {
     const first = group.outputs[0];
-    if (!restrictedContainer && view.source_keys && first) {
-      plannedSources.push(sourceRow(first.source, view.source_keys[index], first.input_bytes, first.archive_member));
-    }
     actions.add(actionNames[group.original_action]);
     for (const [outputIndex, p] of group.outputs.entries()) {
       const tr = document.createElement("tr");
@@ -704,16 +730,21 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   if (!selectedFiles.size) {
     window.clearTimeout(listTimer);
     cancelSourceScan(++listRequest);
-    if (!restrictedContainer) setSourceRows(plannedSources);
+    if (!restrictedContainer && view.source_rows) setSourceRows(view.source_rows);
   }
-  const sources = view.plan.inputs.length;
+  const omissions = view.plan.omitted_variants ?? [];
+  showOmissions(omissions);
+  el<HTMLDetailsElement>("omitted-variants").open = omissions.length > 0;
+  const sources = view.source_rows?.length ?? sourceRows.filter(isIncluded).length;
   el("count").textContent =
     sources +
     (sources === 1 ? " Quelle" : " Quellen") +
     " · " +
     table.rows.length +
-    (table.rows.length === 1 ? " Ausgabe" : " Ausgaben");
-  el("summary").textContent = "Originaldateien · " + [...actions].join(", ");
+    (table.rows.length === 1 ? " Ausgabe" : " Ausgaben") +
+    (omissions.length ? (omissions.length === 1 ? " · 1 entfällt" : " · " + omissions.length + " entfallen") : "");
+  el("summary").textContent = hasOutputs ? "Originaldateien · " + [...actions].join(", ")
+    : "Keine Variante erfüllt die Bedingungen für die ausgewählten Bilder.";
   if ([...actions].some((a) => a !== actionNames.keep))
     notice("Beim Export gilt für die Originaldateien die Rezeptaktion „" + [...actions].join(", ") + "“.");
 }
@@ -759,7 +790,7 @@ async function preview() {
       performance: { threads: input("thread-limit").valueAsNumber || null, ram_mib: input("ram-limit").valueAsNumber || null },
     });
     showPlan(view, restrictedContainer);
-    reviewed = view;
+    reviewed = view.plan.inputs.length ? view : undefined;
   } catch (error) {
     showError(error);
     if (restrictedContainer) refreshSourceList();
@@ -869,6 +900,7 @@ function showSizeTotals(totals: SizeTotals, written: number) {
 
 function showReport(report: Report, id: number) {
   el("view-title").textContent = "Exportergebnis";
+  showOmissions(report.omitted_variants ?? []);
   const active = report.performance.peak_active_inputs;
   const performance = el("performance-preview");
   performance.textContent = `Höchstens ${active} ${active === 1 ? "Bild" : "Bilder"} gleichzeitig verarbeitet · Höchste RAM-Reservierung ${mib(report.performance.peak_reserved_bytes)}`;

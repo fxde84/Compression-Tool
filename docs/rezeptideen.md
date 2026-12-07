@@ -2,7 +2,7 @@
 
 Recherche vom 5. Dezember 2026 zum Projektstand `2938475`. Inzwischen sind die bytegleiche Masterkopie und die Dateinamen pro Variante im Windows-Editor umgesetzt. [Bedienung und Beispiel](../README.md#eigene-ausgabegrößen-im-rezepteditor)
 
-Seit dem 7. Dezember 2026 können JPEG- und WebP-Varianten eine feste Byteobergrenze einhalten. In der Windows-App lassen sich Original und Variante vor der Lieferung mit ihren tatsächlichen Dateigrößen vergleichen. Aus dieser Empfehlung bleiben Bedingungen je Ausgabe für gemischte Foto- und Grafikstapel offen. [Rezept mit Byteobergrenze](../examples/shopfoto-500kb.json) · [Bildvorschau](../README.md#original-und-variante-vor-dem-export-vergleichen)
+JPEG- und WebP-Varianten können eine feste Byteobergrenze einhalten. In der Windows-App lassen sich Original und Variante vor der Lieferung mit ihren tatsächlichen Dateigrößen vergleichen. Für gemischte Foto- und Grafikstapel stehen Bedingungen pro Variante für Quellformat, Transparenz und Mindestmaße zur Verfügung. [Rezept mit Byteobergrenze](../examples/shopfoto-500kb.json) · [Bildvorschau](../README.md#original-und-variante-vor-dem-export-vergleichen) · [Bedingungen](cli.md#bedingungen-pro-rezeptvariante)
 
 ## Drei Rezepte zum Ausprobieren
 

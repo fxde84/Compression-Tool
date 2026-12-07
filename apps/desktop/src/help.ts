@@ -83,6 +83,12 @@ export function addVariantHelp(section: HTMLElement) {
   field("min-quality", "Mindestqualität", "Die Suche darf bis zu diesem Wert heruntergehen. Leer verwendet für JPEG 1 und für WebP 0. Ist selbst der kleinste Versuch zu groß, zeigt das Ergebnis seine Größe an und überspringt die Ausgabe.");
   field("quality", "Qualität", "Ein Qualitätswert schaltet bei unterstützten Zielformaten die verlustbehaftete Kodierung ein. Mit Dateigrößenlimit legt er die höchste erlaubte Qualität fest. Ein leeres Feld erlaubt dann Werte bis 100.");
   field("skip-if-larger", "Größenregel der Variante", "Lege für diese Variante fest, ob eine Ausgabe geschrieben wird, wenn sie mehr Byte als ihre Quelle benötigt. „Rezeptregel übernehmen“ verwendet die gemeinsame Einstellung.");
+  addHelp(section.querySelector<HTMLElement>(".condition-formats-title")!,
+    ["variant-source-formats", "Quellformate", "Mehrere Häkchen erlauben jedes der gewählten Formate. Eine leere Auswahl erlaubt alle Quellformate. Zusätzlich müssen die gewählte Transparenz und beide Mindestmaße zutreffen."],
+    Array.from(section.querySelectorAll(".variant-source-format")));
+  field("transparency", "Transparenz des Quellbildes", "„Mit transparenten Pixeln“ trifft bereits bei einem teilweise durchsichtigen Pixel zu. Bei „Vollständig deckend“ müssen alle Pixel deckend sein, auch bei Bildern mit Alphakanal.");
+  field("min-width", "Mindestbreite des Quellbildes", "Das Original muss in seiner Anzeigeausrichtung mindestens so breit sein wie hier angegeben. Leer lässt jede Breite zu.");
+  field("min-height", "Mindesthöhe des Quellbildes", "Das Original muss in seiner Anzeigeausrichtung mindestens so hoch sein wie hier angegeben. Leer lässt jede Höhe zu.");
 }
 
 export function addAppHelp() {
@@ -94,7 +100,7 @@ export function addAppHelp() {
   group("#settings-title", "#add-files, #folder, #source, #clear-files", "source", "Quellen öffnen", "Einzelne Bilder kannst du nach und nach öffnen, hierher ziehen oder aus dem Explorer mit Strg+V einfügen. Ein Ordner oder ZIP bildet einen eigenen Stapel und ersetzt die bisherige Auswahl. Öffne eine einzelne MP4- oder MKV-Aufnahme für den Videoexport. Wähle Tonspur und Zieldatei, prüfe den Export und starte die Kodierung. Das Ergebnis zeigt beide Dateigrößen.");
   group(".source-filter", "#source-format, #sort-name, #sort-path, #sort-size", "selection", "Bildauswahl", "Der Export berücksichtigt die angehakten Bilder des gewählten Dateiformats. Mit „Alle Formate“ siehst du die übrigen Bilder wieder. Ein Klick auf eine Spaltenüberschrift sortiert die Liste.");
   group("#recipe-title", "#recipe, #editor-new, #editor-open, #editor-save, #file", "recipe", "Rezeptauswahl", "Wähle eine Vorlage oder beginne mit „Neu“. „Öffnen“ lädt ein Rezept zum Bearbeiten. Mit „Speichern unter“ sicherst du den Entwurf als JSON-Datei. Eine verknüpfte JSON-Datei liest die App zur Vorschau erneut ein.");
-  group("#editor-title", "#editor-add", "variants", "Ausgabevarianten", "Jede Variante erzeugt aus jedem ausgewählten Original eine eigene Ausgabe. Über die Variantenüberschrift kannst du die Einstellungen ein- und ausklappen. Eine eingeklappte Variante wird weiterhin exportiert.");
+  group("#editor-title", "#editor-add", "variants", "Ausgabevarianten", "Jede Variante legt eine Ausgabe fest. Unter „Bedingungen für das Quellbild“ bestimmst du, für welche Originale sie gilt. Über die Überschrift kannst du ihre Einstellungen ein- und ausklappen.");
   field("editor-copyright-enabled", "Copyright-Vermerk", "Trage den gewünschten Vermerk für bearbeitete JPEG-, statische PNG- und statische WebP-Dateien ein. Du kannst vorhandene Angaben bewahren und nur Lücken füllen oder vorhandene Vermerke ersetzen.", "#editor-copyright-value, #editor-copyright-mode");
   field("editor-name", "Standard-Dateiname", "Dieses Muster gilt für alle Varianten mit leerem Dateinamensfeld. {name} steht für den ursprünglichen Namen ohne Endung, {width} für die Ausgabebreite. Weitere Platzhalter findest du bei den Namensbausteinen.", "#name-token");
   field("editor-batch-title", "Stapeltitel", "Mit dem Baustein {batch_title} fügst du diesen gemeinsamen Text in die Dateinamen des Auftrags ein.");

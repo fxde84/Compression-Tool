@@ -116,6 +116,7 @@ mod tests {
         let draft = json!({"schema_version":1,"preserve_folders":false,
             "missing_title":{"use":"text","text":"Größe"},"name":"{index}_{title}",
             "outputs":[{"label":"Vorschau / Größe M","name":"{name}_m","format":"webp","folder":"Web","quality":78,"skip_if_larger":false,
+                "when":{"source_formats":["jpg","png"],"transparency":"opaque","min_width":400,"min_height":120},
                 "resize":{"size":{"mode":"percent","percent":31.75},"resampling":"nearest",
                     "metadata":{"exif":true,"xmp":true,"xmp_conflict":"prefer_tag_700"}}},
                 {"copy_original":true,"folder":"Master"}]});

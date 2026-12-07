@@ -44,5 +44,12 @@ pub fn capabilities() -> Value {
         "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
     });
     result["video"] = crate::video::capabilities();
+    result["recipe"]["variant_conditions"] = json!({
+        "field": "when", "match": "all",
+        "source_formats": ["png", "jpeg", "webp", "tiff", "gif", "heic", "jxl"],
+        "transparency": ["opaque", "transparent"],
+        "minimum_display_pixels": ["min_width", "min_height"],
+        "omissions_field": "omitted_variants"
+    });
     result
 }

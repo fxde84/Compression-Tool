@@ -128,6 +128,7 @@ impl FinishedReport {
         match &self.report {
             Body::Images(report) => {
                 summary["schema_version"] = json!(report.schema_version);
+                summary["omitted_variants"] = json!(report.omitted_variants.len());
                 summary["size_totals"] = json!(report.size_totals);
                 summary["performance"] = json!(report.performance);
             }

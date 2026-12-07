@@ -49,6 +49,8 @@ Wähle für transparente Motive einen weißen, schwarzen oder karierten Hintergr
 
 ### Eigene Ausgabegrößen im Rezepteditor
 
+Unter **Bedingungen für das Quellbild** kannst du für jede Variante festlegen, für welche Originale sie gilt. Wähle zum Beispiel JPEG und eine Mindestbreite von 1.600 Pixeln für ein Webfoto. Für Icons kannst du PNG und WebP zulassen und tatsächlich transparente Pixel verlangen. Ohne Bedingungen gilt die Variante für alle ausgewählten Quellen. In der Exportvorschau siehst du auch die entfallenen Varianten mit dem Grund. [Beispielrezept für Fotos, transparente Icons und Originalkopien](examples/fotos-und-transparente-icons.json)
+
 Ein Klick auf die Kopfzeile klappt eine Variante ein oder aus. Gib ihr einen Namen wie **Freigabemaster** oder **Shop-Vorschau**. Der Name bleibt in der eingeklappten Kopfzeile sichtbar und wird im Rezept gespeichert. Die Dateinamen der exportierten Bilder bestimmst du über das Feld **Dateiname der Variante**. Auch eingeklappte Varianten werden exportiert.
 
 In der mittleren Karte eine **Vorlage** oder **Eigener Entwurf** wählen. Die Vorlage **Vier Breiten** öffnet vier bearbeitbare Varianten. Für jede Variante lassen sich Größenmodus und Maße unabhängig festlegen, etwa eine feste Breite für die erste und eine feste Höhe für die zweite. Über **Variante hinzufügen** und **Entfernen** bestimmst du die Anzahl. Unter **Dateiname, Ordner und Format** stehen Namensmuster, Zielunterordner, Format und Komprimierung. Für zwei Webgrößen zum Beispiel PNG mit 256 Pixeln Breite im Unterordner `Gross` und PNG mit 128 Pixeln Breite in `Klein` einstellen. Mit der Namensvorlage `{name}_{width}x{height}` zeigt die Vorschau für ein 512 × 384 Pixel großes Bild namens `motiv.png` die Ziele `Gross/motiv_256x192.png` und `Klein/motiv_128x96.png`. Die Bausteine für die Maße lassen sich direkt im Editor in die Vorlage einfügen.
@@ -204,6 +206,7 @@ python tests/integration/output_options_cli.py target/release/compression-tool.e
 python tests/integration/original_actions_cli.py target/release/compression-tool.exe
 python tests/integration/photo_recipe_cli.py target/release/compression-tool.exe
 python tests/integration/file_recipe_cli.py target/release/compression-tool.exe
+python tests/integration/variant_conditions.py target/release/compression-tool.exe target/release/compression-mcp.exe
 python tests/integration/recipe_compat_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { bindNameTokens } from "./name-tokens";
 import { addVariantHelp } from "./help";
+import { bindVariantConditions, type VariantConditions } from "./variant-conditions";
 import "./variant-editor.css";
 import sizesTemplate from "../../../examples/mehrgroessen.json?raw";
 import edgesTemplate from "../../../examples/fotokanten.json?raw";
@@ -31,6 +32,7 @@ interface Resize {
   metadata?: object;
 }
 interface Variant {
+  when?: VariantConditions | null;
   label?: string | null;
   copy_original?: boolean;
   skip_if_larger?: boolean | null;
@@ -195,6 +197,14 @@ export function createRecipeEditor(
     }
     for (const [i, variant] of draft.outputs.entries()) {
       if (message) break;
+      const badDimension = [variant.when?.min_width, variant.when?.min_height]
+        .some(value => value != null && (!Number.isInteger(value) || value < 1 || value > 4294967295));
+      if (badDimension) {
+        setVariantOpen(variants.children[i], variant, true);
+        variants.children[i].querySelector<HTMLDetailsElement>(".variant-conditions")!.open = true;
+        message = variantTitle(variant, i) + " · Mindestmaße müssen ganze Pixelwerte zwischen 1 und 4.294.967.295 sein.";
+        break;
+      }
       const size = variant.resize?.size;
       const mode = size?.mode ?? "original";
       for (const key of measures[mode]) {
@@ -509,6 +519,7 @@ export function createRecipeEditor(
       edited();
     };
     syncSizeFields();
+    bindVariantConditions(section, variant, edited);
     addVariantHelp(section);
     return section;
   }

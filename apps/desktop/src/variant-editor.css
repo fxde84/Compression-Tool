@@ -60,3 +60,38 @@
 .variant-label-field {
   grid-column: 1 / -1;
 }
+
+.variant-conditions {
+  margin-top: 8px;
+}
+
+.variant-conditions summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.variant-conditions .editor-fields {
+  margin-top: 10px;
+}
+
+.condition-formats,
+.variant-conditions .help-field:has(.variant-transparency) {
+  grid-column: 1 / -1;
+}
+
+.condition-formats-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.condition-format-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.condition-format-choices .editor-check {
+  min-height: 28px;
+  white-space: nowrap;
+}

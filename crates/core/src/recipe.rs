@@ -1,3 +1,5 @@
+mod condition_facts;
+pub(crate) mod conditions;
 mod file_info;
 
 use crate::{
@@ -56,6 +58,9 @@ impl Recipe {
         self.outputs
             .iter()
             .map(|variant| {
+                if let Some(conditions) = &variant.when {
+                    conditions.validate()?;
+                }
                 let folder = variant.directory(output)?;
                 ensure!(
                     !variant.copy_original
@@ -255,6 +260,8 @@ pub struct Variant {
     pub max_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_quality: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Arc<conditions::VariantConditions>>,
 }
 
 impl Variant {
@@ -360,6 +367,8 @@ fn relative_path(name: &str) -> Result<PathBuf> {
 }
 
 pub(crate) struct PackName {
+    conditions: Option<Arc<conditions::VariantConditions>>,
+    label: Option<String>,
     file_dates: FileDates,
     template: Arc<Template>,
     photo: Arc<PhotoNaming>,
@@ -1167,6 +1176,8 @@ fn plan_recipe_with_clock(
                 destination.set_extension(ext);
             }
             let naming = PackName {
+                conditions: variant.when.clone(),
+                label: variant.when.as_ref().and(variant.label.clone()),
                 file_dates: e.dates,
                 template: Arc::clone(template),
                 photo: Arc::clone(&photo),

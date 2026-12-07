@@ -227,7 +227,7 @@ fn pixels(width: u32, height: u32) -> u64 {
     u64::from(width) * u64::from(height)
 }
 
-fn source_weight(file_size: u64, width: u32, height: u32) -> u64 {
+pub(crate) fn source_weight(file_size: u64, width: u32, height: u32) -> u64 {
     estimate_read_bytes(file_size).saturating_add(pixels(width, height).saturating_mul(32))
 }
 

@@ -8,6 +8,7 @@ use compression_core::{
     recipe_source_selection_key, run_job_with_output_digests, with_performance,
 };
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -373,6 +374,7 @@ async fn preview(
         "info",
         json!({"input":input,"files":files,"included_sources":included_sources.as_deref(),"recipe":selection,"recipe_file":file,"draft_outputs":draft.as_ref().and_then(|v| v["outputs"].as_array()).map(Vec::len),"output":output}),
     );
+    let file_count = files.as_ref().map_or(0, Vec::len);
     let container = files.is_none().then(|| input.clone());
     let worker = app.clone();
     let _slot = reader.lock().await;
@@ -406,27 +408,19 @@ async fn preview(
         log.record(&app, Some(id), "preview.cancelled", "info", detail.clone());
         return Err(detail);
     };
-    let source_keys = container
-        .map(|root| {
-            plan.inputs
-                .iter()
-                .map(|group| {
-                    let first = group
-                        .outputs
-                        .first()
-                        .context("Ausgabe im Quellenplan fehlt")?;
-                    recipe_source_selection_key(
-                        &root,
-                        &first.source,
-                        first.archive_member.as_deref(),
-                    )
-                })
-                .collect::<Result<Vec<_>>>()
-        })
+    let source_rows = container
+        .map(|root| planned_source_rows(&root, &plan))
         .transpose()
         .map_err(failure)?;
-    log.record(&app, Some(id), "preview.ready", "info",
-        json!({"sources":plan.inputs.len(),"outputs":plan.inputs.iter().map(|i|i.outputs.len()).sum::<usize>(), "output":plan.output_root}));
+    log.record(
+        &app,
+        Some(id),
+        "preview.ready",
+        "info",
+        json!({"sources":source_rows.as_ref().map_or(file_count, Vec::len),
+            "outputs":plan.inputs.iter().map(|i|i.outputs.len()).sum::<usize>(),
+            "omitted_variants":plan.omitted_variants.len(),"output":plan.output_root}),
+    );
     let reasons: Vec<Vec<_>> = plan
         .inputs
         .iter()
@@ -444,9 +438,46 @@ async fn preview(
         })
         .collect();
     let view =
-        json!({"id":id, "plan":&plan, "source_keys":source_keys, "visual_preview_reasons":reasons});
+        json!({"id":id, "plan":&plan, "source_rows":source_rows, "visual_preview_reasons":reasons});
     session.preview = Some(plan);
     Ok(view)
+}
+
+fn planned_source_rows(root: &Path, plan: &JobPlan) -> Result<Vec<RecipeSourceRow>> {
+    let mut sources = BTreeMap::new();
+    for input in &plan.inputs {
+        let output = input
+            .outputs
+            .first()
+            .context("Ausgabe im Quellenplan fehlt")?;
+        sources.insert((&output.source, &output.archive_member), output.input_bytes);
+    }
+    for omitted in &plan.omitted_variants {
+        sources.insert(
+            (&omitted.source, &omitted.archive_member),
+            omitted.input_bytes,
+        );
+    }
+    sources
+        .into_iter()
+        .map(|((source, member), size)| {
+            let name = member
+                .as_deref()
+                .map(Path::new)
+                .unwrap_or(source)
+                .file_name()
+                .context("Dateiname fehlt")?
+                .to_string_lossy()
+                .into_owned();
+            Ok(RecipeSourceRow {
+                name,
+                source: source.clone(),
+                archive_member: member.clone(),
+                input_bytes: size as u64,
+                selection_key: recipe_source_selection_key(root, source, member.as_deref())?,
+            })
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -694,6 +725,7 @@ mod completion_session_tests {
                 schema_version: 1,
                 output_root: None,
                 inputs: vec![],
+                omitted_variants: vec![],
                 performance_options: PerformanceOptions::default(),
                 performance: None,
             }),

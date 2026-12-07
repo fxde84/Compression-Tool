@@ -149,7 +149,7 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, planned outputs, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch."
+        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, matching outputs, reasons for variants excluded by recipe conditions, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
         self.execute(move |jobs| {

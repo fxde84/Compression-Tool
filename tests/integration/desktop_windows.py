@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 import copyright_cli
 import byte_limit
+import variant_conditions
 import desktop_completion as completion
 import desktop_comparison as comparison
 from desktop_comparison import byte_label, change_label
@@ -345,6 +346,79 @@ def editor_dialog(page, app, button_id, path=None):
         expect(page.locator("#editor-file-status")).to_contain_text(path.name, timeout=15000)
         if button_id == "editor-open":
             expand_recipe_fields(page)
+
+
+def conditional_variants(page, app, cli, root):
+    folder, archive, recipe, empty = variant_conditions.fixture(root)
+    path = root / "Gemischter Auftrag.json"
+    saved = root / "Im Fenster gespeichert.json"
+    write_json(path, recipe)
+    page.locator("#recipe").select_option("editor")
+    editor_dialog(page, app, "editor-open", path)
+    expect(page.locator(".editor-variant")).to_have_count(len(recipe["outputs"]))
+    variant = page.locator(".editor-variant").nth(1)
+    section = variant.locator(".variant-conditions")
+    if section.get_attribute("open") is None:
+        section.locator("summary").click()
+    # Enter the condition through the real editor, including two source formats.
+    variant.locator('.variant-source-format[value="webp"]').check()
+    variant.locator(".variant-transparency").select_option("opaque")
+    variant.locator(".variant-min-width").fill("65")
+    variant.locator(".variant-min-height").fill("49")
+    editor_dialog(page, app, "editor-save", saved)
+    changed = json.loads(saved.read_bytes())["outputs"][1]["when"]
+    assert set(changed["source_formats"]) == {"png", "webp"}
+    assert (changed["transparency"], changed["min_width"], changed["min_height"]) == ("opaque", 65, 49)
+    editor_dialog(page, app, "editor-open", path)
+    variant = page.locator(".editor-variant").nth(1)
+    expect(variant.locator(".variant-transparency")).to_have_value("transparent")
+    expect(variant.locator(".variant-min-width")).to_have_value("64")
+    expect(variant.locator('.variant-source-format[value="webp"]')).not_to_be_checked()
+
+    def check_reasons(omissions):
+        items = page.locator("#omitted-rows > li")
+        expect(items).to_have_count(len(omissions))
+        displayed = [(item.locator(".omitted-source").inner_text().replace("\\", "/"),
+                      item.locator(".omitted-variant").inner_text(), item.locator(".omitted-reasons").inner_text())
+                     for item in items.all()]
+        for key, label, reasons in omissions:
+            assert any(key in source and label in variant and all(text in explanation for text in reasons)
+                       for source, variant, explanation in displayed), (key, label, reasons, displayed)
+
+    for source in (folder, archive):
+        label = "ZIP" if source == archive else "Ordner"
+        dest, ref = root / label, root / ("CLI-" + label)
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        preview(page)
+        args = ["--recipe", path, "--input", source, "--output"]
+        plan = invoke(cli, "plan", *args, dest)
+        reasons = variant_conditions.check_plan(plan, recipe, source, dest, variant_conditions.MATCHES)
+        expected = [(key, recipe["outputs"][i]["label"], why) for (key, i), why in reasons.items()]
+        check_reasons(expected)
+        expect(page.locator("#source-rows tr")).to_have_count(5)
+        expect(page.locator("#rows .trial-open")).to_have_count(6)
+        assert not dest.exists()
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("6 geschrieben", timeout=30000)
+        check_reasons(expected)
+        outputs = variant_conditions.delivery(invoke(cli, "run", *args, ref), ref)
+        assert outputs == {p.relative_to(dest): hashlib.sha256(p.read_bytes()).digest()
+                           for p in dest.rglob("*") if p.is_file()}
+    no_matches = root / "Keine Treffer.json"
+    write_json(no_matches, empty)
+    editor_dialog(page, app, "editor-open", no_matches)
+    for source in (folder, archive):
+        dest = root / "Leerer Auftrag"
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        page.locator("#preview").click()
+        expect(page.locator("#omitted-rows > li")).to_have_count(5)
+        expect(page.locator("#run")).to_be_disabled()
+        expect(page.locator("#source-rows tr")).to_have_count(5)
+        assert not dest.exists()
+    page.locator("#reset").click()
+    print("Bedingungen im Rezepteditor gespeichert. Vorschaugründe, Ordner und ZIP gegen CLI geprüft.", flush=True)
 
 
 def byte_limited_export(page, app, cli, root):
@@ -1811,6 +1885,7 @@ def main():
     parser.add_argument("cli", type=Path)
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
+    parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
     parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
@@ -1834,6 +1909,10 @@ def main():
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
             check_context_help(page)
+            if not args.copy_original_only:
+                conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
+            if args.conditions_only:
+                return
             if args.obs_video_only:
                 from desktop_obs_video import exercise
                 exercise(page, process, root / "OBS", native_files, args.screenshot)

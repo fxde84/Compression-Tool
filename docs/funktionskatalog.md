@@ -88,6 +88,10 @@ Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordne
 
 In der Karte „Auftrag“ öffnet „Dateien oder ZIP öffnen“ mehrere Bilddateien oder ein einzelnes ZIP-Archiv. „Ordner wählen“ übernimmt einen Fotoordner. Die Liste lässt sich schon vor der Vorschau nach Dateiname, Quellpfad und Eingangsgröße auf- und absteigend sortieren. Bei Bildern im ZIP zeigt die Liste die Größe der Bilddatei sowie den Archivpfad und den vollständigen Namen im Archiv. Die Sortierung ändert nur die Ansicht. Rezeptnummern und Zielpfade folgen weiter der Reihenfolge des Auftrags.
 
+#### Bedingungen pro Rezeptvariante
+
+Für jede Variante lassen sich Quellformate, tatsächliche Transparenz und Mindestmaße kombinieren. Die Vorschau nennt das betroffene Bild, die Variante und den Grund für das Entfallen. Die nicht zutreffenden Varianten zählen separat von den geplanten Ausgaben. Die Abnahme verwendet einen Foto- und Grafikordner und dasselbe Material als ZIP. Sie vergleicht Plan und Ausgabebytes zwischen Windows-App, CLI und MCP, einschließlich vollständig entfallener Aufträge. [Bedienung und Rezept](cli.md#bedingungen-pro-rezeptvariante) · [Integrationstest](../tests/integration/variant_conditions.py)
+
 #### Visueller Bildvergleich
 
 Schon im Plan öffnet **Bildvorschau** den Vergleich für ein einzelnes Bild und eine einzelne Ausgabevariante. Die App liest die beim Planen geprüfte Quelle und verwendet den Exportencoder samt Metadaten, Qualitätswahl und Größenregeln. Sie zeigt die gemessenen Dateigrößen von Original und Variante und ihre Differenz. Ein unerreichbares Byte-Limit wird mit der kleinsten getesteten Größe ausgewiesen. Änderungen am Rezept erfordern eine neue Vorschau. Die Probe arbeitet im Speicher, auch bei einer vorgesehenen Originalaktion.

@@ -200,6 +200,7 @@ mod tests {
                 schema_version: 1,
                 output_root: None,
                 inputs: vec![],
+                omitted_variants: vec![],
                 performance_options: Default::default(),
                 performance: None,
             }),

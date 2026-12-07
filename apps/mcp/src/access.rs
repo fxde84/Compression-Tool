@@ -336,6 +336,12 @@ impl Access {
                 relative_output
             })?;
         let mut sources = HashSet::new();
+        for omission in &plan.omitted_variants {
+            if sources.insert(&omission.source) {
+                self.source
+                    .file(omission.source.strip_prefix(&self.source.path)?)?;
+            }
+        }
         for input in &plan.inputs {
             ensure!(
                 input.original_action == OriginalAction::Keep,

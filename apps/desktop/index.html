@@ -220,6 +220,10 @@
               <p>Hier erscheinen die Ausgaben mit Dateinamen, Zielordnern und Bildmaßen.</p>
             </div>
             <div class="scroll" id="content" hidden>
+              <details id="omitted-variants" hidden>
+                <summary></summary>
+                <ul id="omitted-rows"></ul>
+              </details>
               <table>
                 <thead>
                   <tr>
@@ -302,6 +306,22 @@
                   <option value="true">Überspringen</option>
                   <option value="false">Trotzdem ausgeben</option>
                 </select></label>
+              </div>
+            </details>
+            <details class="variant-conditions">
+              <summary>Bedingungen für das Quellbild<span class="variant-conditions-summary"></span></summary>
+              <div class="editor-fields">
+                <div class="condition-formats" role="group" aria-label="Quellformate">
+                  <span class="condition-formats-title">Quellformate · leer für alle</span>
+                  <div class="condition-format-choices"></div>
+                </div>
+                <label>Transparenz<select class="variant-transparency">
+                  <option value="">Alle Bilder</option>
+                  <option value="transparent">Mit transparenten Pixeln</option>
+                  <option value="opaque">Vollständig deckend</option>
+                </select></label>
+                <label>Mindestbreite (px)<input class="variant-min-width" type="number" min="1" max="4294967295" step="1" placeholder="Beliebig" /></label>
+                <label>Mindesthöhe (px)<input class="variant-min-height" type="number" min="1" max="4294967295" step="1" placeholder="Beliebig" /></label>
               </div>
             </details>
             <p class="variant-hint hint" hidden></p>

@@ -227,6 +227,20 @@ Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
 
+### Bedingungen pro Rezeptvariante
+
+Ein optionales Objekt `outputs[].when` prüft die Eigenschaften der jeweiligen Quelle vor der Ausgabeplanung. Alle eingetragenen Bedingungen müssen zutreffen. Ein Rezept ohne `when` verarbeitet weiterhin alle ausgewählten Quellen.
+
+| Feld | Bedeutung |
+|---|---|
+| `source_formats` | Eines der angegebenen Quellformate muss passen, zum Beispiel `["png", "webp"]`. |
+| `transparency` | `transparent` verlangt mindestens ein tatsächlich ganz oder teilweise transparentes Pixel. `opaque` verlangt vollständig deckende Bildpunkte. Ein vorhandener Alphakanal kann vollständig deckend sein. |
+| `min_width`, `min_height` | Mindestbreite und Mindesthöhe des dargestellten Originals in Pixeln. Die Grenzen sind einschließlich und können einzeln gesetzt werden. Bei einem gedrehten Foto gelten die sichtbaren Maße. |
+
+Zulässige Formate sind PNG, JPEG, WebP, TIFF, GIF, HEIC und JPEG XL. Bei GIF zählt Transparenz in jedem fertig zusammengesetzten Animationsbild. Die Transparenzprüfung für PNG und WebP unterstützt Einzelbilder, bei JPEG XL ganzzahliges Alpha bis 16 Bit. Ein nicht prüfbarer Bildtyp wird bei der Planung gemeldet.
+
+Im Plan stehen die ausführbaren Varianten unter `inputs[].outputs`. Für eine entfallene Variante enthält `omitted_variants` die Quelle, gegebenenfalls den ZIP-Eintrag, den nullbasierten `variant_index`, den optionalen Variantennamen und die Begründungen in `reasons`. Der Abschlussbericht übernimmt diese Einträge. Treffen für eine Quelle keine Varianten zu, entstehen für sie weder Ausgaben noch Originalaktionen. [Beispielrezept](../examples/fotos-und-transparente-icons.json)
+
 ### Verbindliche Dateigröße je JPEG- oder WebP-Ausgabe
 
 Das optionale Feld `max_bytes` legt eine positive Obergrenze in Byte fest. Für 500 kB sind das `500000`. Das Limit aktiviert die verlustbehaftete Neukodierung der Variante. `min_quality` begrenzt die Suche nach unten, `quality` nach oben. Ohne eigene Werte durchsucht die App bei JPEG den Bereich 1 bis 100 und bei WebP 0 bis 100. Stimmen beide Grenzen überein, prüft sie genau diese Stufe. Bei „Wie Quelle“ muss das tatsächliche Zielformat JPEG oder WebP sein. Größenmodus, Metadatenregeln und übrige Varianten lassen sich wie gewohnt wählen.

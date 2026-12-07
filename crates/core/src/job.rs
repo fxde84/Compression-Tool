@@ -76,6 +76,22 @@ pub struct JobPlan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub performance: Option<PerformancePreview>,
     pub inputs: Vec<InputPlan>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub omitted_variants: Vec<OmittedVariant>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OmittedVariant {
+    pub source: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_member: Option<String>,
+    pub input_bytes: usize,
+    /// Zero-based index in the recipe, including preceding unmatched variants.
+    pub variant_index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub reasons: Vec<String>,
 }
 
 fn default_options(options: &PerformanceOptions) -> bool {
@@ -188,6 +204,8 @@ pub struct JobReport {
     pub schema_version: u32,
     pub status: &'static str,
     pub outputs: Vec<OutputReport>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub omitted_variants: Vec<OmittedVariant>,
     pub size_totals: SizeTotals,
 }
 
@@ -286,6 +304,7 @@ pub(crate) fn path_key(path: &Path) -> Result<PathBuf> {
 
 fn check_paths<'a>(
     entries: impl IntoIterator<Item = (&'a Path, Option<&'a str>, &'a Path, OriginalAction)>,
+    omitted: &'a [OmittedVariant],
     output_root: Option<&Path>,
 ) -> Result<HashMap<&'a Path, PathBuf>> {
     if let Some(root) = output_root {
@@ -296,6 +315,13 @@ fn check_paths<'a>(
     }
     let mut source_keys = HashMap::new();
     let mut targets = HashMap::new();
+    for row in omitted {
+        if let std::collections::hash_map::Entry::Vacant(slot) =
+            source_keys.entry(row.source.as_path())
+        {
+            slot.insert(path_key(&row.source)?);
+        }
+    }
     for (source, member, destination, action) in entries {
         if let std::collections::hash_map::Entry::Vacant(slot) = source_keys.entry(source) {
             slot.insert(path_key(source)?);
@@ -402,7 +428,7 @@ pub fn plan_job_cancellable(
 }
 
 pub(crate) fn plan_inputs(
-    batch: Vec<BatchInput>,
+    mut batch: Vec<BatchInput>,
     base: &Path,
     cancelled: &AtomicBool,
     output_root: Option<PathBuf>,
@@ -410,39 +436,31 @@ pub(crate) fn plan_inputs(
 ) -> Result<Option<JobPlan>> {
     scheduler::check_entry()?;
     ensure!(!batch.is_empty(), "Auftrag enthält keine Quellen");
-    let mut paths = Vec::with_capacity(batch.len());
-    for input in &batch {
+    for input in &mut batch {
         if cancelled.load(Ordering::Relaxed) {
             return Ok(None);
         }
         ensure!(!input.outputs.is_empty(), "Quelle enthält keine Ausgaben");
         ensure!(!input.source.as_os_str().is_empty(), "Quellpfad fehlt");
-        let source = std::path::absolute(base.join(&input.source))?;
-        let destinations = input
-            .outputs
-            .iter()
-            .map(|(output, _)| {
-                ensure!(!output.destination.as_os_str().is_empty(), "Zielpfad fehlt");
-                Ok(std::path::absolute(base.join(&output.destination))?)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        paths.push((source, destinations));
+        input.source = std::path::absolute(base.join(&input.source))?;
+        for (output, _) in &mut input.outputs {
+            ensure!(!output.destination.as_os_str().is_empty(), "Zielpfad fehlt");
+            output.destination = std::path::absolute(base.join(&output.destination))?;
+        }
     }
     if output_root.is_none() {
         check_paths(
-            paths
-                .iter()
-                .zip(&batch)
-                .flat_map(|((source, dests), input)| {
-                    dests.iter().map(move |dest| {
-                        (
-                            source.as_path(),
-                            input.archive_member.as_deref(),
-                            dest.as_path(),
-                            input.original_action,
-                        )
-                    })
-                }),
+            batch.iter().flat_map(|input| {
+                input.outputs.iter().map(move |(output, _)| {
+                    (
+                        input.source.as_path(),
+                        input.archive_member.as_deref(),
+                        output.destination.as_path(),
+                        input.original_action,
+                    )
+                })
+            }),
+            &[],
             None,
         )?;
     }
@@ -450,10 +468,11 @@ pub(crate) fn plan_inputs(
     let mut inputs = Vec::with_capacity(batch.len());
     let mut blocked_outputs = Vec::new();
     let mut first_error = None;
+    let mut omitted_variants = Vec::new();
     let options = PerformanceOptions::current()?;
     let limits = PerformanceLimits::for_plan(options)?;
     let mut weights = Vec::with_capacity(batch.len());
-    for (mut input, (source_path, destinations)) in batch.into_iter().zip(paths) {
+    for mut input in batch {
         // The size of an unplanned raster is not known when opening the source.
         // Reserve the budget exclusively for this preflight before reading it.
         let Some(_reservation) =
@@ -462,10 +481,23 @@ pub(crate) fn plan_inputs(
             return Ok(None);
         };
         let member = input.archive_member.as_deref();
+        let source_path = input.source;
+        let original_variant_count = input.outputs.len();
         let source = reader.byte_len(&source_path, member).and_then(|length| {
             limits.check_input(performance::estimate_read_bytes(length))?;
-            reader.read_sized(&source_path, member, Some(length.try_into()?))
+            let source = reader.read_sized(&source_path, member, Some(length.try_into()?))?;
+            crate::recipe::conditions::apply(
+                &source,
+                &mut input.outputs,
+                &limits,
+                &mut omitted_variants,
+            )?;
+            Ok(source)
         });
+        if input.outputs.is_empty() {
+            continue;
+        }
+        let has_omissions = input.outputs.len() < original_variant_count;
         if let Ok(ref source) = source {
             for (output, _) in &mut input.outputs {
                 if !output.copy_original && output.resize.is_none() {
@@ -505,10 +537,11 @@ pub(crate) fn plan_inputs(
                 .any(|(o, _)| !o.copy_original && o.resize.is_some()),
         );
         let mut outputs = Vec::with_capacity(input.outputs.len());
-        for ((output, naming), destination) in input.outputs.into_iter().zip(destinations) {
+        for (output, naming) in input.outputs {
             if cancelled.load(Ordering::Relaxed) {
                 return Ok(None);
             }
+            let destination = output.destination;
             let preset = output.preset.unwrap_or(Preset::Fast);
             let target = Target {
                 copyright: output.copyright.as_ref(),
@@ -571,6 +604,14 @@ pub(crate) fn plan_inputs(
                 .with_context(|| format!("RAM-Budget für {}", source_path.display()))?;
         }
         weights.push(bytes);
+        // A conditional in-place output can be absent while other derivatives apply.
+        // There is then no verified replacement to publish for this source.
+        if has_omissions
+            && input.original_action == OriginalAction::Replace
+            && outputs.iter().all(|p| p.source != p.destination)
+        {
+            input.original_action = OriginalAction::Keep;
+        }
         inputs.push(InputPlan {
             estimated_ram_bytes: Some(bytes),
             original_action: input.original_action,
@@ -590,6 +631,7 @@ pub(crate) fn plan_inputs(
         performance_options: options,
         schema_version: 1,
         inputs,
+        omitted_variants,
         output_root,
     };
     if plan.output_root.is_some() {
@@ -614,6 +656,7 @@ fn check_plan_paths(plan: &JobPlan) -> Result<HashMap<&Path, PathBuf>> {
                 )
             })
         }),
+        &plan.omitted_variants,
         plan.output_root.as_deref(),
     )
 }
@@ -892,7 +935,10 @@ pub fn run_job_with_output_digests(
 ) -> Result<JobReport> {
     scheduler::check_entry()?;
     ensure!(plan.schema_version == 1, "Unbekannte Planversion");
-    ensure!(!plan.inputs.is_empty(), "Plan enthält keine Quellen");
+    ensure!(
+        !plan.inputs.is_empty() || !plan.omitted_variants.is_empty(),
+        "Plan enthält keine Quellen"
+    );
     for input in &plan.inputs {
         let first = input
             .outputs
@@ -981,6 +1027,7 @@ pub fn run_job_with_output_digests(
         schema_version: 1,
         status,
         outputs,
+        omitted_variants: plan.omitted_variants,
         size_totals,
     })
 }

@@ -85,6 +85,8 @@ Nach einer getrennten Verbindung beim bekannten Dateipfad weiterlesen. Ist nur d
 
 ## Dateigrößenlimit im Stapelplan
 
+Rezepte mit `outputs[].when` verwenden dieselben Bedingungen wie die Windows-App und die CLI. `plan_job` gibt die Gründe pro ausgelassener Variante unter `plan.omitted_variants` zurück. `workload.total_outputs` und der Fortschritt zählen die zur Ausführung vorgesehenen Varianten. Die Anzahl der bedingt entfallenen Varianten steht in `workload.omitted_variants` und nach dem Lauf in `summary.omitted_variants`. Die Gründe stehen auch im vollständigen Bericht. [Rezeptfelder und Beispiel](cli.md#bedingungen-pro-rezeptvariante)
+
 Bei JPEG- und WebP-Ausgaben mit Größenlimit übergibt `plan_job` die Rezeptfelder `max_bytes`, optional `min_quality` und `quality`, an den gemeinsamen Bildkern. Der fertige Bericht enthält das gemessene Suchergebnis je bearbeiteter Variante unter `byte_limit`. [Felder und Verhalten bei überschrittenem Limit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe)
 
 ## Ressourcen im Stapelplan
