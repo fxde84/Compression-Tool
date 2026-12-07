@@ -34,8 +34,10 @@ impl ComparisonImage {
             "{} wurde seit dem Export geändert",
             self.label
         );
-        // The source and encoder have already validated the static images and their
-        // dimensions. Return those exact containers, including their color profiles.
+        if crate::psd_image::has_signature(&image.bytes) {
+            return crate::resize::ResizeSource::read(&image)?.psd_preview_png();
+        }
+        // WebView-native containers retain their original bytes and color profiles.
         check_container(&image.bytes, false)?;
         Ok(image.bytes)
     }
@@ -92,7 +94,8 @@ impl ComparisonPair {
         let supported = |format| matches!(format, "png" | "jpeg" | "webp");
         let (formats_ok, width, height, depth) = match &report.resize_result {
             Some(result) => (
-                supported(result.input_format) && supported(result.output_format),
+                (supported(result.input_format) || result.input_format == "psd")
+                    && supported(result.output_format),
                 result.output_width,
                 result.output_height,
                 result.output_bit_depth,
@@ -115,7 +118,7 @@ impl ComparisonPair {
         };
         if !formats_ok {
             return Err(
-                "Für den Vergleich müssen beide Bilder statische PNG-, JPEG- oder WebP-Dateien sein.",
+                "Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder sowie PSD-Gesamtbilder als Quelle.",
             );
         }
         if plan.input_bytes > MAX_BYTES

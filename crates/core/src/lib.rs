@@ -22,6 +22,7 @@ pub mod performance;
 pub use performance::{PerformanceLimits, PerformanceOptions, with_performance};
 mod photo;
 mod png_image;
+mod psd_image;
 mod recipe;
 mod resize;
 mod tiff_image;

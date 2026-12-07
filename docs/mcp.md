@@ -71,7 +71,7 @@ Für detailbetonte 64er gibt es ein [Rezept mit Lanczos 3](../examples/icon-kata
 
 Der Server bewahrt die Originale. Bereits belegte reguläre Zieldateien werden übersprungen. Pro Serververbindung kann ein Export laufen. Die Sitzung behält bis zu 32 Pläne einschließlich ihrer Berichte. Für einen weiteren Plan gibt sie den ältesten inaktiven Eintrag frei. Die gespeicherten Berichtsdateien stehen auch nach Sitzungsende zur Verfügung.
 
-Für `check_images` werden PNG, JPEG, WebP, TIFF, HEIC und GIF unterstützt. Die Pixelprüfsumme bei PNG berücksichtigt auch unsichtbares RGB und die unteren Bits von 16-Bit-Mastern. Sie beschreibt die gespeicherten Pixel vor Anwendung von ICC oder EXIF-Ausrichtung. Farbprofile und Orientierung sind eigene Bildeigenschaften.
+Für `check_images` werden PNG, JPEG, WebP, TIFF, HEIC, GIF und PSD unterstützt. PSD-Quellen werden von `plan_job` als WebP in Dokumentauflösung oder einer gewählten Größe geplant. [PSD-Formate und Grenzen](cli.md#photoshop-dateien-als-webp) Die Pixelprüfsumme bei PNG berücksichtigt auch unsichtbares RGB und die unteren Bits von 16-Bit-Mastern. Sie beschreibt die gespeicherten Pixel vor Anwendung von ICC oder EXIF-Ausrichtung. Farbprofile und Orientierung sind eigene Bildeigenschaften.
 
 ## Große Abschlussberichte abrufen
 

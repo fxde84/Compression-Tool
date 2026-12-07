@@ -21,6 +21,12 @@ Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen 
 
 Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. WebM nutzt libvpx-vp9 und libopus, MP4 nutzt libx264 oder libopenh264 und AAC. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-oder-webm-aus-einer-obs-aufnahme-erzeugen)
 
+## Photoshop-Datei als WebP exportieren
+
+Ziehe die PSD ins Fenster. Mit **Originalgröße optimieren** schlägt die App für die PSD ein verlustfreies WebP vor. Für einen gemischten Bildstapel mit durchgehendem WebP-Ziel wähle **WebP in Originalgröße**. Klicke auf **Vorschau erstellen**, prüfe das Motiv im Bildvergleich und klicke auf **Export starten**. Für eine kleinere Webdatei kannst du im Rezepteditor die Breite, WebP-Qualität oder eine maximale Dateigröße festlegen.
+
+Grundlage ist das in der PSD gespeicherte Gesamtbild mit sichtbaren Ebenen, Effekten und Transparenz. Unterstützt werden RGB-Dateien mit 8 Bit pro Kanal. Meldet die App ein fehlendes Gesamtbild, speichere die Datei in Photoshop erneut mit maximierter PSD-Kompatibilität. [Unterstützte PSD-Dateien und Größenlimits](docs/cli.md#photoshop-dateien-als-webp)
+
 ## Windows-Oberfläche starten
 
 Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpacken und `compression-desktop.exe` starten. Die Oberfläche benötigt die Microsoft Edge WebView2 Runtime. [Windows-Voraussetzungen](https://v2.tauri.app/start/prerequisites/#webview2)
@@ -44,7 +50,7 @@ Mit **Ganzes Bild einpassen** siehst du das ganze Motiv. Für Details kannst du 
 
 ### Original und Export ansehen
 
-Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile das Original und die geschriebene Variante nebeneinander. Bei einem ZIP liest die App den zugehörigen Eintrag im Archiv. Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder, auch beim Wechsel zwischen diesen Formaten.
+Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile das Original und die geschriebene Variante nebeneinander. Bei einem ZIP liest die App den zugehörigen Eintrag im Archiv. Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder, auch beim Wechsel zwischen diesen Formaten, sowie den Vergleich einer PSD mit ihrem WebP.
 
 Wähle für transparente Motive einen weißen, schwarzen oder karierten Hintergrund. Bei **1:1** entspricht ein Bildpixel einem Bildschirmpixel. Die Vergrößerung gilt für beide Seiten. So siehst du ein 64er-Icon in seiner tatsächlichen Größe oder kannst einzelne Pixel an der Kontur untersuchen. Die App prüft beim Öffnen die Dateien anhand ihrer Prüfsummen. Fehlt das Original oder wurde eine Datei inzwischen geändert, nennt der Dialog den Grund. [Abnahme des Bildvergleichs](docs/funktionskatalog.md#visueller-bildvergleich)
 
@@ -208,6 +214,7 @@ python tests/integration/file_recipe_cli.py target/release/compression-tool.exe
 python tests/integration/recipe_compat_cli.py target/release/compression-tool.exe
 python tests/integration/resize16_cli.py target/release/compression-tool.exe
 python tests/integration/tiff_cli.py target/release/compression-tool.exe
+python tests/integration/psd_cli.py target/release/compression-tool.exe --mcp target/release/compression-mcp.exe
 python tests/integration/avif_cli.py target/release/compression-tool.exe
 python tests/integration/heic_cli.py target/release/compression-tool.exe
 python tests/integration/heic_export_cli.py target/release/compression-tool.exe

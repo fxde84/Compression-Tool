@@ -384,7 +384,7 @@ function browse(kind: "folder" | "file" | "output" | "images") {
         multiple: true,
         filters: [{
           name: "Bilder, Videos und ZIP-Archive",
-          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "zip", "mp4", "mkv"],
+          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "psd", "zip", "mp4", "mkv"],
         }],
       });
       if (paths) await selectPaths(paths, true);
@@ -617,12 +617,14 @@ function showCopyright(cell: HTMLElement, change: CopyrightChange | undefined, s
   if (previous) previous.replaceWith(block);
   else cell.append(block);
 }
-function comparisonTarget(p: PlanRow) {
+function comparisonTarget(p: PlanRow, outputBytes?: number | null) {
   const resize = p.resize;
   return {
     source: displayPath(p.source),
     destination: displayPath(p.destination),
     member: p.archive_member,
+    inputBytes: p.input_bytes,
+    outputBytes,
     orientation: (resize?.exif_orientation ?? 1) === 1 ? resize?.applied_orientation ?? 1 : 1,
   };
 }
@@ -906,7 +908,7 @@ function showReport(report: Report, id: number) {
     const reason = report.comparison_reasons[i];
     if (reason === null) {
       tr.cells[0].append(compareButton("compare-open", "Bilder vergleichen", () => {
-        void comparison.open(comparisonTarget(row.plan), { id, index: i });
+        void comparison.open(comparisonTarget(row.plan, row.output_bytes), { id, index: i });
       }));
     } else if (reason && row.size_change) {
       tr.cells[0].append(part("small", reason, "compare-unavailable"));

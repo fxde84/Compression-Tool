@@ -15,7 +15,7 @@ pub fn capabilities() -> Value {
         "copyright": {"formats": ["jpeg", "png", "webp"], "modes": ["fill_missing", "replace"], "default_mode": "fill_missing"},
         "webp": {"animated": false, "png_sources": ["Rgb8", "Rgba8"], "metadata": ["ICC", "EXIF", "XMP"], "default_mode": "lossless", "lossless_exact": true, "lossy_quality": {"min": 0, "max": 100}},
         "resize": {
-            "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff", "heic", "gif"],
+            "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff", "heic", "gif", "psd"],
             "jxl": {"bit_depths": [8,16], "lossless": true, "alpha_lossless": true, "icc": true, "exif": true, "xmp": true, "reversible_jpeg": true},
             "gif": {"animated": true, "animation_output_formats": ["gif"], "max_palette_entries": 256, "alpha": "binary", "delay_unit": "centiseconds", "repeat": "absent_infinite_or_finite", "icc": "rgb", "xmp": true, "lossy_quality": {"min": 0, "max": 100}},
             "heic": {"input_only": false, "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "bit_depths": [8], "single_primary_image": true, "sdr": true, "container_orientation": true, "icc": true, "exif": true, "xmp": true},
@@ -42,6 +42,12 @@ pub fn capabilities() -> Value {
         "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true,
             "original_actions": ["keep", "replace", "trash", "delete"], "default_original_action": "keep"},
         "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
+    });
+    result["resize"]["psd"] = json!({
+        "input_only": true, "version": 1, "color_mode": "rgb", "bit_depths": [8],
+        "image": "merged_composite", "compression": ["raw", "packbits"], "icc": true,
+        "max_axis": 30000, "output_formats": ["webp"], "recipe_default_format": "webp",
+        "copy_original": true
     });
     result["video"] = crate::video::capabilities();
     result

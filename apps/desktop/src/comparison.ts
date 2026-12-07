@@ -7,6 +7,8 @@ interface ComparisonTarget {
   source: string;
   destination: string;
   member?: string;
+  inputBytes: number;
+  outputBytes?: number | null;
   orientation: number;
 }
 interface MeasuredLimit {
@@ -155,7 +157,7 @@ export function createImageComparison() {
     limit.textContent = "Dateigrößenlimit " + bytes(measured.max_bytes) + " · " + quality;
     limit.hidden = false;
   }
-  async function open({ source, destination, member, orientation }: ComparisonTarget, selection: Selection) {
+  async function open({ source, destination, member, orientation, inputBytes, outputBytes }: ComparisonTarget, selection: Selection) {
     releaseTrial(request);
     const current = ++request;
     const preview = "inputIndex" in selection;
@@ -181,7 +183,7 @@ export function createImageComparison() {
     watchResolution();
     let subject = "Bildvorschau";
     let measured: Extract<TrialResult, { status: "ready" }> | undefined;
-    const lengths = { before: 0, after: 0 };
+    let after = 0;
     try {
       if (preview) {
         trial = { id: selection.id, request: current };
@@ -202,7 +204,7 @@ export function createImageComparison() {
         subject = label + " „" + byId("compare-" + side + "-name").textContent + "“";
         const length = await loadSide(selection, side, current, side === "before" ? orientation : 1);
         if (current !== request || length === undefined) return;
-        lengths[side] = length;
+        if (side === "after") after = measured?.after_bytes ?? outputBytes ?? length;
       }
     } catch (error) {
       if (current !== request) return;
@@ -214,8 +216,8 @@ export function createImageComparison() {
     } finally {
       releaseTrial(current);
     }
-    const before = measured?.before_bytes ?? lengths.before;
-    const after = measured?.after_bytes ?? lengths.after;
+    // A PSD is drawn from a PNG of its composite. Show the original file size.
+    const before = measured?.before_bytes ?? inputBytes;
     byId("compare-before-bytes").textContent = bytes(before);
     byId("compare-after-bytes").textContent = bytes(after);
     difference.textContent = after === before ? "Gleiche Dateigröße"

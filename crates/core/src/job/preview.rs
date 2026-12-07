@@ -10,7 +10,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-/// Original container and the verified final candidate for one planned variant.
+/// Displayable source (a lossless PNG for PSD) and the verified final candidate.
 /// Neither depends on a file written to the export directory.
 pub struct PreviewImages {
     pub before: Vec<u8>,
@@ -41,8 +41,8 @@ impl Plan {
             )
         };
         ensure!(
-            supported(source) && supported(&self.destination),
-            "Der Bildvergleich unterstützt statische PNG-, JPEG- und WebP-Bilder."
+            (supported(source) || extension(source) == "psd") && supported(&self.destination),
+            "Der Bildvergleich unterstützt statische PNG-, JPEG- und WebP-Bilder sowie PSD-Gesamtbilder als Quelle."
         );
         let (w, h) = self.resize.as_ref().map_or((self.width, self.height), |r| {
             (r.output_width, r.output_height)
@@ -91,7 +91,10 @@ impl Plan {
             performance::estimate_execution_bytes(&source.bytes, plans)? <= reserved,
             "RAM-Schätzung passt nicht zur Quelle. Auftrag neu planen."
         );
-        comparison::check_container(&source.bytes, self.operation == Operation::CopyOriginal)?;
+        let psd = crate::psd_image::has_signature(&source.bytes);
+        if !psd {
+            comparison::check_container(&source.bytes, self.operation == Operation::CopyOriginal)?;
+        }
         let resize = self
             .resize
             .as_ref()
@@ -122,7 +125,13 @@ impl Plan {
             "Ausgabegröße der Bildvorschau ist inkonsistent."
         );
         Ok(VariantPreview::Ready(PreviewImages {
-            before: source.bytes,
+            before: if psd {
+                resize
+                    .context("PSD-Gesamtbild für Vergleich fehlt")?
+                    .psd_preview_png()?
+            } else {
+                source.bytes
+            },
             after,
             byte_limit: report.byte_limit,
         }))
