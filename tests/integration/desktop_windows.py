@@ -1975,6 +1975,7 @@ def main():
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
     parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
+    parser.add_argument("--audio-only", action="store_true", help="Run the local single-file and batch audio export checks.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
     parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
     parser.add_argument("--test-clipboard", action="store_true",
@@ -2026,6 +2027,10 @@ def main():
             if args.obs_video_only:
                 from desktop_obs_video import exercise
                 exercise(page, process, root / "OBS", native_files, args.screenshot)
+                return
+            if args.audio_only:
+                from desktop_audio import exercise
+                exercise(page, process, root / "Audio", native_files)
                 return
             if args.copy_original_only:
                 copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")

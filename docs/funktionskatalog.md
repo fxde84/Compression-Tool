@@ -1,5 +1,9 @@
 # Funktionskatalog
 
+## Audioexport
+
+Desktop, CLI und MCP erzeugen FLAC, WAV, MP3, M4A/AAC und Opus. Der Desktop verarbeitet auch eine Mehrfachauswahl. Der Integrationstest erzeugt eine Stereo-WAV mit 24 Bit und einem eigenen Ton pro Kanal. Er vergleicht die dekodierten FLAC-Samples mit dem Original, prüft beide Kanäle nach verlustbehafteter Kodierung und misst die Größenänderung mit unterschiedlichen MP3-Bitraten. Geprüft werden auch WAV aus MP3, vorhandene Ausgaben, eine veränderte Quelle, die MCP-Ordnerfreigaben und der Abbruch. [Bedienung](../README.md#audiodateien-umwandeln-oder-verkleinern) · [Audio-Integrationstest](../tests/integration/audio_cli.py)
+
 ## OBS-Aufnahmen für das Web
 
 Desktop, CLI und MCP exportieren einen einzelnen unterstützten H.264-SDR-Clip aus MP4 oder MKV als MP4 mit Faststart (H.264/AAC) oder als WebM (VP9/Opus). Die gewählte AAC-Tonspur lässt sich über ihren Namen und ihren Streamindex identifizieren. Das optionale Uploadlimit gilt einschließlich Tonspur und Container. Erst wenn die geprüfte Ausgabe ins Limit passt, erscheint sie am Ziel. Der Exportbericht zeigt die tatsächlichen Größen und meldet eine zu große getestete Kodierung. Bei mehreren Tonspuren ist die Auswahl vor dem Start erforderlich. [Bedienung und Voraussetzungen](../README.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren)

@@ -1,7 +1,7 @@
 use crate::{access::Access, report_file};
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, Operation, OriginalAction, Preset, Recipe, check_image,
+    JobPlan, Operation, OriginalAction, Preset, Recipe, audio, check_image,
     plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_output_digests,
     video,
 };
@@ -92,11 +92,12 @@ enum Approved {
     },
     Repair(delivery::Review),
     Video(video::VideoPlan),
+    Audio(audio::AudioPlan),
 }
 
 impl Approved {
     fn validate(&self, access: &Access) -> Result<()> {
-        match self {
+        let (source, destination) = match self {
             Self::Images {
                 plan,
                 output,
@@ -107,19 +108,19 @@ impl Approved {
                     let path = delivery::manifest_path(access, output)?;
                     compression_core::delivery::validate_manifest_export(&path, plan)?;
                 }
-                Ok(())
+                return Ok(());
             }
-            Self::Repair(review) => review.validate(access),
-            Self::Video(plan) => {
-                access
-                    .source
-                    .file(plan.source.path.strip_prefix(&access.source.path)?)?;
-                access
-                    .output
-                    .destination(plan.destination.strip_prefix(&access.output.path)?)?;
-                Ok(())
-            }
-        }
+            Self::Repair(review) => return review.validate(access),
+            Self::Video(plan) => (&plan.source.path, &plan.destination),
+            Self::Audio(plan) => (&plan.source.path, &plan.destination),
+        };
+        access
+            .source
+            .file(source.strip_prefix(&access.source.path)?)?;
+        access
+            .output
+            .destination(destination.strip_prefix(&access.output.path)?)?;
+        Ok(())
     }
 
     fn run(
@@ -161,7 +162,12 @@ impl Approved {
             Self::Video(plan) => {
                 let report = video::run(&plan, cancel)?;
                 let file = report_file::save(&access.output, id, &report);
-                Ok(FinishedReport::video(report, file))
+                FinishedReport::media(&report, file)
+            }
+            Self::Audio(plan) => {
+                let report = audio::run(&plan, cancel)?;
+                let file = report_file::save(&access.output, id, &report);
+                FinishedReport::media(&report, file)
             }
         }
     }
@@ -252,7 +258,7 @@ impl Jobs {
     pub(crate) fn get_capabilities(&self) -> Result<Value> {
         Ok(json!({
             "core": compression_core::capabilities(),
-            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","get_delivery_page","inspect_video","plan_video"],
+            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","get_delivery_page","inspect_video","plan_video","inspect_audio","plan_audio"],
             "source_root": self.access.source.path, "output_root": self.access.output.path,
             "delivery_modes":["record","check"],
             "original_actions": ["keep"], "path_mode": "relative_to_root",
@@ -367,11 +373,48 @@ impl Jobs {
             max_bytes,
             &self.closing,
         )?;
-        let existing = usize::from(plan.destination_exists);
-        let view = serde_json::to_value(&plan)?;
-        let approved = Approved::Video(plan);
+        self.register_media(
+            serde_json::to_value(&plan)?,
+            plan.destination_exists,
+            Approved::Video(plan),
+        )
+    }
+
+    pub(crate) fn inspect_audio(&self, source: &Path) -> Result<Value> {
+        self.open()?;
+        let path = self.access.source.file(source)?;
+        Ok(serde_json::to_value(audio::inspect_cancellable(
+            &path,
+            &self.closing,
+        )?)?)
+    }
+
+    pub(crate) fn plan_audio(
+        &self,
+        source: &Path,
+        destination: &Path,
+        bitrate_kbps: Option<u32>,
+    ) -> Result<Value> {
+        self.open()?;
+        let path = self.access.source.file(source)?;
+        let target = self.access.output.destination(destination)?;
+        let plan = audio::plan_cancellable(&path, &target, bitrate_kbps, &self.closing)?;
+        self.register_media(
+            serde_json::to_value(&plan)?,
+            plan.destination_exists,
+            Approved::Audio(plan),
+        )
+    }
+
+    fn register_media(
+        &self,
+        view: Value,
+        destination_exists: bool,
+        approved: Approved,
+    ) -> Result<Value> {
         approved.validate(&self.access)?;
         let id = self.register(approved, 1)?;
+        let existing = usize::from(destination_exists);
         Ok(
             json!({"plan_id":id, "plan":view, "workload":{"total_outputs":1,"existing_outputs":existing}}),
         )

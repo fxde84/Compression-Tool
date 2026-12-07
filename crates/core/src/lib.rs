@@ -1,3 +1,4 @@
+pub mod audio;
 mod avif_image;
 mod byte_limit;
 pub use byte_limit::ByteLimitReport;
@@ -19,6 +20,7 @@ mod job;
 pub use job::series_crop::{SeriesCrop, SeriesCropSettings};
 mod jpeg_image;
 mod jxl_image;
+mod media;
 mod originals;
 pub mod performance;
 pub use performance::{PerformanceLimits, PerformanceOptions, with_performance};

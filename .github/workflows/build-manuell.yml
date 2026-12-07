@@ -39,6 +39,14 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo build --release --locked --workspace
       - run: cargo test --release --locked --workspace
+      - name: Audioformate, PCM-Erhalt und Abbruch über CLI und MCP prüfen
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python tests/integration/audio_cli.py target/release/compression-tool target/release/compression-mcp
       - name: MCP-Auftragsablauf, Ordnerfreigaben und Bildprüfsummen prüfen
         run: python tests/integration/mcp_jobs.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Lieferprüfung und gezielte Reparatur mit Ordner und ZIP über CLI prüfen

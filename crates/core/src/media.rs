@@ -1,6 +1,8 @@
 use anyhow::{Context, Result, bail, ensure};
-use std::io::{self, Read};
-use std::path::PathBuf;
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Read};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -10,7 +12,7 @@ pub(super) struct Cancelled;
 
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Videoexport abgebrochen")
+        f.write_str("Medienexport abgebrochen")
     }
 }
 
@@ -41,6 +43,62 @@ pub(super) fn command(name: &str) -> Result<Command> {
     }
     command.stdin(Stdio::null());
     Ok(command)
+}
+
+pub(super) fn encoder_list(cancel: &AtomicBool) -> Result<String> {
+    let output = execute(
+        command("ffmpeg")?.args(["-hide_banner", "-encoders"]),
+        cancel,
+    )?;
+    Ok(String::from_utf8_lossy(&output).into_owned())
+}
+
+pub(super) fn probe_encoders() -> Result<String> {
+    let cancel = AtomicBool::new(false);
+    execute(command("ffprobe")?.arg("-version"), &cancel)?;
+    encoder_list(&cancel)
+}
+
+pub(super) fn has_encoder(names: &str, name: &str) -> bool {
+    names
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(name))
+}
+
+pub(super) fn fingerprint(source: &Path, cancel: &AtomicBool) -> Result<String> {
+    let mut file = File::open(source)?;
+    let mut buffer = vec![0u8; 256 * 1024];
+    let mut sha = Sha256::new();
+    loop {
+        check_cancel(cancel)?;
+        let length = file.read(&mut buffer)?;
+        if length == 0 {
+            break;
+        }
+        sha.update(&buffer[..length]);
+    }
+    Ok(format!("{:x}", sha.finalize()))
+}
+
+pub(super) fn destination_exists(source: &Path, destination: &Path) -> Result<bool> {
+    match fs::symlink_metadata(destination) {
+        Ok(metadata) => {
+            ensure!(
+                !metadata.is_dir(),
+                "Am Ziel liegt ein Ordner: {}",
+                destination.display()
+            );
+            if destination.exists() {
+                ensure!(
+                    !same_file::is_same_file(source, destination)?,
+                    "Die Aufnahme und die Zieldatei müssen verschieden sein"
+                );
+            }
+            Ok(true)
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err.into()),
+    }
 }
 
 // Keep draining both pipes after the limit, so a verbose subprocess cannot

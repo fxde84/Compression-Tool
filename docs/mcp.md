@@ -2,6 +2,12 @@
 
 `compression-mcp` ist ein lokaler MCP-Server für Windows und Linux. Der Client startet das Programm und spricht über Standardeingabe und Standardausgabe mit ihm. Rezepte, Vorschau, Pixelprüfung und Export verwenden denselben Rust-Kern wie die CLI. Bilder werden lokal verarbeitet. An den Client gehen strukturierte Daten wie Pfade, Maße, Prüfsummen und Berichte.
 
+## Audiodateien exportieren
+
+Mit `inspect_audio` und `{"source":"Aufnahmen/Intro.wav"}` erhältst du Codec, Kanalzahl, Abtastrate, Dauer und Dateigröße. `get_capabilities` zeigt die verfügbaren Audioencoder unter `core.audio.profiles`.
+
+Rufe `plan_audio` beispielsweise mit `{"source":"Aufnahmen/Intro.wav","destination":"Web/Intro.mp3","bitrate_kbps":96}` auf. Die Pfade beziehen sich auf die konfigurierte Quell- und Ausgabefreigabe. Für WAV und FLAC entfällt die Bitrate. Prüfe den Zielpfad und übergib die erhaltene `plan_id` an `run_job`. Nutze die `job_id` für `get_job_status`, `cancel_job` und `get_report`. Der Bericht enthält `kind: "audio_export"` sowie die tatsächlichen Dateigrößen einer geschriebenen Ausgabe. [Unterstützte Formate](cli.md#audiodateien-umwandeln)
+
 ## MP4 oder WebM aus einer OBS-Aufnahme erzeugen
 
 Der Server verwendet dieselben lokalen Videowerkzeuge wie die CLI. `get_capabilities` meldet unter `core.video.profiles` die Verfügbarkeit von `mp4_h264_aac` und `webm_vp9_opus` auf dem Server. Die Sitzung verwendet die konfigurierten Quell- und Zielordner.
@@ -53,7 +59,7 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 
 | Werkzeug | Eingabe | Ergebnis |
 |---|---|---|
-| `get_capabilities` | `{}` | Freigegebene Verzeichnisse, MCP-Funktionen und Bild- und Video-Unterstützung unter `core`. |
+| `get_capabilities` | `{}` | Freigegebene Verzeichnisse, MCP-Funktionen und Bild-, Audio- und Video-Unterstützung unter `core`. |
 | `check_images` | `files` mit relativen Dateipfaden, optional `root` als `source` oder `output` | Tatsächliche Dateigröße, SHA-256, Format, Maße, Farbtyp und Bittiefe. Bei PNG zusätzlich SHA-256 der dekodierten RGBA-Pixel als vier 16-Bit-Kanäle in Big-Endian-Reihenfolge. |
 | `plan_job` | `recipe`, genau eines von `input` (Ordner oder ZIP) und `files` (Dateiliste), sowie `output`. Optional `threads` und `ram_mib` als positive ganze Zahlen. | `plan_id`, CLI-kompatibler `plan` mit Quellen, Einzelzielen und Leistungsschätzungen sowie `workload` mit dem geplanten PNG-Kompressionsaufwand. |
 | `run_job` | `plan_id` | Startet den geprüften Auftrag im Hintergrund und liefert `job_id`. Erneutes Starten derselben Plan-ID liefert denselben Lauf. |
@@ -61,6 +67,8 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 | `get_report` | `job_id`, optional `view`, `offset`, `limit` | Zusammenfassung und Verweis auf die vollständige JSON-Datei. Kleine Berichte stehen beim Standardabruf weiterhin auch unter `report`. Einzelzeilen lassen sich seitenweise abrufen. |
 | `inspect_video` | `source` | Videoeigenschaften und absolute Indizes der Tonspuren. |
 | `plan_video` | `source`, `destination`, optional `audio_stream` und `max_bytes` | MP4- oder WebM-Exportplan mit einer Ausgabe und einer Sitzungs-ID für `run_job`. |
+| `inspect_audio` | `source` | Audioeigenschaften und Größe der Quelldatei. |
+| `plan_audio` | `source`, `destination`, optional `bitrate_kbps` | Audioexportplan mit einer Ausgabe und einer Sitzungs-ID für `run_job`. |
 | `cancel_job` | `job_id` | Fordert einen Abbruch an. Eine laufende Einzelverarbeitung kann noch fertig werden. Bereits geschriebene Dateien stehen im Bericht. |
 
 `workload.total_outputs` zählt alle Ziele. `existing_outputs` zählt die zum Planungszeitpunkt belegten Ziele. Unter `pending_png` steht je Preset, wie viele freie Ziele eine PNG-Optimierung oder eine Skalierung nach PNG erfordern. Bei einer geplanten erweiterten PNG-Suche erläutert `hint` den höheren Aufwand. Für eine Laufzeitschätzung einige repräsentative Quellen mit denselben Größen und Presets in ein frisches Ziel exportieren und die gemessene Zeit pro Quelle auf den Stapel hochrechnen. [Messung an einem RGBA-Stapel](rgba-stapel.md)

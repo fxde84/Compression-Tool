@@ -1,7 +1,7 @@
 use crate::report_file::ReportFile;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::delivery::RepairResult;
-use compression_core::{JobReport, OutputReport, video::VideoReport};
+use compression_core::{JobReport, OutputReport};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -57,7 +57,7 @@ pub(super) struct FinishedReport {
 #[serde(untagged)]
 enum Body {
     Images(JobReport),
-    Video(VideoReport),
+    Media(Value),
     Repair(RepairResult),
 }
 
@@ -80,22 +80,24 @@ impl FinishedReport {
         }
     }
 
-    pub(super) fn video(report: VideoReport, file: Result<ReportFile>) -> Self {
-        let counts = Counts {
-            written: usize::from(report.status == "written"),
-            skipped: usize::from(matches!(
-                report.status.as_str(),
-                "skipped_existing" | "byte_limit_unmet"
-            )),
-            cancelled: usize::from(report.status == "cancelled"),
-            ..Default::default()
-        };
-        Self {
-            report: Body::Video(report),
+    pub(super) fn media(report: &impl Serialize, file: Result<ReportFile>) -> Result<Self> {
+        let report = serde_json::to_value(report)?;
+        let status = report["status"]
+            .as_str()
+            .context("Medienbericht ohne Status")?;
+        let mut counts = Counts::default();
+        match status {
+            "written" => counts.written = 1,
+            "skipped_existing" | "byte_limit_unmet" => counts.skipped = 1,
+            "cancelled" => counts.cancelled = 1,
+            _ => bail!("Unbekannter Medienstatus im Bericht: {status}"),
+        }
+        Ok(Self {
+            report: Body::Media(report),
             counts,
             manifest: None,
             file: file.map_err(|e| format!("{e:#}")),
-        }
+        })
     }
 
     pub(super) fn repair(result: RepairResult, file: Result<ReportFile>) -> Self {
@@ -122,17 +124,16 @@ impl FinishedReport {
         match &self.report {
             Body::Images(report) => report.status,
             Body::Repair(_) => "completed",
-            Body::Video(report) => match report.status.as_str() {
-                "written" | "skipped_existing" => "completed",
-                status => status,
-            },
+            Body::Media(report) if report["status"] == "byte_limit_unmet" => "byte_limit_unmet",
+            Body::Media(_) if self.counts.cancelled > 0 => "cancelled",
+            Body::Media(_) => "completed",
         }
     }
 
     fn total(&self) -> usize {
         match &self.report {
             Body::Images(report) => report.outputs.len(),
-            Body::Video(_) => 1,
+            Body::Media(_) => 1,
             Body::Repair(result) => result.repaired.len(),
         }
     }
@@ -142,11 +143,11 @@ impl FinishedReport {
     }
 
     pub(super) fn add_video_limit(&self, result: &mut Value) {
-        if let Body::Video(report) = &self.report
-            && let Some(max_bytes) = report.max_bytes
+        if let Body::Media(report) = &self.report
+            && !report["max_bytes"].is_null()
         {
-            result["max_bytes"] = json!(max_bytes);
-            result["smallest_tested_bytes"] = json!(report.smallest_tested_bytes);
+            result["max_bytes"] = report["max_bytes"].clone();
+            result["smallest_tested_bytes"] = report["smallest_tested_bytes"].clone();
         }
     }
 
@@ -180,11 +181,10 @@ impl FinishedReport {
                 summary["performance"] = json!(report.performance);
             }
             Body::Repair(_) => summary["kind"] = json!("delivery_repair"),
-            Body::Video(report) => {
-                summary["schema_version"] = json!(report.schema_version);
-                summary["kind"] = json!(report.kind);
-                summary["input_bytes"] = json!(report.input_bytes);
-                summary["output_bytes"] = json!(report.output_bytes);
+            Body::Media(report) => {
+                for key in ["schema_version", "kind", "input_bytes", "output_bytes"] {
+                    summary[key] = report[key].clone();
+                }
                 self.add_video_limit(&mut summary);
             }
         }
@@ -204,7 +204,7 @@ impl FinishedReport {
             let (rows, next) = match &self.report {
                 Body::Images(report) => page(&report.outputs, offset, limit),
                 Body::Repair(result) => page(&result.repaired, offset, limit),
-                Body::Video(report) => page(std::slice::from_ref(report), offset, limit),
+                Body::Media(report) => page(std::slice::from_ref(report), offset, limit),
             }
             .with_context(|| match &self.file {
                 Ok(file) => format!("Vollständiger Bericht unter {}", file.path),

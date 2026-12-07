@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
+mod audio_export;
 mod delivery;
 mod proof_sheet;
 mod video_export;
@@ -28,6 +29,8 @@ struct Session {
     preview: Option<JobPlan>,
     video_id: u64,
     video_plan: Option<compression_core::video::VideoPlan>,
+    audio_id: u64,
+    audio_plans: Vec<(usize, compression_core::audio::AudioPlan)>,
     comparisons: Vec<Result<ComparisonPair, &'static str>>,
     proof_context: proof_sheet::ProofContext,
     delivery_approval: Option<compression_core::delivery::RepairPlan>,
@@ -41,6 +44,17 @@ struct Session {
 type SharedSession = Mutex<Session>;
 
 impl Session {
+    fn begin_media_check(&mut self) -> Result<Arc<AtomicBool>, String> {
+        if self.active.is_some() {
+            return Err("Ein Auftrag läuft bereits.".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.video_plan = None;
+        self.audio_plans.clear();
+        self.active = Some(cancel.clone());
+        Ok(cancel)
+    }
+
     fn begin_export(&mut self, id: u64, cancel: Arc<AtomicBool>) -> Option<JobPlan> {
         if self.active.is_some() || self.id != id {
             return None;
@@ -275,6 +289,7 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
         return Err("Bitte mindestens eine Quelle wählen.".into());
     }
     let mut images = Vec::with_capacity(paths.len());
+    let mut has_audio = false;
     for path in &paths {
         let info = path
             .metadata()
@@ -286,10 +301,7 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
             return if paths.len() == 1 {
                 Ok(json!("container"))
             } else {
-                Err(
-                    "Bitte Bilddateien gemeinsam oder einen einzelnen Ordner bzw. ein ZIP wählen."
-                        .into(),
-                )
+                Err("Bitte einen Ordner oder ein ZIP einzeln öffnen.".into())
             };
         }
         if info.is_file()
@@ -303,8 +315,15 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
                 Err("Für den Videoexport bitte genau eine Aufnahme wählen.".into())
             };
         }
+        if info.is_file() && compression_core::audio::is_audio_path(path) {
+            has_audio = true;
+            continue;
+        }
         if !info.is_file() || !is_recipe_image(path) {
-            return Err(format!("Keine unterstützte Bilddatei: {}", path.display()));
+            return Err(format!(
+                "Kein unterstütztes Dateiformat: {}",
+                path.display()
+            ));
         }
         // Match the recipe planner's Windows path comparison, while retaining the
         // selected spelling for names, source reports and original-file actions.
@@ -315,6 +334,12 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
             "selection_key": canonical.to_string_lossy().to_lowercase(),
             "input_bytes": info.len(),
         }));
+    }
+    if has_audio {
+        if !images.is_empty() {
+            return Err("Bitte für einen Audioexport nur Audiodateien zusammen wählen.".into());
+        }
+        return Ok(json!("audio"));
     }
     Ok(json!(images))
 }
@@ -701,7 +726,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, audio_export::plan_audio, audio_export::export_audio, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

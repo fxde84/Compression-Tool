@@ -31,8 +31,8 @@
           </fieldset>
           <div class="drop-empty">
             <span class="folder" aria-hidden="true"></span>
-            <strong>Bilder, ein Video, Ordner oder ZIP hier ablegen</strong>
-            <p>Im Explorer kopierte Bilder mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
+            <strong>Bilder, Audiodateien, ein Video, Ordner oder ZIP hier ablegen</strong>
+            <p>Im Explorer kopierte Dateien mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
           </div>
           <section id="source-list" aria-label="Quelldateien" hidden>
             <fieldset id="source-settings" aria-label="Bildauswahl">
@@ -348,6 +348,48 @@
         <button id="open-log" disabled>Protokollordner öffnen</button>
       </details>
     </main>
+    <dialog id="audio-export" aria-labelledby="audio-title">
+      <header class="compare-heading">
+        <h2 id="audio-title">Audio exportieren</h2>
+        <button id="audio-close" autofocus>Schließen</button>
+      </header>
+      <div class="video-body">
+        <fieldset id="audio-settings">
+          <label for="audio-profile">Ausgabeformat</label>
+          <select id="audio-profile">
+            <option value="" disabled>Format wählen …</option>
+            <option value="flac">FLAC · verlustfrei komprimieren</option>
+            <option value="mp3">MP3 · verlustbehaftet</option>
+            <option value="m4a">M4A (AAC) · verlustbehaftet</option>
+            <option value="opus">Opus · verlustbehaftet</option>
+            <option value="wav">WAV (PCM) · unkomprimiert</option>
+          </select>
+          <div id="audio-bitrate-field" hidden>
+            <label for="audio-bitrate">Zielbitrate</label>
+            <select id="audio-bitrate">
+              <option value="64">64 kbit/s</option>
+              <option value="96">96 kbit/s</option>
+              <option value="128" selected>128 kbit/s</option>
+              <option value="192">192 kbit/s</option>
+              <option value="256">256 kbit/s</option>
+            </select>
+          </div>
+          <p id="audio-format" class="video-note"></p>
+          <label id="audio-destination-label" for="audio-destination">Zieldatei</label>
+          <div class="input-group">
+            <input id="audio-destination" spellcheck="false" autocomplete="off" />
+            <button id="audio-browse-output">Wählen …</button>
+          </div>
+        </fieldset>
+        <ul id="audio-rows" aria-label="Audiodateien und Ergebnisse"></ul>
+        <p id="audio-status" role="status"></p>
+      </div>
+      <footer>
+        <progress id="audio-progress" aria-label="Audio wird verarbeitet" hidden></progress>
+        <button id="audio-cancel" hidden>Abbrechen</button>
+        <button id="audio-action" class="primary">Export prüfen</button>
+      </footer>
+    </dialog>
     <dialog id="video-export" aria-labelledby="video-title">
       <header class="compare-heading">
         <h2 id="video-title">Video für das Web exportieren</h2>

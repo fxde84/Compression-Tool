@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 /// Codec and recipe capabilities shared by the CLI and the local MCP server.
 pub fn capabilities() -> Value {
     let mut result = json!({
-        "schema_version": 1, "commands": ["capabilities", "plan", "run", "video", "delivery"],
+        "schema_version": 1, "commands": ["capabilities", "plan", "run", "video", "delivery", "audio"],
         "batch_performance": {
             "automatic": true, "limits": ["threads", "ram_mib"], "ram_unit_bytes": 1_048_576,
             "plan_fields": ["performance", "inputs[].estimated_ram_bytes"],
@@ -49,7 +49,9 @@ pub fn capabilities() -> Value {
         "max_axis": 30000, "output_formats": ["webp"], "recipe_default_format": "webp",
         "copy_original": true
     });
-    result["video"] = crate::video::capabilities();
+    let encoders = crate::media::probe_encoders();
+    result["video"] = crate::video::describe_capabilities(&encoders);
+    result["audio"] = crate::audio::describe_capabilities(&encoders);
     result["recipe"]["variant_conditions"] = json!({
         "field": "when", "match": "all",
         "source_formats": ["png", "jpeg", "webp", "tiff", "gif", "heic", "jxl", "psd"],
