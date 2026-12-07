@@ -56,7 +56,7 @@ Die Pfade sind relativ zur Projektwurzel. Der erste ausführbare PNG-Auftrag lie
 | `schemas/` | Versionierte JSON-Verträge für Rezept, Auftrag und Bericht, auf die CLI und MCP verweisen. |
 | `tests/` | Gemeinsame Qualitäts- und Integrationstests. `codec/` enthält den ersten Versuch. Unter `fixtures/` sind reproduzierbare Referenzbilder bzw. Generatoren geplant, unter `integration/` Auftrags- und Schnittstellenvergleiche. |
 | `docs/` | Technikempfehlung, bestätigte Entscheidungen, Funktionskatalog und später Bedienungs-, CLI-, MCP- und Build-Anleitung. |
-| `.github/workflows/` | Automatische Tests auf Windows und Linux. |
+| `.github/workflows/` | Manuell gestarteter Build mit Tests auf Windows und Linux. |
 
 ## Reihenfolge für Schritt 1
 
