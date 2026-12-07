@@ -58,6 +58,7 @@ pub(super) struct FinishedReport {
 enum Body {
     Images(JobReport),
     Video(VideoReport),
+    VideoBatch(compression_core::video::batch::Report),
     Repair(RepairResult),
 }
 
@@ -98,6 +99,27 @@ impl FinishedReport {
         }
     }
 
+    pub(super) fn video_batch(
+        report: compression_core::video::batch::Report,
+        file: Result<ReportFile>,
+    ) -> Self {
+        let mut counts = Counts::default();
+        for row in &report.items {
+            match row.status.as_str() {
+                "written" => counts.written += 1,
+                "skipped_existing" => counts.skipped += 1,
+                "cancelled" => counts.cancelled += 1,
+                _ => counts.failed += 1,
+            }
+        }
+        Self {
+            report: Body::VideoBatch(report),
+            counts,
+            manifest: None,
+            file: file.map_err(|e| format!("{e:#}")),
+        }
+    }
+
     pub(super) fn repair(result: RepairResult, file: Result<ReportFile>) -> Self {
         Self {
             counts: Counts {
@@ -121,6 +143,7 @@ impl FinishedReport {
         }
         match &self.report {
             Body::Images(report) => report.status,
+            Body::VideoBatch(report) => &report.status,
             Body::Repair(_) => "completed",
             Body::Video(report) => match report.status.as_str() {
                 "written" | "skipped_existing" => "completed",
@@ -133,6 +156,7 @@ impl FinishedReport {
         match &self.report {
             Body::Images(report) => report.outputs.len(),
             Body::Video(_) => 1,
+            Body::VideoBatch(report) => report.items.len(),
             Body::Repair(result) => result.repaired.len(),
         }
     }
@@ -179,6 +203,10 @@ impl FinishedReport {
                 summary["size_totals"] = json!(report.size_totals);
                 summary["performance"] = json!(report.performance);
             }
+            Body::VideoBatch(report) => {
+                summary["schema_version"] = json!(report.schema_version);
+                summary["kind"] = json!(report.kind);
+            }
             Body::Repair(_) => summary["kind"] = json!("delivery_repair"),
             Body::Video(report) => {
                 summary["schema_version"] = json!(report.schema_version);
@@ -203,6 +231,7 @@ impl FinishedReport {
             );
             let (rows, next) = match &self.report {
                 Body::Images(report) => page(&report.outputs, offset, limit),
+                Body::VideoBatch(report) => page(&report.items, offset, limit),
                 Body::Repair(result) => page(&result.repaired, offset, limit),
                 Body::Video(report) => page(std::slice::from_ref(report), offset, limit),
             }

@@ -43,6 +43,31 @@ struct VideoTarget {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct VideoBatchItem {
+    /// Recording path relative to the source root.
+    source: PathBuf,
+    /// Absolute stream index from inspect_video for this recording.
+    audio_stream_index: Option<u32>,
+    /// Maximum total bytes for this recording's finished file.
+    #[schemars(range(min = 1))]
+    max_bytes: Option<u64>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoBatchArgs {
+    /// Destination folder relative to the configured output root. Use "." for the root itself.
+    output_root: PathBuf,
+    /// Common output container.
+    #[schemars(with = "String", extend("enum" = ["mp4", "webm"]))]
+    format: compression_core::video::batch::Format,
+    /// Recordings in export order, with their individual audio track and upload limit.
+    #[schemars(length(min = 1))]
+    items: Vec<VideoBatchItem>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PlanArgs {
     /// CLI recipe object, with schema_version 1 and a non-empty outputs array.
     #[schemars(extend("required" = ["schema_version", "outputs"], "properties" = {
@@ -165,6 +190,17 @@ impl CompressionServer {
             )
         })
         .await
+    }
+
+    #[tool(
+        description = "Plan a batch of OBS recordings as MP4 or WebM, with per-recording audio stream selection and maximum file size. Review each row's plan or error before run_job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn plan_video_batch(
+        &self,
+        Parameters(args): Parameters<VideoBatchArgs>,
+    ) -> CallToolResult {
+        self.execute(move |jobs| jobs.plan_video_batch(args)).await
     }
 
     #[tool(

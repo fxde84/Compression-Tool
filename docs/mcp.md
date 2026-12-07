@@ -11,6 +11,23 @@ Der Server verwendet dieselben lokalen Videowerkzeuge wie die CLI. `get_capabili
 3. Kontrolliere Quelle, Ziel und Tonspur im Plan. Starte `run_job` mit der erhaltenen `plan_id`. Für Status und Abbruch übergib die `job_id` an `get_job_status` bzw. `cancel_job`.
 4. Hole den Abschlussbericht mit `get_report` und der `job_id`. `summary.kind` und `report.kind` nennen das Profil als `video_mp4` oder `video_webm`. `report.status` unterscheidet `written`, `skipped_existing`, `byte_limit_unmet` und `cancelled`. Bei `byte_limit_unmet` liefern auch der Auftragsstatus und die Berichtszusammenfassung das angeforderte `max_bytes` und die kleinste getestete Dateigröße `smallest_tested_bytes`. Die Sitzung speichert auch den vollständigen Videobericht mit Prüfsumme im Berichtsordner der Ausgabefreigabe.
 
+### Mehrere Aufnahmen in einem Auftrag
+
+Mit `plan_video_batch` legst du die Reihenfolge, das gemeinsame Format (`mp4` oder `webm`) und den Zielordner unter der Ausgabefreigabe fest. Ein Punkt als `output_root` verwendet direkt die Freigabe. Wähle je Quelle den absoluten Streamindex aus `inspect_video`. Jede Byteobergrenze gilt für die komplette jeweilige Ausgabe.
+
+```json
+{
+  "output_root": "Web",
+  "format": "mp4",
+  "items": [
+    {"source": "Runde 1.mkv", "audio_stream_index": 2, "max_bytes": 25000000},
+    {"source": "Runde 2.mp4", "audio_stream_index": 1, "max_bytes": 10000000}
+  ]
+}
+```
+
+Prüfe in `plan.items` alle Ziele und mögliche Zeilenfehler. Starte den Stapel mit `run_job` und der `plan_id`. Unter `get_job_status` stehen die Anzahl der abgeschlossenen Aufnahmen und die Gesamtzahl. `cancel_job` stoppt den aktiven Export und die Warteschlange. Der Abschlussbericht meldet `completed`, `partial`, `failed` oder `cancelled`. Jede Zeile enthält einen Einzelbericht oder eine Fehlermeldung. Bei einem verfehlten Uploadlimit steht die kleinste getestete Größe unter `items[].report.smallest_tested_bytes`. Für große Stapel liefert `get_report` mit `view: "page"`, `offset` und `limit` die Zeilen in Auftragsreihenfolge.
+
 ## Einmalige Einrichtung
 
 1. Im GitHub-Actions-Lauf das Paket `compression-tool-Windows-x64` bzw. `compression-tool-Linux-x64` entpacken. Es enthält den Server `compression-mcp`, die CLI, diese Anleitung und die Beispielrezepte. Im Windows-Paket haben beide Programme die Endung `.exe`. Unter Linux nach dem Entpacken einmal `chmod +x compression-mcp compression-tool` im Paketordner ausführen. Beim lokalen Build mit `cargo build --release --locked -p compression-mcp -p compression-tool` liegen die Programme unter `target/release`.
@@ -61,6 +78,7 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 | `get_report` | `job_id`, optional `view`, `offset`, `limit` | Zusammenfassung und Verweis auf die vollständige JSON-Datei. Kleine Berichte stehen beim Standardabruf weiterhin auch unter `report`. Einzelzeilen lassen sich seitenweise abrufen. |
 | `inspect_video` | `source` | Videoeigenschaften und absolute Indizes der Tonspuren. |
 | `plan_video` | `source`, `destination`, optional `audio_stream` und `max_bytes` | MP4- oder WebM-Exportplan mit einer Ausgabe und einer Sitzungs-ID für `run_job`. |
+| `plan_video_batch` | `output_root`, `format`, `items` | Videostapel mit Tonspur und optionalem Uploadlimit je Aufnahme planen. |
 | `cancel_job` | `job_id` | Fordert einen Abbruch an. Eine laufende Einzelverarbeitung kann noch fertig werden. Bereits geschriebene Dateien stehen im Bericht. |
 
 `workload.total_outputs` zählt alle Ziele. `existing_outputs` zählt die zum Planungszeitpunkt belegten Ziele. Unter `pending_png` steht je Preset, wie viele freie Ziele eine PNG-Optimierung oder eine Skalierung nach PNG erfordern. Bei einer geplanten erweiterten PNG-Suche erläutert `hint` den höheren Aufwand. Für eine Laufzeitschätzung einige repräsentative Quellen mit denselben Größen und Presets in ein frisches Ziel exportieren und die gemessene Zeit pro Quelle auf den Stapel hochrechnen. [Messung an einem RGBA-Stapel](rgba-stapel.md)

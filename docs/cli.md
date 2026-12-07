@@ -45,6 +45,30 @@ Speichere Videopläne als UTF-8 ohne BOM. Beide Profile verwenden `schema_versio
 
 Der Bericht weist `written`, `skipped_existing`, `byte_limit_unmet` oder `cancelled` aus. Bei `written` ist `output_bytes` die gemessene Dateigröße. Bei `byte_limit_unmet` bleibt das Ziel frei. `smallest_tested_bytes` nennt die kleinste geprüfte Kodierung, `max_bytes` das angeforderte Limit. Die CLI liefert dann Exitcode 1. Ein Abbruch hat den Rückgabecode 130.
 
+### Mehrere OBS-Aufnahmen exportieren
+
+Mit einem Videostapel wählst du einen Zielordner und ein Format (`mp4` oder `webm`). In `items` steht für jede Aufnahme der absolute Streamindex aus `video inspect` und auf Wunsch eine positive Byteobergrenze für die fertige Datei. Relative Pfade beziehen sich auf den Ordner der Auftragsdatei.
+
+```json
+{
+  "output_root": "Web",
+  "format": "webm",
+  "items": [
+    {"source": "Aufnahmen/Runde 1.mkv", "audio_stream_index": 2, "max_bytes": 25000000},
+    {"source": "Aufnahmen/Runde 2.mp4", "audio_stream_index": 1, "max_bytes": 10000000}
+  ]
+}
+```
+
+```sh
+compression-tool video plan --batch stapel.json > stapelplan.json
+compression-tool run --plan stapelplan.json --progress
+```
+
+Der Plan enthält für jede Aufnahme den Zielpfad und entweder den Einzelplan oder einen Planungsfehler. Die Beispielausgaben heißen `Runde 1-web.webm` und `Runde 2-web.webm`. Mit `video run --batch stapel.json` kannst du Planung und Export in einem Aufruf ausführen. `--progress` meldet Dateistatus als JSON-Zeilen auf stderr. Im Abschlussbericht stehen die Ergebnisse in der Reihenfolge von `items`. Unter `items[].report` findest du den Größenvergleich, die Tonspur und bei verfehltem Limit die kleinste getestete Ausgabe.
+
+Vorhandene Ziele werden übersprungen. Planen mehrere Aufnahmen denselben Zielnamen, nennt der Plan für jede betroffene Aufnahme den Konflikt. Auch bei einer fehlenden Tonspur oder verfehlten Bytegrenze werden die übrigen Aufnahmen verarbeitet. `partial` und `failed` ergeben Exitcode 1, ein Abbruch mit Strg+C ergibt 130. Bereits geschriebene Dateien bleiben erhalten.
+
 ## Parallelverarbeitung und RAM-Budget
 
 Bei Stapelaufträgen ermittelt der Bildkern die nutzbaren Prozessoren und das RAM-Budget des Rechners. Mit `--threads` und `--ram-mib` lassen sich beide Obergrenzen für einen Auftrag setzen. Ein MiB entspricht 1.048.576 Byte. Beide Schalter erwarten eine positive ganze Zahl und funktionieren bei `plan` und `run` mit Rezept oder Auftragsdatei sowie bei `run --plan` mit einem gespeicherten Stapelplan.

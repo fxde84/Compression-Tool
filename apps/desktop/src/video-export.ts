@@ -1,70 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { bytes, compactBytes, sizeDifference } from "./file-size";
-
-interface AudioTrack {
-  index: number;
-  codec: string;
-  language: string | null;
-  title: string | null;
-}
-interface VideoSource {
-  path: string;
-  input_bytes: number;
-  width: number;
-  height: number;
-  frame_rate: string;
-  duration_seconds: number;
-  audio_tracks: AudioTrack[];
-  omitted_streams: string[];
-}
-interface VideoReport {
-  status: "written" | "cancelled" | "skipped_existing" | "byte_limit_unmet";
-  max_bytes?: number | null;
-  smallest_tested_bytes?: number | null;
-  input_bytes: number;
-  output_bytes: number | null;
-  saved_bytes: number | null;
-  saved_percent: number | null;
-  destination: string;
-}
+import { durationLabel, fillAudioTracks, profiles, trackName, uploadBytes, type VideoReport, type VideoSource } from "./video-settings";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 
-const profiles = {
-  mp4: { name: "MP4", video: "H.264", audio: "AAC" },
-  webm: { name: "WebM", video: "VP9", audio: "Opus" },
-};
-
-// Return null for an unlimited export and undefined for an invalid MB entry.
-function uploadBytes(input: string): number | null | undefined {
-  const value = input.trim();
-  if (!value) return null;
-  if (!/^(?:\d+(?:[.,]\d{1,6})?|[.,]\d{1,6})$/.test(value)) return undefined;
-  const [whole, fraction = ""] = value.split(/[.,]/);
-  const count = Number(whole + fraction.padEnd(6, "0"));
-  return Number.isSafeInteger(count) && count > 0 ? count : undefined;
-}
-
 function withExtension(path: string, extension: string) {
   if (!path || /[\\/]$/.test(path)) return path;
   return path.replace(/\.(mp4|webm)$/i, "") + "." + extension;
-}
-
-function trackName(track: AudioTrack, position: number) {
-  return [
-    "Tonspur " + (position + 1), track.title,
-    track.language === "und" ? null : track.language, track.codec.toUpperCase(),
-  ].filter(Boolean).join(" · ");
-}
-
-function durationLabel(seconds: number) {
-  const whole = Math.floor(seconds);
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  return (hours ? hours + ":" + String(minutes).padStart(2, "0") : String(minutes))
-    + ":" + String(whole % 60).padStart(2, "0");
 }
 
 export function createVideoExport() {
@@ -243,17 +187,7 @@ export function createVideoExport() {
           durationLabel(source.duration_seconds) + " Laufzeit", source.width + " × " + source.height + " px",
           Number.isFinite(fps) && fps > 0 ? number.format(fps) + " fps" : "", compactBytes(source.input_bytes),
         ].filter(Boolean).join(" · ");
-        track.replaceChildren();
-        for (const [position, item] of source.audio_tracks.entries()) {
-          const option = new Option(trackName(item, position), String(item.index));
-          option.disabled = item.codec !== "aac";
-          track.add(option);
-        }
-        if (!source.audio_tracks.length) track.add(new Option("Ohne Ton", ""));
-        else if (source.audio_tracks.length > 1 || track.options[0].disabled) {
-          track.add(new Option("Tonspur wählen …", "", true, true), 0);
-        }
-        track.disabled = !source.audio_tracks.length;
+        fillAudioTracks(track, source);
         destination.value = path.replace(/\.(mkv|mp4)$/i, "") + "-web.mp4";
         settings.hidden = false;
         settingsChanged();

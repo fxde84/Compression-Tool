@@ -2020,7 +2020,9 @@ def main():
                 return
             if args.obs_video_only:
                 from desktop_obs_video import exercise
+                from desktop_obs_batch import exercise as batch_export
                 exercise(page, process, root / "OBS", native_files, args.screenshot)
+                batch_export(page, process, root / "OBS-Stapel", native_files, args.screenshot)
                 return
             if args.copy_original_only:
                 copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")

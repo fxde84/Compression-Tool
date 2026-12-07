@@ -1,4 +1,5 @@
-//! Single-file MP4 and WebM web exports. Video data stays on disk throughout planning and encoding.
+//! MP4 and WebM web exports. Video data stays on disk throughout planning and encoding.
+pub mod batch;
 mod probe;
 mod process;
 
@@ -184,6 +185,7 @@ pub fn capabilities() -> Value {
     };
     let mut result = describe(Profile::Mp4);
     let mp4 = result.clone();
+    result["batch"] = json!(true);
     result["profiles"] = json!({"mp4_h264_aac":mp4, "webm_vp9_opus":describe(Profile::Webm)});
     result
 }

@@ -92,6 +92,17 @@ enum Approved {
     },
     Repair(delivery::Review),
     Video(video::VideoPlan),
+    VideoBatch(video::batch::Plan),
+}
+
+fn validate_video_paths(access: &Access, source: &Path, destination: &Path) -> Result<()> {
+    access
+        .source
+        .file(source.strip_prefix(&access.source.path)?)?;
+    access
+        .output
+        .destination(destination.strip_prefix(&access.output.path)?)?;
+    Ok(())
 }
 
 impl Approved {
@@ -110,6 +121,19 @@ impl Approved {
                 Ok(())
             }
             Self::Repair(review) => review.validate(access),
+            Self::VideoBatch(batch) => {
+                for plan in batch.items.iter().filter_map(|row| row.plan.as_ref()) {
+                    // Missing sources and an occupied directory are row errors.
+                    // Invalid grants must stop the job before the worker starts.
+                    access
+                        .source
+                        .source_candidate(plan.source.path.strip_prefix(&access.source.path)?)?;
+                    access.output.destination_candidate(
+                        plan.destination.strip_prefix(&access.output.path)?,
+                    )?;
+                }
+                Ok(())
+            }
             Self::Video(plan) => {
                 access
                     .source
@@ -157,6 +181,20 @@ impl Approved {
                 let mut finished = FinishedReport::new(report, file);
                 finished.set_manifest(manifest);
                 Ok(finished)
+            }
+            Self::VideoBatch(plan) => {
+                let report = video::batch::run_guarded(
+                    &plan,
+                    cancel,
+                    |item| validate_video_paths(access, &item.source.path, &item.destination),
+                    |_, row| {
+                        if row.is_some_and(|r| r.status != "cancelled") {
+                            completed.fetch_add(1, Ordering::Relaxed);
+                        }
+                    },
+                )?;
+                let file = report_file::save(&access.output, id, &report);
+                Ok(FinishedReport::video_batch(report, file))
             }
             Self::Video(plan) => {
                 let report = video::run(&plan, cancel)?;
@@ -252,7 +290,7 @@ impl Jobs {
     pub(crate) fn get_capabilities(&self) -> Result<Value> {
         Ok(json!({
             "core": compression_core::capabilities(),
-            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","get_delivery_page","inspect_video","plan_video"],
+            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","get_delivery_page","inspect_video","plan_video","plan_video_batch"],
             "source_root": self.access.source.path, "output_root": self.access.output.path,
             "delivery_modes":["record","check"],
             "original_actions": ["keep"], "path_mode": "relative_to_root",
@@ -374,6 +412,48 @@ impl Jobs {
         let id = self.register(approved, 1)?;
         Ok(
             json!({"plan_id":id, "plan":view, "workload":{"total_outputs":1,"existing_outputs":existing}}),
+        )
+    }
+
+    pub(crate) fn plan_video_batch(&self, args: crate::VideoBatchArgs) -> Result<Value> {
+        self.open()?;
+        let output_root = self.access.output.directory(&args.output_root)?;
+        let mut items = Vec::with_capacity(args.items.len());
+        for item in args.items {
+            let source = self.access.source.source_candidate(&item.source)?;
+            let target = video::batch::destination(&output_root, &source, args.format)?;
+            self.access
+                .output
+                .destination_candidate(target.strip_prefix(&self.access.output.path)?)?;
+            items.push(video::batch::Item {
+                source,
+                audio_stream_index: item.audio_stream_index,
+                max_bytes: item.max_bytes,
+            });
+        }
+        let request = video::batch::Request {
+            output_root,
+            format: args.format,
+            items,
+        };
+        let plan = video::batch::plan_guarded(&request, &self.closing, |item, target| {
+            validate_video_paths(&self.access, &item.source, target)
+        })?;
+        let total = plan.items.len();
+        let existing = plan
+            .items
+            .iter()
+            .filter_map(|row| row.plan.as_ref())
+            .filter(|item| item.destination_exists)
+            .count();
+        let errors = plan.items.iter().filter(|row| row.error.is_some()).count();
+        let view = serde_json::to_value(&plan)?;
+        let approved = Approved::VideoBatch(plan);
+        approved.validate(&self.access)?;
+        let id = self.register(approved, total)?;
+        Ok(
+            json!({"plan_id":id, "plan":view, "workload":{"total_outputs":total,
+            "existing_outputs":existing, "planning_errors":errors}}),
         )
     }
 

@@ -137,6 +137,12 @@ impl Root {
         Ok((current, meta))
     }
 
+    /// Authorize a batch source even when it has disappeared. Planning reports
+    /// that recording's error alongside the remaining, usable recordings.
+    pub(crate) fn source_candidate(&self, user: &Path) -> Result<PathBuf> {
+        Ok(self.resolve(user, true)?.0)
+    }
+
     pub(crate) fn file(&self, user: &Path) -> Result<PathBuf> {
         let (path, meta) = self.resolve(user, false)?;
         ensure!(
@@ -147,16 +153,23 @@ impl Root {
         Ok(path)
     }
 
-    pub(crate) fn destination(&self, user: &Path) -> Result<PathBuf> {
+    // A real directory is safe to inspect. A batch that expects a file at
+    // this name can report the conflict on that row and run its other rows.
+    pub(crate) fn destination_candidate(&self, user: &Path) -> Result<(PathBuf, Option<Metadata>)> {
         let (path, meta) = self.resolve(user, true)?;
-        if let Some(meta) = meta {
-            ensure!(
-                meta.is_file(),
-                "Ausgabe ist keine reguläre Datei: {}",
-                path.display()
-            );
-            check_links(&path, &meta)?;
+        if let Some(meta) = meta.as_ref().filter(|m| m.is_file()) {
+            check_links(&path, meta)?;
         }
+        Ok((path, meta))
+    }
+
+    pub(crate) fn destination(&self, user: &Path) -> Result<PathBuf> {
+        let (path, meta) = self.destination_candidate(user)?;
+        ensure!(
+            meta.is_none_or(|m| m.is_file()),
+            "Ausgabe ist keine reguläre Datei: {}",
+            path.display()
+        );
         Ok(path)
     }
 
