@@ -42,6 +42,7 @@ pub(super) async fn plan_video(
     source: VideoSource,
     destination: PathBuf,
     audio_stream_index: Option<u32>,
+    max_bytes: Option<u64>,
     state: State<'_, SharedSession>,
 ) -> Result<Preview, String> {
     if !destination.is_absolute() {
@@ -50,10 +51,11 @@ pub(super) async fn plan_video(
     let cancel = start_video_check(&state)?;
     let worker_cancel = cancel.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let plan = video::plan_cancellable(
+        let plan = video::plan_cancellable_with_limit(
             &source.path,
             &destination,
             audio_stream_index,
+            max_bytes,
             &worker_cancel,
         )?;
         anyhow::ensure!(
