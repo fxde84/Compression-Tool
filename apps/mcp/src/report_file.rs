@@ -15,11 +15,7 @@ pub(crate) struct ReportFile {
     pub sha256: String,
 }
 
-pub(crate) fn save(
-    root: &Root,
-    job_id: &str,
-    report: &compression_core::JobReport,
-) -> Result<ReportFile> {
+pub(crate) fn save(root: &Root, job_id: &str, report: &impl Serialize) -> Result<ReportFile> {
     root.with_report_directory(DIRECTORY, |dir| write_report(dir, job_id, report))
         .context("Vollständigen MCP-Bericht in der Ausgabefreigabe speichern")
 }

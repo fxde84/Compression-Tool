@@ -22,6 +22,24 @@ struct Empty {}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct VideoFile {
+    /// Path to a video file relative to the source root.
+    source: PathBuf,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoTarget {
+    /// Video path relative to the source root.
+    source: PathBuf,
+    /// MP4 file path relative to the output root.
+    destination: PathBuf,
+    /// Absolute stream index from inspect_video. Required when the source has multiple audio tracks.
+    audio_stream: Option<u32>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct PlanArgs {
     /// CLI recipe object, with schema_version 1 and a non-empty outputs array.
     #[schemars(extend("required" = ["schema_version", "outputs"], "properties" = {
@@ -111,6 +129,26 @@ impl CompressionServer {
     }
 
     #[tool(
+        description = "Inspect a local video before export. Lists image dimensions, duration and the absolute indices of its audio streams.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn inspect_video(&self, Parameters(args): Parameters<VideoFile>) -> CallToolResult {
+        self.execute(move |jobs| jobs.inspect_video(&args.source))
+            .await
+    }
+
+    #[tool(
+        description = "Plan a local video export to MP4 and select its audio stream. Review the plan before passing its plan_id to run_job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn plan_video(&self, Parameters(args): Parameters<VideoTarget>) -> CallToolResult {
+        self.execute(move |jobs| {
+            jobs.plan_video(&args.source, &args.destination, args.audio_stream)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, planned outputs, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
@@ -178,7 +216,7 @@ impl ServerHandler for CompressionServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
-            .with_instructions("Plan image exports with plan_job. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
+            .with_instructions("Plan image exports with plan_job or MP4 video exports with plan_video. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
     }
 }
 

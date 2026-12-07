@@ -1,4 +1,4 @@
-# Kommandozeile für PNG, JPEG, WebP, TIFF, AVIF und HEIC
+# Kommandozeile für Bild- und Videoexporte
 
 Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB- oder RGBA-PNGs als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
 
@@ -15,6 +15,18 @@ compression-tool run "input/Original.webp" "output/Original.webp" --preset thoro
 ```
 
 Den gespeicherten Plan als UTF-8 ohne BOM schreiben (z. B. mit PowerShell 7 oder Bash). `plan` liest und prüft die Quelle. Er legt keine Zielordner an. `run --plan` überprüft die Quelldaten mit SHA-256 und kontrolliert den Zielzustand erneut. Wird das Ziel nach der Planung belegt, wird die Ausgabe übersprungen. Wird ein ursprünglich belegtes Ziel frei, muss der Auftrag neu geplant werden.
+
+## Eine OBS-Aufnahme als MP4 exportieren
+
+Für den lokalen Videoexport müssen FFmpeg und FFprobe im Suchpfad verfügbar sein. `compression-tool capabilities` meldet die Video-Unterstützung unter `video`. Das MP4-Profil verarbeitet H.264-Aufnahmen in MP4 oder MKV mit 8 Bit, 4:2:0, SDR und konstanter Bildrate. Mit `video inspect` liest du Auflösung, Laufzeit und Tonspuren der Aufnahme. Für eine Aufnahme mit getrennten OBS-Tonspuren übergib den absoluten `index` der gewünschten AAC-Spur aus `audio_tracks`. Bei genau einer Tonspur wählt die App diese automatisch, sofern sie unterstützt wird. Eine stumme Quelle ergibt ein stummes Video.
+
+```sh
+compression-tool video inspect "Aufnahmen/Stream.mkv"
+compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2 > videoplan.json
+compression-tool run --plan videoplan.json
+```
+
+Ein Videoplan trägt `schema_version: 1` und `kind: "video_mp4"`. Speichere ihn als UTF-8 ohne BOM. Um direkt zu exportieren, verwende `compression-tool video run "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2`. Strg+C bricht einen laufenden Export ab. Der Bericht weist `written`, `skipped_existing` oder `cancelled` sowie die gewählte Spur und die gemessenen Dateigrößen aus. Ein Abbruch hat den Rückgabecode 130.
 
 ## Parallelverarbeitung und RAM-Budget
 

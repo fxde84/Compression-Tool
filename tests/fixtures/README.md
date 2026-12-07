@@ -1,4 +1,10 @@
-# Fotoreferenzen für AVIF und HEIC
+# Referenzdateien für die Integrationstests
+
+## OBS Hybrid MP4
+
+`obs-hybrid-2spuren.mp4` ist eine regulär finalisierte Aufnahme des Hybrid-MP4-Muxers von OBS Studio 33.0.3. Als Quellen dienten ein generiertes bewegtes FFmpeg-Testbild mit 160 × 90 Pixeln bei 15 Bildern/s und zwei Sinustöne. OBS kodierte H.264 in SDR und zwei AAC-Spuren, „Spiel“ mit 440 Hz und „Mikrofon“ mit 880 Hz. Sie lassen sich nach dem Export anhand der dekodierten Frequenz voneinander unterscheiden. [Lokaler Exporttest](../integration/video_cli.py)
+
+## Fotoreferenzen für AVIF und HEIC
 
 `avif-astronaut.png` zeigt die Astronautin Eileen Collins. Das NASA-Foto gehört zur gemeinfreien Bildsammlung von scikit-image. Es dient als reproduzierbares RGB-Fotomotiv für Dateigröße und Farbabweichung. [Herkunft und Freigabe](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut) · [Originalbild aus scikit-image 0.24.0](https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png)
 

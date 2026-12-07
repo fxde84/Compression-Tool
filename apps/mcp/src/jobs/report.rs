@@ -1,6 +1,6 @@
 use crate::report_file::ReportFile;
 use anyhow::{Context, Result, bail, ensure};
-use compression_core::{JobReport, OutputReport};
+use compression_core::{JobReport, OutputReport, video::VideoReport};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -45,9 +45,16 @@ struct Counts {
 }
 
 pub(super) struct FinishedReport {
-    pub(super) report: JobReport,
+    report: Body,
     counts: Counts,
     file: Result<ReportFile, String>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Body {
+    Images(JobReport),
+    Video(VideoReport),
 }
 
 impl FinishedReport {
@@ -62,14 +69,43 @@ impl FinishedReport {
             }
         }
         Self {
-            report,
+            report: Body::Images(report),
             counts,
             file: file.map_err(|e| format!("{e:#}")),
         }
     }
 
+    pub(super) fn video(report: VideoReport, file: Result<ReportFile>) -> Self {
+        let counts = Counts {
+            written: usize::from(report.status == "written"),
+            skipped: usize::from(report.status == "skipped_existing"),
+            cancelled: usize::from(report.status == "cancelled"),
+            ..Default::default()
+        };
+        Self {
+            report: Body::Video(report),
+            counts,
+            file: file.map_err(|e| format!("{e:#}")),
+        }
+    }
+
+    pub(super) fn status(&self) -> &str {
+        match &self.report {
+            Body::Images(report) => report.status,
+            Body::Video(report) if report.status == "cancelled" => "cancelled",
+            Body::Video(_) => "completed",
+        }
+    }
+
+    fn total(&self) -> usize {
+        match &self.report {
+            Body::Images(report) => report.outputs.len(),
+            Body::Video(_) => 1,
+        }
+    }
+
     pub(super) fn completed_outputs(&self) -> usize {
-        self.report.outputs.len() - self.counts.cancelled
+        self.total() - self.counts.cancelled
     }
 
     pub(super) fn add_file_info(&self, result: &mut Value) {
@@ -87,11 +123,21 @@ impl FinishedReport {
             "Die Zusammenfassung verwendet weder offset noch limit"
         );
         let mut summary = serde_json::to_value(&self.counts)?;
-        summary["schema_version"] = json!(self.report.schema_version);
-        summary["status"] = json!(self.report.status);
-        summary["total_outputs"] = json!(self.report.outputs.len());
-        summary["size_totals"] = json!(self.report.size_totals);
-        summary["performance"] = json!(self.report.performance);
+        summary["status"] = json!(self.status());
+        summary["total_outputs"] = json!(self.total());
+        match &self.report {
+            Body::Images(report) => {
+                summary["schema_version"] = json!(report.schema_version);
+                summary["size_totals"] = json!(report.size_totals);
+                summary["performance"] = json!(report.performance);
+            }
+            Body::Video(report) => {
+                summary["schema_version"] = json!(report.schema_version);
+                summary["kind"] = json!("video_mp4");
+                summary["input_bytes"] = json!(report.input_bytes);
+                summary["output_bytes"] = json!(report.output_bytes);
+            }
+        }
         let mut result = json!({"job_id":args.job_id,"mode":"summary","summary":summary});
         self.add_file_info(&mut result);
         if wants_page {
@@ -102,14 +148,17 @@ impl FinishedReport {
                 "limit muss zwischen 1 und {MAX_ROWS} liegen"
             );
             ensure!(
-                offset <= self.report.outputs.len(),
+                offset <= self.total(),
                 "offset liegt hinter dem letzten Berichtseintrag"
             );
-            let (rows, next) =
-                page(&self.report.outputs, offset, limit).with_context(|| match &self.file {
-                    Ok(file) => format!("Vollständiger Bericht unter {}", file.path),
-                    Err(_) => "Dauerhafte Berichtsdatei konnte nicht gespeichert werden".into(),
-                })?;
+            let (rows, next) = match &self.report {
+                Body::Images(report) => page(&report.outputs, offset, limit),
+                Body::Video(report) => page(std::slice::from_ref(report), offset, limit),
+            }
+            .with_context(|| match &self.file {
+                Ok(file) => format!("Vollständiger Bericht unter {}", file.path),
+                Err(_) => "Dauerhafte Berichtsdatei konnte nicht gespeichert werden".into(),
+            })?;
             result["mode"] = json!("page");
             result["outputs"] = rows;
             result["offset"] = json!(offset);

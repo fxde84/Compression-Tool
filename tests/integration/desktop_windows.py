@@ -1811,6 +1811,7 @@ def main():
     parser.add_argument("cli", type=Path)
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
+    parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
     parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
     parser.add_argument("--test-clipboard", action="store_true",
@@ -1833,6 +1834,10 @@ def main():
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
             check_context_help(page)
+            if args.obs_video_only:
+                from desktop_obs_video import exercise
+                exercise(page, process, root / "OBS", native_files, args.screenshot)
+                return
             copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
             if args.copy_original_only:
                 return

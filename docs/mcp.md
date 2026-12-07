@@ -2,6 +2,15 @@
 
 `compression-mcp` ist ein lokaler MCP-Server für Windows und Linux. Der Client startet das Programm und spricht über Standardeingabe und Standardausgabe mit ihm. Rezepte, Vorschau, Pixelprüfung und Export verwenden denselben Rust-Kern wie die CLI. Bilder werden lokal verarbeitet. An den Client gehen strukturierte Daten wie Pfade, Maße, Prüfsummen und Berichte.
 
+## MP4 aus einer OBS-Aufnahme erzeugen
+
+Der Server verwendet dieselben lokalen Videowerkzeuge wie die CLI. `get_capabilities` meldet ihre Verfügbarkeit unter `core.video`. Die Sitzung verwendet die konfigurierten Quell- und Zielordner.
+
+1. Rufe `inspect_video` mit `{"source":"Aufnahmen/Stream.mkv"}` auf. Lies bei mehreren OBS-Tonspuren den absoluten `index` der gewünschten Spur aus `audio_tracks`.
+2. Rufe `plan_video` mit `{"source":"Aufnahmen/Stream.mkv","destination":"Web/Clip.mp4","audio_stream":2}` auf. Bei einer einzigen Tonspur oder einer stummen Aufnahme kannst du `audio_stream` weglassen.
+3. Kontrolliere Quelle, Ziel und Tonspur im Plan. Starte `run_job` mit der erhaltenen `plan_id`. Für Status und Abbruch übergib die `job_id` an `get_job_status` bzw. `cancel_job`.
+4. Hole den Abschlussbericht mit `get_report` und der `job_id`. `report.status` unterscheidet `written`, `skipped_existing` und `cancelled`. Die Sitzung speichert auch den vollständigen Videobericht mit Prüfsumme im Berichtsordner der Ausgabefreigabe.
+
 ## Einmalige Einrichtung
 
 1. Im GitHub-Actions-Lauf das Paket `compression-tool-Windows-x64` bzw. `compression-tool-Linux-x64` entpacken. Es enthält den Server `compression-mcp`, die CLI, diese Anleitung und die Beispielrezepte. Im Windows-Paket haben beide Programme die Endung `.exe`. Unter Linux nach dem Entpacken einmal `chmod +x compression-mcp compression-tool` im Paketordner ausführen. Beim lokalen Build mit `cargo build --release --locked -p compression-mcp -p compression-tool` liegen die Programme unter `target/release`.
@@ -50,6 +59,8 @@ Die maschinenlesbaren Eingabeschemata liefert MCP `tools/list`. Erfolgreiche Wer
 | `run_job` | `plan_id` | Startet den geprüften Auftrag im Hintergrund und liefert `job_id`. Erneutes Starten derselben Plan-ID liefert denselben Lauf. |
 | `get_job_status` | `job_id` | Status und Fortschritt über `completed_outputs` und `total_outputs`. |
 | `get_report` | `job_id`, optional `view`, `offset`, `limit` | Zusammenfassung und Verweis auf die vollständige JSON-Datei. Kleine Berichte stehen beim Standardabruf weiterhin auch unter `report`. Einzelzeilen lassen sich seitenweise abrufen. |
+| `inspect_video` | `source` | Videoeigenschaften und absolute Indizes der Tonspuren. |
+| `plan_video` | `source`, `destination`, optional `audio_stream` | MP4-Exportplan mit einer Ausgabe und einer Sitzungs-ID für `run_job`. |
 | `cancel_job` | `job_id` | Fordert einen Abbruch an. Eine laufende Einzelverarbeitung kann noch fertig werden. Bereits geschriebene Dateien stehen im Bericht. |
 
 `workload.total_outputs` zählt alle Ziele. `existing_outputs` zählt die zum Planungszeitpunkt belegten Ziele. Unter `pending_png` steht je Preset, wie viele freie Ziele eine PNG-Optimierung oder eine Skalierung nach PNG erfordern. Bei einer geplanten erweiterten PNG-Suche erläutert `hint` den höheren Aufwand. Für eine Laufzeitschätzung einige repräsentative Quellen mit denselben Größen und Presets in ein frisches Ziel exportieren und die gemessene Zeit pro Quelle auf den Stapel hochrechnen. [Messung an einem RGBA-Stapel](rgba-stapel.md)

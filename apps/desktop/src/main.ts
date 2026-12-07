@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createImageComparison } from "./comparison";
+import { createVideoExport } from "./video-export";
 import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
 import "./style.css";
 import { addAppHelp } from "./help";
@@ -130,6 +131,7 @@ const sourceFormat = el<HTMLSelectElement>("source-format");
 const completionEnd = el<HTMLSelectElement>("completion-end");
 const table = el<HTMLTableSectionElement>("rows");
 const comparison = createImageComparison();
+const video = createVideoExport();
 const meter = el<HTMLProgressElement>("progress");
 const pngColorNames: Record<string, string> = {
   Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
@@ -337,7 +339,11 @@ function setSource(path: string) {
 }
 async function selectPaths(paths: string[], allowContainer: boolean) {
   if (!paths.length) return;
-  const images = await invoke<Pick<SourceRow, "selection_key" | "input_bytes">[] | "container">("classify_sources", { paths });
+  const images = await invoke<Pick<SourceRow, "selection_key" | "input_bytes">[] | "container" | "video">("classify_sources", { paths });
+  if (images === "video") {
+    await video.open(paths[0]);
+    return;
+  }
   if (images === "container") {
     if (allowContainer) setSource(paths[0]);
     else notice("Bitte im Explorer eine oder mehrere Bilddateien kopieren.");
@@ -374,11 +380,11 @@ function browse(kind: "folder" | "file" | "output" | "images") {
   return pick(async () => {
     if (kind === "images") {
       const paths = await open({
-        title: "Bilder oder ein ZIP-Archiv wählen",
+        title: "Bilder, ein Video oder ein ZIP-Archiv wählen",
         multiple: true,
         filters: [{
-          name: "Bilder und ZIP-Archive",
-          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "zip"],
+          name: "Bilder, Videos und ZIP-Archive",
+          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "zip", "mp4", "mkv"],
         }],
       });
       if (paths) await selectPaths(paths, true);
@@ -1087,7 +1093,7 @@ button("reset").onclick = () => {
   input("source").focus();
 };
 async function pasteFiles() {
-  if (phase !== "idle" || picking || readingClipboard || comparison.visible) return;
+  if (phase !== "idle" || picking || readingClipboard || comparison.visible || video.visible) return;
   readingClipboard = true;
   try {
     const paths = await invoke<string[]>("clipboard_files");
@@ -1128,7 +1134,7 @@ button("cancel").onclick = async () => {
 };
 getCurrentWebview()
   .onDragDropEvent(({ payload }) => {
-    if (phase !== "idle" || picking || comparison.visible) return;
+    if (phase !== "idle" || picking || comparison.visible || video.visible) return;
     el("dropzone").classList.toggle("over", payload.type === "enter" || payload.type === "over");
     if (payload.type !== "drop") return;
     void pick(() => selectPaths(payload.paths, true));

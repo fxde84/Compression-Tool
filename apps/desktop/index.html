@@ -31,7 +31,7 @@
           </fieldset>
           <div class="drop-empty">
             <span class="folder" aria-hidden="true"></span>
-            <strong>Bilder, Ordner oder ZIP hier ablegen</strong>
+            <strong>Bilder, ein Video, Ordner oder ZIP hier ablegen</strong>
             <p>Im Explorer kopierte Bilder mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
           </div>
           <section id="source-list" aria-label="Quelldateien" hidden>
@@ -314,6 +314,38 @@
         <button id="open-log" disabled>Protokollordner öffnen</button>
       </details>
     </main>
+    <dialog id="video-export" aria-labelledby="video-title">
+      <header class="compare-heading">
+        <h2 id="video-title">MP4 für Web und Social Media</h2>
+        <button id="video-close" autofocus>Schließen</button>
+      </header>
+      <div class="video-body">
+        <h3 id="video-name"></h3>
+        <p id="video-info"></p>
+        <fieldset id="video-settings" hidden>
+          <label for="video-track">Tonspur für den Export</label>
+          <select id="video-track"></select>
+          <p id="video-omitted" class="video-note" hidden></p>
+          <label for="video-destination">MP4-Zieldatei</label>
+          <div class="input-group">
+            <input id="video-destination" spellcheck="false" autocomplete="off" />
+            <button id="video-browse-output">Wählen …</button>
+          </div>
+          <p class="video-note" id="video-format"></p>
+        </fieldset>
+        <p id="video-status" role="status"></p>
+        <dl id="video-sizes" hidden>
+          <div><dt>Original</dt><dd id="video-before"></dd></div>
+          <div><dt>MP4-Export</dt><dd id="video-after"></dd></div>
+          <div><dt>Differenz</dt><dd id="video-difference"></dd></div>
+        </dl>
+      </div>
+      <footer>
+        <progress id="video-progress" aria-label="Video wird verarbeitet" hidden></progress>
+        <button id="video-cancel" hidden>Abbrechen</button>
+        <button id="video-action" class="primary" disabled>Export prüfen</button>
+      </footer>
+    </dialog>
     <dialog id="image-comparison" aria-labelledby="compare-title" aria-describedby="compare-scale-note">
       <header class="compare-heading">
         <h2 id="compare-title">Vorher / Nachher</h2>

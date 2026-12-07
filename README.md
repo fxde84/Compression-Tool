@@ -1,6 +1,6 @@
 # Compression-Tool
 
-Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Rust-Bildkern und dieselben JSON-Rezepte. Verlustfreie Optimierung in Originalgröße ist die Voreinstellung.
+Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln sowie zum Export einzelner OBS-Aufnahmen als Web-MP4. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern. Bei Bildern ist die verlustfreie Optimierung in Originalgröße voreingestellt.
 
 ## Projektstand
 
@@ -11,6 +11,14 @@ Für die Anbindung an einen lokalen KI-Client steht das separate Programm `compr
 Der Marktvergleich ordnet die Funktionen anderer Bildwerkzeuge ein, vergleicht acht PNGs mit Caesium und der PNGGauntlet-Werkzeugkette und begründet die nächsten Entwicklungsvorschläge. [Marktvergleich und Messdaten](docs/marktvergleich.md)
 
 Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen sich unter **Leistung und Arbeitsspeicher** die Threadzahl und das RAM-Budget begrenzen. Die Vorschau zeigt den geschätzten Speicherbedarf je Quelle und wie viele Bilder voraussichtlich gleichzeitig verarbeitet werden. Leere Felder verwenden die Automatik. [Einstellungen für CLI und Desktop](docs/cli.md#parallelverarbeitung-und-ram-budget) · [Messung mit Icons und Fotos](docs/leistung-stapel.md)
+
+## Eine OBS-Aufnahme als MP4 exportieren
+
+1. Eine einzelne **MP4** (auch regulär beendete OBS-Hybrid-MP4) oder **MKV** in das App-Fenster ziehen oder über die Dateiauswahl öffnen. Der Videodialog zeigt Dauer, Auflösung, Bildrate und Originalgröße.
+2. Bei mehreren Tonspuren die gewünschte Mischung oder Einzelspur wählen. OBS-Spurnamen wie „Spiel“ oder „Mikrofon“ erscheinen in der Auswahl. Eine einzige unterstützte Tonspur wird vorausgewählt, eine stumme Aufnahme ergibt eine stumme MP4.
+3. Die Zieldatei wählen. Die App schlägt neben der Aufnahme einen Namen mit `-web.mp4` vor. **Export prüfen** und anschließend **MP4 exportieren** anklicken. Die App kodiert verlustbehaftet mit H.264 und gegebenenfalls AAC, behält die Bildmaße bei und legt die MP4 für frühe Browserwiedergabe ab. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
+
+Der erste Videoexport unterstützt progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. Der FFmpeg-Build benötigt AAC und einen der H.264-Encoder libx264 oder libopenh264. Das gilt auch bei Verwendung der eigenständig gebauten EXE. [CLI-Aufrufe](docs/cli.md#eine-obs-aufnahme-als-mp4-exportieren) · [MCP-Werkzeuge](docs/mcp.md#mp4-aus-einer-obs-aufnahme-erzeugen)
 
 ## Windows-Oberfläche starten
 
@@ -212,6 +220,13 @@ python tests/integration/reconcile_xmp_cli.py target/release/compression-tool.ex
 python tests/integration/xmp_conflict_cli.py target/release/compression-tool.exe
 python tests/integration/quality_cli.py target/release/compression-tool.exe
 python tests/integration/cancel_cli.py target/release/compression-tool.exe
+```
+
+Der OBS-Test verarbeitet die mitgelieferte zweispurige Hybrid-MP4 offline mit FFmpeg und FFprobe. Die Windows-Fensterprüfung benötigt zusätzlich Playwright für Python.
+
+```sh
+python tests/integration/video_cli.py target/release/compression-tool.exe target/release/compression-mcp.exe
+python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe --obs-video-only
 ```
 
 Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die beiden PNG-Presets. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)

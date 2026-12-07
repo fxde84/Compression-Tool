@@ -2,12 +2,12 @@ use crate::{access::Access, report_file};
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
     JobPlan, Operation, OriginalAction, Preset, Recipe, check_image,
-    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_progress,
+    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_progress, video,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -71,9 +71,52 @@ impl Workload {
     }
 }
 
-struct Approved {
-    plan: JobPlan,
-    output: PathBuf,
+enum Approved {
+    Images { plan: JobPlan, output: PathBuf },
+    Video(video::VideoPlan),
+}
+
+impl Approved {
+    fn validate(&self, access: &Access) -> Result<()> {
+        match self {
+            Self::Images { plan, output } => access.validate_plan(plan, output),
+            Self::Video(plan) => {
+                access
+                    .source
+                    .file(plan.source.path.strip_prefix(&access.source.path)?)?;
+                access
+                    .output
+                    .destination(plan.destination.strip_prefix(&access.output.path)?)?;
+                Ok(())
+            }
+        }
+    }
+
+    fn run(
+        self,
+        access: &Access,
+        id: &str,
+        cancel: &AtomicBool,
+        completed: &AtomicUsize,
+    ) -> Result<FinishedReport> {
+        self.validate(access)?;
+        match self {
+            Self::Images { plan, .. } => {
+                let report = run_job_with_progress(plan, cancel, |event| {
+                    if event.status != "started" {
+                        completed.fetch_add(1, Ordering::Relaxed);
+                    }
+                })?;
+                let file = report_file::save(&access.output, id, &report);
+                Ok(FinishedReport::new(report, file))
+            }
+            Self::Video(plan) => {
+                let report = video::run(&plan, cancel)?;
+                let file = report_file::save(&access.output, id, &report);
+                Ok(FinishedReport::video(report, file))
+            }
+        }
+    }
 }
 
 enum Phase {
@@ -95,7 +138,7 @@ impl Entry {
             Phase::Planned(_) => bail!("Auftrag wurde noch nicht gestartet"),
             Phase::Running(cancel) if cancel.load(Ordering::Relaxed) => "cancelling",
             Phase::Running(_) => "running",
-            Phase::Finished(finished) => finished.report.status,
+            Phase::Finished(finished) => finished.status(),
             Phase::Failed(_) => "error",
         };
         let mut result = json!({"job_id":job_id,"status":status,
@@ -158,7 +201,7 @@ impl Jobs {
     pub(crate) fn get_capabilities(&self) -> Result<Value> {
         Ok(json!({
             "core": compression_core::capabilities(),
-            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images"],
+            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","inspect_video","plan_video"],
             "source_root": self.access.source.path, "output_root": self.access.output.path,
             "original_actions": ["keep"], "path_mode": "relative_to_root",
             "on_conflict": "skip", "max_active_jobs": 1, "max_session_plans": SESSION_LIMIT,
@@ -229,6 +272,43 @@ impl Jobs {
         self.access.validate_plan(&plan, &target)?;
         let workload = Workload::from_plan(&plan);
         let view = serde_json::to_value(&plan)?;
+        let id = self.register(
+            Approved::Images {
+                plan,
+                output: target,
+            },
+            workload.total_outputs,
+        )?;
+        Ok(json!({"plan_id":id, "plan":view, "workload":workload}))
+    }
+
+    pub(crate) fn inspect_video(&self, source: &Path) -> Result<Value> {
+        self.open()?;
+        let path = self.access.source.file(source)?;
+        Ok(serde_json::to_value(video::inspect(&path)?)?)
+    }
+
+    pub(crate) fn plan_video(
+        &self,
+        source: &Path,
+        destination: &Path,
+        audio_stream: Option<u32>,
+    ) -> Result<Value> {
+        self.open()?;
+        let path = self.access.source.file(source)?;
+        let target = self.access.output.destination(destination)?;
+        let plan = video::plan(&path, &target, audio_stream)?;
+        let existing = usize::from(plan.destination_exists);
+        let view = serde_json::to_value(&plan)?;
+        let approved = Approved::Video(plan);
+        approved.validate(&self.access)?;
+        let id = self.register(approved, 1)?;
+        Ok(
+            json!({"plan_id":id, "plan":view, "workload":{"total_outputs":1,"existing_outputs":existing}}),
+        )
+    }
+
+    fn register(&self, approved: Approved, total: usize) -> Result<String> {
         let mut registry = lock(&self.registry);
         self.open()?;
         if registry.entries.len() >= SESSION_LIMIT {
@@ -245,15 +325,12 @@ impl Jobs {
         registry.entries.insert(
             key,
             Entry {
-                phase: Phase::Planned(Approved {
-                    plan,
-                    output: target,
-                }),
-                total: workload.total_outputs,
+                phase: Phase::Planned(approved),
+                total,
                 completed: Arc::new(AtomicUsize::new(0)),
             },
         );
-        Ok(json!({"plan_id":format!("plan-{}-{key}",self.session),"plan":view,"workload":workload}))
+        Ok(format!("plan-{}-{key}", self.session))
     }
 
     pub(crate) fn run_job(&self, plan_id: &str) -> Result<Value> {
@@ -275,8 +352,7 @@ impl Jobs {
                 .any(|entry| matches!(entry.phase, Phase::Running(_))),
             "Ein anderer Export läuft bereits"
         );
-        self.access
-            .validate_plan(&approved.plan, &approved.output)?;
+        approved.validate(&self.access)?;
         let cancel = Arc::new(AtomicBool::new(false));
         let entry = registry.entries.get_mut(&key).unwrap();
         let completed = Arc::clone(&entry.completed);
@@ -292,14 +368,7 @@ impl Jobs {
             .name("mcp-export".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    access.validate_plan(&approved.plan, &approved.output)?;
-                    let report = run_job_with_progress(approved.plan, &cancel, |progress| {
-                        if progress.status != "started" {
-                            completed.fetch_add(1, Ordering::Relaxed);
-                        }
-                    })?;
-                    let file = report_file::save(&access.output, &job_id, &report);
-                    Ok::<_, anyhow::Error>(FinishedReport::new(report, file))
+                    approved.run(&access, &job_id, &cancel, &completed)
                 }));
                 let phase = match result {
                     Ok(Ok(finished)) => {

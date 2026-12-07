@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
+use compression_core::video;
 use compression_core::{
     JobPlan, PerformanceOptions, Plan, Preset, Recipe, plan_job, plan_job_cancellable,
     plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
@@ -19,6 +20,7 @@ const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE
 enum SavedPlan {
     Single(Plan),
     Batch(JobPlan),
+    Video(video::VideoPlan),
 }
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -97,6 +99,7 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
 fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(compression_core::capabilities()),
+        [cmd, rest @ ..] if cmd == "video" => video_command(rest),
         [cmd, flag, path, source_flag, first, rest @ ..]
             if (cmd == "plan" || cmd == "run")
                 && flag == "--recipe"
@@ -172,6 +175,18 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
             let progress = progress_option(options)?;
             let file = std::fs::File::open(path).context("Plandatei öffnen")?;
             match serde_json::from_reader(file).context("Plandatei lesen")? {
+                SavedPlan::Video(plan) => {
+                    ensure!(
+                        plan.kind == "video_mp4" && plan.schema_version == 1,
+                        "Unbekannte Planart oder Videoplanversion"
+                    );
+                    ensure!(
+                        !explicit_limits && !progress,
+                        "Stapeloptionen erfordern einen Bildstapel"
+                    );
+                    handle_interrupt()?;
+                    Ok(serde_json::to_value(video::run(&plan, &CANCELLED)?)?)
+                }
                 SavedPlan::Single(plan) => {
                     ensure!(!progress, "--progress erfordert einen Stapelplan");
                     ensure!(
@@ -296,10 +311,40 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     }
 }
 
+const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE ZIEL.mp4 [--audio-stream INDEX]\ncompression-tool run --plan VIDEOPLAN.json";
+
+fn video_command(args: &[OsString]) -> Result<Value> {
+    match args {
+        [action, source] if action == "inspect" => {
+            Ok(serde_json::to_value(video::inspect(Path::new(source))?)?)
+        }
+        [action, source, destination, options @ ..] if action == "plan" || action == "run" => {
+            let audio_stream = match options {
+                [] => None,
+                [flag, index] if flag == "--audio-stream" => Some(
+                    index
+                        .to_str()
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .context("--audio-stream erwartet einen nichtnegativen Streamindex")?,
+                ),
+                _ => bail!(VIDEO_USAGE),
+            };
+            let plan = video::plan(Path::new(source), Path::new(destination), audio_stream)?;
+            if action == "plan" {
+                Ok(serde_json::to_value(plan)?)
+            } else {
+                handle_interrupt()?;
+                Ok(serde_json::to_value(video::run(&plan, &CANCELLED)?)?)
+            }
+        }
+        _ => bail!(VIDEO_USAGE),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-        println!("{USAGE}");
+        println!("{USAGE}\n{VIDEO_USAGE}");
         return ExitCode::SUCCESS;
     }
     let (value, code) = match dispatch(&args) {

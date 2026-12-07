@@ -2,8 +2,8 @@ use serde_json::{Value, json};
 
 /// Codec and recipe capabilities shared by the CLI and the local MCP server.
 pub fn capabilities() -> Value {
-    json!({
-        "schema_version": 1, "commands": ["capabilities", "plan", "run"],
+    let mut result = json!({
+        "schema_version": 1, "commands": ["capabilities", "plan", "run", "video"],
         "batch_performance": {
             "automatic": true, "limits": ["threads", "ram_mib"], "ram_unit_bytes": 1_048_576,
             "plan_fields": ["performance", "inputs[].estimated_ram_bytes"],
@@ -42,5 +42,7 @@ pub fn capabilities() -> Value {
         "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true,
             "original_actions": ["keep", "replace", "trash", "delete"], "default_original_action": "keep"},
         "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
-    })
+    });
+    result["video"] = crate::video::capabilities();
+    result
 }

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
+mod video_export;
 mod visual_preview;
 use visual_preview::VisualPreview;
 
@@ -22,6 +23,8 @@ use visual_preview::VisualPreview;
 struct Session {
     id: u64,
     preview: Option<JobPlan>,
+    video_id: u64,
+    video_plan: Option<compression_core::video::VideoPlan>,
     comparisons: Vec<Result<ComparisonPair, &'static str>>,
     visual: VisualPreview,
     active: Option<Arc<AtomicBool>>,
@@ -283,6 +286,17 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
                     "Bitte Bilddateien gemeinsam oder einen einzelnen Ordner bzw. ein ZIP wählen."
                         .into(),
                 )
+            };
+        }
+        if info.is_file()
+            && path.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("mkv")
+            })
+        {
+            return if paths.len() == 1 {
+                Ok(json!("video"))
+            } else {
+                Err("Für den MP4-Export bitte genau ein Video wählen.".into())
             };
         }
         if !info.is_file() || !is_recipe_image(path) {
@@ -625,7 +639,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::plan_video, video_export::export_video, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

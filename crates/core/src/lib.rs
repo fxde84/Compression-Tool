@@ -25,6 +25,7 @@ mod png_image;
 mod recipe;
 mod resize;
 mod tiff_image;
+pub mod video;
 mod webp_image;
 mod xmp;
 

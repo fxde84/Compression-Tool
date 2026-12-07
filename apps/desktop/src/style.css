@@ -882,7 +882,7 @@ progress {
 .compare-unavailable, .trial-unavailable {
   margin-top: 6px;
 }
-#image-comparison {
+#image-comparison, #video-export {
   width: min(1120px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
   overflow: auto;
@@ -892,7 +892,7 @@ progress {
   border-radius: 12px;
   box-shadow: 0 16px 60px #10231b38;
 }
-#image-comparison::backdrop {
+#image-comparison::backdrop, #video-export::backdrop {
   background: #14251ec2;
 }
 .compare-heading, .compare-controls {
@@ -904,6 +904,56 @@ progress {
 }
 .compare-heading {
   justify-content: space-between;
+}
+#video-export {
+  width: min(590px, calc(100vw - 32px));
+}
+.video-body {
+  padding: 18px 20px;
+  overflow-wrap: anywhere;
+}
+.video-body h3 {
+  font-size: 15px;
+}
+#video-info, .video-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+#video-status {
+  margin-top: 16px;
+  font-size: 13px;
+}
+#video-status[data-error] {
+  color: #983f34;
+}
+#video-sizes {
+  display: grid;
+  gap: 7px;
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+#video-sizes div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+#video-sizes dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#video-export footer {
+  justify-content: flex-end;
+}
+#video-browse-output {
+  white-space: nowrap;
+}
+#video-progress {
+  flex: 1;
 }
 .compare-controls {
   flex-wrap: wrap;

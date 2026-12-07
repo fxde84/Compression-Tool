@@ -147,6 +147,19 @@ impl Root {
         Ok(path)
     }
 
+    pub(crate) fn destination(&self, user: &Path) -> Result<PathBuf> {
+        let (path, meta) = self.resolve(user, true)?;
+        if let Some(meta) = meta {
+            ensure!(
+                meta.is_file(),
+                "Ausgabe ist keine reguläre Datei: {}",
+                path.display()
+            );
+            check_links(&path, &meta)?;
+        }
+        Ok(path)
+    }
+
     pub(crate) fn container(&self, user: &Path) -> Result<PathBuf> {
         let (path, meta) = self.resolve(user, false)?;
         ensure!(
@@ -337,17 +350,8 @@ impl Access {
                     row.destination.starts_with(output),
                     "Ziel außerhalb der geplanten Zielbasis"
                 );
-                let (path, meta) = self
-                    .output
-                    .resolve(row.destination.strip_prefix(&self.output.path)?, true)?;
-                if let Some(meta) = meta {
-                    ensure!(
-                        meta.is_file(),
-                        "Ausgabe ist keine reguläre Datei: {}",
-                        path.display()
-                    );
-                    check_links(&path, &meta)?;
-                }
+                self.output
+                    .destination(row.destination.strip_prefix(&self.output.path)?)?;
             }
         }
         Ok(())
