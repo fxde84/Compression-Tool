@@ -36,14 +36,37 @@ impl ComparisonImage {
         );
         // The source and encoder have already validated the static images and their
         // dimensions. Return those exact containers, including their color profiles.
-        ensure!(
-            image.bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-                || image.bytes.starts_with(&[0xff, 0xd8])
-                || (image.bytes.starts_with(b"RIFF") && image.bytes.get(8..12) == Some(b"WEBP")),
-            "Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder"
-        );
+        check_container(&image.bytes, false)?;
         Ok(image.bytes)
     }
+}
+
+pub(crate) fn check_container(bytes: &[u8], check_animation: bool) -> Result<()> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        if check_animation {
+            let mut png = png::Decoder::new(std::io::Cursor::new(bytes));
+            png.set_ignore_text_chunk(true);
+            png.set_ignore_iccp_chunk(true);
+            ensure!(
+                png.read_info()?.info().animation_control.is_none(),
+                "Der Bildvergleich unterstützt statische PNG-Bilder. Diese Datei ist animiert."
+            );
+        }
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        if check_animation {
+            let info = webp::BitstreamFeatures::new(bytes).context("Ungültiger WebP-Bildkopf")?;
+            ensure!(
+                !info.has_animation(),
+                "Der Bildvergleich unterstützt statische WebP-Bilder. Diese Datei ist animiert."
+            );
+        }
+    } else {
+        ensure!(
+            bytes.starts_with(&[0xff, 0xd8]),
+            "Der Bildvergleich unterstützt statische PNG-, JPEG- und WebP-Bilder."
+        );
+    }
+    Ok(())
 }
 
 pub struct ComparisonPair {
@@ -51,7 +74,7 @@ pub struct ComparisonPair {
     pub after: ComparisonImage,
 }
 
-fn fits_raster(width: u32, height: u32, depth: u8) -> bool {
+pub(crate) fn fits_raster(width: u32, height: u32, depth: u8) -> bool {
     let bytes_per_pixel = if depth > 8 { 8 } else { 4 };
     u64::from(width) * u64::from(height) <= MAX_BYTES as u64 / bytes_per_pixel
 }

@@ -1,13 +1,30 @@
 """Verify the comparison dialog against the original image and a separate CLI export."""
 import base64
+import hashlib
 import io
 import zipfile
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, PngImagePlugin
 from playwright.sync_api import expect
 
 from resize_cli import invoke, write_json
+
+
+def byte_label(count):
+    return f"{count:,} Byte".replace(",", ".")
+
+
+def change_label(before, after):
+    difference = after - before
+    percent = Decimal(100 * abs(difference)) / before
+    rounded = percent.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    amount = f"{rounded:,.2f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
+    if 0 < percent < Decimal("0.01"):
+        amount = "< 0,01"
+    direction = " Ersparnis" if difference < 0 else " Zuwachs" if difference > 0 else ""
+    return f"{byte_label(abs(difference))} ({amount} %){direction}"
 
 
 def motif(size, colors):
@@ -93,6 +110,47 @@ def fixture(root):
     return first, album, archive_path, settings
 
 
+def check_trial(page, button, result):
+    """Compare the containers passed to the actual WebView decoder with original and CLI."""
+    plan = result["plan"]
+    path = Path(plan["source"])
+    if "archive_member" in plan:
+        with zipfile.ZipFile(path) as archive:
+            original = archive.read(plan["archive_member"])
+    else:
+        original = path.read_bytes()
+    candidate = Path(plan["destination"]).read_bytes()
+    original_decoder = page.evaluate_handle("() => window.createImageBitmap")
+    try:
+        page.evaluate("""() => {
+            const decode = window.createImageBitmap.bind(window);
+            window.trialHashes = [];
+            window.createImageBitmap = async (blob, ...options) => {
+                const index = window.trialHashes.length;
+                window.trialHashes.push(null);
+                const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+                window.trialHashes[index] = [...new Uint8Array(hash)];
+                return decode(blob, ...options);
+            };
+        }""")
+        button.click()
+        expect(page.locator("#compare-images")).to_be_visible(timeout=30000)
+        hashes = page.evaluate("window.trialHashes")
+        assert [bytes(item) for item in hashes] == [hashlib.sha256(data).digest()
+                                                    for data in (original, candidate)], plan["destination"]
+        for side, data in (("before", original), ("after", candidate)):
+            expect(page.locator(f"#compare-{side}-bytes")).to_have_text(byte_label(len(data)))
+        change = ("Gleiche Dateigröße" if len(original) == len(candidate)
+                  else change_label(len(original), len(candidate)))
+        expect(page.locator("#compare-difference")).to_have_text(change)
+        page.keyboard.press("Escape")
+        expect(button).to_be_focused()
+    finally:
+        page.evaluate("decoder => { window.createImageBitmap = decoder; delete window.trialHashes; }",
+                      original_decoder)
+        original_decoder.dispose()
+
+
 def exercise(page, cli, root, *, choose, drop_file):
     first, album, archive_path, settings = fixture(root)
     dialog = page.locator("#image-comparison")
@@ -107,12 +165,17 @@ def exercise(page, cli, root, *, choose, drop_file):
             page.locator("#source").fill(str(input_path))
         choose(page, settings, dest)
         expect(page.locator("#rows .compare-open")).to_have_count(0)
-        page.locator("#run").click()
-        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
         report = invoke(cli, "run", "--recipe", settings, "--file" if entry == "Datei" else "--input",
                         input_path, "--output", ref)
         rows = report["outputs"]
         assert report["status"] == "completed" and len(rows) == (2 if entry == "Datei" else 4)
+        for result in reversed(rows):
+            relative = Path(result["plan"]["destination"]).relative_to(ref)
+            row = page.locator("#rows tr").filter(has=page.get_by_text(str(relative), exact=True))
+            check_trial(page, row.locator(".trial-open"), result)
+            assert not dest.exists()
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
         expect(page.locator("#rows .compare-open")).to_have_count(len(rows))
 
         def trigger(relative):
@@ -202,7 +265,7 @@ def xmp_orientation(page, cli, root, choose):
     source = root / "XMP"
     source.mkdir()
     photo = source / "Spiegelung.png"
-    master = motif((52, 36), ((39, 183, 71), (218, 73, 156)))
+    master = motif((52, 36), ((39, 183, 71), (218, 73, 156))).resize((1248, 864), Image.Resampling.NEAREST)
     tags = PngImagePlugin.PngInfo()
     tags.add_itxt("XML:com.adobe.xmp", """<x:xmpmeta xmlns:x="adobe:ns:meta/">
       <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -227,6 +290,23 @@ def xmp_orientation(page, cli, root, choose):
     assert after.tobytes() == expected.resize(after.size, Image.Resampling.NEAREST).tobytes()
     page.locator("#source").fill(str(source))
     choose(page, recipe, root / "Fenster-XMP")
+    page.locator("#rows .trial-open").click()
+    expect(page.locator("#compare-images")).to_be_visible()
+    zoom = page.locator("#compare-zoom")
+    expect(zoom).to_have_value("fit")
+    for role in ("before", "after"):
+        assert page.locator("#compare-" + role).evaluate("""c => {
+            const pane = c.closest('.compare-viewport');
+            const size = c.getBoundingClientRect();
+            return size.width > 0 && size.width <= pane.clientWidth + 1
+                && size.height > 0 && size.height <= pane.clientHeight + 1;
+        }""")
+    zoom.select_option("1")
+    zoom_matches(page, [expected.size, after.size], 1)
+    canvas_matches(page.locator("#compare-before"), expected)
+    canvas_matches(page.locator("#compare-after"), after)
+    page.locator("#compare-close").click()
+    assert not (root / "Fenster-XMP").exists()
     page.locator("#run").click()
     expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
     page.locator("#rows .compare-open").click()

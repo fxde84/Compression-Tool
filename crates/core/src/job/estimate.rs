@@ -74,7 +74,10 @@ fn measure_group(
             &source,
             resize.as_ref(),
             plan,
-            Publication::Measure { replacing },
+            Publication::Preview {
+                replacing,
+                image: None,
+            },
         )?;
         if report.verified {
             let bytes = report

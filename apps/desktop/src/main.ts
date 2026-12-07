@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createImageComparison } from "./comparison";
+import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
 import "./style.css";
 import { addAppHelp } from "./help";
 
@@ -37,6 +38,7 @@ interface PlanRow {
 interface Preview {
   id: number;
   source_keys: string[] | null;
+  visual_preview_reasons: (string | null)[][];
   plan: {
     output_root: string;
     performance: {
@@ -55,10 +57,6 @@ interface SourceRow {
 }
 const sortColumns = ["name", "path", "size"] as const;
 type SortColumn = typeof sortColumns[number];
-interface SizeChange {
-  delta_bytes: number;
-  delta_percent: number | null;
-}
 interface SizeTotals extends SizeChange {
   input_bytes: number;
   output_bytes: number;
@@ -133,9 +131,6 @@ const completionEnd = el<HTMLSelectElement>("completion-end");
 const table = el<HTMLTableSectionElement>("rows");
 const comparison = createImageComparison();
 const meter = el<HTMLProgressElement>("progress");
-const integers = new Intl.NumberFormat("de-DE");
-const mib = (bytes: number) => integers.format(Math.ceil(bytes / 1048576)) + " MiB";
-const percentages = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const pngColorNames: Record<string, string> = {
   Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
 };
@@ -284,6 +279,7 @@ function controls() {
     !currentRecipeReady();
   button("run").disabled = busy || !reviewed;
   button("estimate").disabled = busy || !reviewed;
+  for (const trial of table.querySelectorAll<HTMLButtonElement>(".trial-open")) trial.disabled = busy || !reviewed;
   button("reset").disabled =
     busy || !(selectedFiles.size || input("source").value || input("output").value || input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
       el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length);
@@ -524,13 +520,6 @@ function setSourceRows(rows: SourceRow[], message?: string, error = false) {
   controls();
 }
 
-function compactBytes(value: number) {
-  if (value < 1024) return integers.format(value) + " B";
-  if (value < 1048576) return percentages.format(value / 1024) + " KiB";
-  if (value < 1073741824) return percentages.format(value / 1048576) + " MiB";
-  return percentages.format(value / 1073741824) + " GiB";
-}
-
 function sourceRow(source: string, selection_key: string, input_bytes: number, archive_member?: string): SourceRow {
   const fullName = archive_member ?? source;
   return { name: fullName.split(/[\\/]/).pop() || fullName, source, selection_key, input_bytes, archive_member };
@@ -622,6 +611,25 @@ function showCopyright(cell: HTMLElement, change: CopyrightChange | undefined, s
   if (previous) previous.replaceWith(block);
   else cell.append(block);
 }
+function comparisonTarget(p: PlanRow) {
+  const resize = p.resize;
+  return {
+    source: displayPath(p.source),
+    destination: displayPath(p.destination),
+    member: p.archive_member,
+    orientation: (resize?.exif_orientation ?? 1) === 1 ? resize?.applied_orientation ?? 1 : 1,
+  };
+}
+function compareButton(css: string, label: string, open: () => void) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = css;
+  button.textContent = label;
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-controls", "image-comparison");
+  button.onclick = open;
+  return button;
+}
 function showPlan(view: Preview, restrictedContainer: boolean) {
   el("size-estimate").hidden = false;
   const base = view.plan.output_root;
@@ -644,7 +652,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
       plannedSources.push(sourceRow(first.source, view.source_keys[index], first.input_bytes, first.archive_member));
     }
     actions.add(actionNames[group.original_action]);
-    for (const p of group.outputs) {
+    for (const [outputIndex, p] of group.outputs.entries()) {
       const tr = document.createElement("tr");
       const names = tr.insertCell();
       names.append(
@@ -665,6 +673,16 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
         if (filter) names.append(part("small", "Skalierungsfilter · " + filter, "resize-filter"));
       }
       showCopyright(names, p.copyright, "preview");
+      const reason = view.visual_preview_reasons[index][outputIndex];
+      if (reason) names.append(part("small", reason, "trial-unavailable"));
+      else {
+        const trial = compareButton("trial-open", "Bildvorschau", () => {
+          if (reviewed?.id !== view.id || phase !== "idle" || picking) return;
+          void comparison.open(comparisonTarget(p), { id: view.id, inputIndex: index, outputIndex });
+        });
+        trial.title = "Original, Variante und tatsächliche Dateigröße vor dem Export vergleichen";
+        names.append(trial);
+      }
       tr.insertCell().textContent =
         (p.resize?.output_width ?? p.width) + " × " + (p.resize?.output_height ?? p.height);
       const status = tr.insertCell();
@@ -746,10 +764,6 @@ async function preview() {
     controls();
   }
 }
-function bytes(value: number) {
-  return integers.format(value) + " Byte";
-}
-
 button("estimate").onclick = async () => {
   if (!reviewed || phase !== "idle") return;
   const { id } = reviewed;
@@ -778,17 +792,6 @@ button("estimate").onclick = async () => {
     controls();
   }
 };
-
-function sizeDifference(change: SizeChange) {
-  const difference = bytes(Math.abs(change.delta_bytes));
-  const percent = change.delta_percent === null ? null : Math.abs(change.delta_percent);
-  const amount = percent !== null && percent > 0 && percent < 0.01 ? "< 0,01" :
-    percent === null ? null : percentages.format(percent);
-  const comparison = amount === null ? difference : difference + " (" + amount + " %)";
-  if (change.delta_bytes < 0) return comparison + " Ersparnis";
-  if (change.delta_bytes > 0) return comparison + " Zuwachs";
-  return comparison;
-}
 
 function formatName(format: string) {
   if (format === "webp") return "WebP";
@@ -896,16 +899,9 @@ function showReport(report: Report, id: number) {
     showCopyright(tr.cells[0], row.plan.copyright, row.size_change ? "written" : "unwritten");
     const reason = report.comparison_reasons[i];
     if (reason === null) {
-      const { source, destination, archive_member, resize } = row.plan;
-      const orientation = (resize?.exif_orientation ?? 1) === 1 ? resize?.applied_orientation ?? 1 : 1;
-      const compare = document.createElement("button");
-      compare.className = "compare-open";
-      compare.textContent = "Bilder vergleichen";
-      compare.setAttribute("aria-haspopup", "dialog");
-      compare.onclick = () => {
-        void comparison.open(id, i, displayPath(source), displayPath(destination), orientation, archive_member);
-      };
-      tr.cells[0].append(compare);
+      tr.cells[0].append(compareButton("compare-open", "Bilder vergleichen", () => {
+        void comparison.open(comparisonTarget(row.plan), { id, index: i });
+      }));
     } else if (reason && row.size_change) {
       tr.cells[0].append(part("small", reason, "compare-unavailable"));
     }
@@ -987,6 +983,7 @@ async function run() {
   reviewed = undefined;
   el("size-estimate").hidden = true;
   phase = "export";
+  for (const entry of table.querySelectorAll(".trial-open, .trial-unavailable")) entry.remove();
   button("cancel").disabled = false;
   meter.max = table.rows.length;
   meter.value = 0;

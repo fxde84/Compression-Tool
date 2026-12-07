@@ -35,8 +35,9 @@ pub use xmp::report::{
 pub use copyright::{CopyrightAction, CopyrightChange, CopyrightEdit, CopyrightMode};
 pub use job::{
     BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
-    PlanningFailures, SizeEstimate, SizeTotals, plan_job, plan_job_cancellable, run_job,
-    run_job_with_diagnostics, run_job_with_output_digests, run_job_with_progress,
+    PlanningFailures, PreviewImages, SizeEstimate, SizeTotals, VariantPreview, plan_job,
+    plan_job_cancellable, run_job, run_job_with_diagnostics, run_job_with_output_digests,
+    run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
@@ -752,14 +753,21 @@ enum Publication<'a> {
     Normal,
     WithDigest,
     Replacement(&'a mut NamedTempFile),
-    Measure { replacing: bool },
+    Preview {
+        replacing: bool,
+        image: Option<&'a mut Vec<u8>>,
+    },
 }
 
 impl Publication<'_> {
     fn replaces_original(&self) -> bool {
         matches!(
             self,
-            Self::Replacement(_) | Self::Measure { replacing: true }
+            Self::Replacement(_)
+                | Self::Preview {
+                    replacing: true,
+                    ..
+                }
         )
     }
 
@@ -893,7 +901,14 @@ fn publish_or_skip(
             ..skipped(plan.clone())
         }));
     }
-    if matches!(publication, Publication::Measure { .. }) {
+    if let Publication::Preview { image, .. } = publication {
+        if let Some(image) = image {
+            ensure!(
+                bytes.len() <= MAX_BYTES,
+                "Die Ausgabedatei überschreitet die Vergleichsgrenze von 128 MiB."
+            );
+            image.extend_from_slice(bytes);
+        }
         return Ok(None);
     }
     let destination = &plan.destination;

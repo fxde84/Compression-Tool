@@ -27,6 +27,12 @@ Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpa
 
 Für den gesamten Auftrag zählt jedes Original, von dem mindestens eine Ausgabe geschrieben wurde, genau einmal. Bei ZIPs zählt die unkomprimierte Dateigröße des jeweiligen Bildes im Archiv. Werden aus einem Original von 1.000 Byte zwei Varianten mit je 600 Byte, ist jede Variante 40 % kleiner als das Original. Zusammen belegen sie 1.200 Byte, also 200 Byte bzw. 20 % mehr.
 
+### Original und Variante vor dem Export vergleichen
+
+Klicke auf **Vorschau erstellen** und dann rechts unter **Exportvorschau** bei der gewünschten Datei und Variante auf **Bildvorschau**. Die App kodiert diese eine Variante im Arbeitsspeicher. Links siehst du das Original, rechts die Variante mit den aktuellen Rezepteinstellungen. Bei beiden stehen die Maße und die genaue Dateigröße in Byte, einschließlich der eingebetteten Metadaten. Die Differenz zeigt auch, wenn die Variante größer wird.
+
+Mit **Ganzes Bild einpassen** siehst du das ganze Motiv. Für Details kannst du auf **1:1** oder eine Vergrößerung wechseln. Ist eine feste Byteobergrenze unerreichbar, zeigt die App die kleinste getestete Dateigröße und die zugehörige Qualität. Du kannst den Dialog schließen, das Rezept ändern und erneut **Vorschau erstellen**. Erst **Export starten** schreibt die Ausgaben und führt gewählte Aktionen an Originaldateien aus.
+
 ### Original und Export ansehen
 
 Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile das Original und die geschriebene Variante nebeneinander. Bei einem ZIP liest die App den zugehörigen Eintrag im Archiv. Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder, auch beim Wechsel zwischen diesen Formaten.

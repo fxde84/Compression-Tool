@@ -1,6 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
+import { bytes, sizeDifference } from "./file-size";
 
 type Side = "before" | "after";
+type Selection = { id: number; index: number } | { id: number; inputIndex: number; outputIndex: number };
+interface ComparisonTarget {
+  source: string;
+  destination: string;
+  member?: string;
+  orientation: number;
+}
+interface MeasuredLimit {
+  max_bytes: number;
+  selected_quality?: number | null;
+  smallest_bytes: number;
+  smallest_quality: number;
+}
+type TrialResult = (
+  | { status: "ready"; before_bytes: number; after_bytes: number }
+  | { status: "skipped"; reason: string }
+) & { byte_limit?: MeasuredLimit | null };
 const sides: Side[] = ["before", "after"];
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -38,17 +56,31 @@ export function createImageComparison() {
   const dialog = byId<HTMLDialogElement>("image-comparison");
   const images = byId("compare-images");
   const status = byId("compare-status");
+  const limit = byId("compare-limit");
+  const difference = byId("compare-difference");
   const zoom = byId<HTMLSelectElement>("compare-zoom");
   const background = byId<HTMLSelectElement>("compare-background");
   const closeButton = byId<HTMLButtonElement>("compare-close");
   const canvas = (side: Side) => byId<HTMLCanvasElement>("compare-" + side);
   let request = 0;
+  let trial: { id: number; request: number } | undefined;
+  let wasPreview = false;
   let resolution: MediaQueryList | undefined;
+  const sizeObserver = new ResizeObserver(() => { if (zoom.value === "fit") applyZoom(); });
 
   function applyZoom() {
-    const scale = Number(zoom.value) / window.devicePixelRatio;
+    const fit = zoom.value === "fit";
+    images.toggleAttribute("data-fit", fit);
+    byId("compare-scale-note").textContent = fit
+      ? "Jedes Bild wird vollständig angezeigt. Wähle 1:1, um beide Bilder im selben Maßstab zu prüfen."
+      : "Beide Bilder haben denselben Maßstab. Bei 1:1 entspricht ein Bildpixel einem Bildschirmpixel.";
     for (const side of sides) {
       const image = canvas(side);
+      if (!image.width || !image.height) continue;
+      const pane = image.closest<HTMLElement>(".compare-viewport")!;
+      const scale = fit
+        ? Math.min(1 / window.devicePixelRatio, pane.clientWidth / image.width, pane.clientHeight / image.height)
+        : Number(zoom.value) / window.devicePixelRatio;
       image.style.width = image.width * scale + "px";
       image.style.height = image.height * scale + "px";
     }
@@ -64,15 +96,26 @@ export function createImageComparison() {
 
   function clearImages() {
     images.hidden = true;
+    difference.textContent = "";
+    limit.hidden = true;
+    limit.textContent = "";
     for (const side of sides) {
       const image = canvas(side);
       image.width = image.height = 0;
       byId("compare-" + side + "-size").textContent = "";
+      byId("compare-" + side + "-bytes").textContent = "";
     }
+  }
+  function releaseTrial(current: number) {
+    if (trial?.request !== current) return;
+    void invoke("release_variant_preview", { ...trial }).catch(() => {});
+    trial = undefined;
   }
   function close() {
     if (!dialog.open) return;
+    releaseTrial(request);
     request++;
+    sizeObserver.disconnect();
     resolution?.removeEventListener("change", watchResolution);
     resolution = undefined;
     clearImages();
@@ -87,23 +130,40 @@ export function createImageComparison() {
     close();
   };
 
-  async function loadSide(id: number, index: number, side: Side, current: number, orientation: number) {
-    const bytes = await invoke<ArrayBuffer>("comparison_image", { id, index, side });
+  async function loadSide(selection: Selection, side: Side, current: number, orientation: number) {
+    const contents = "index" in selection
+      ? await invoke<ArrayBuffer>("comparison_image", { ...selection, side })
+      : await invoke<ArrayBuffer>("preview_variant_image", { id: selection.id, request: current, side });
     if (current !== request) return;
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: mimeType(bytes) }), { imageOrientation: "from-image" });
+    const bitmap = await createImageBitmap(new Blob([contents], { type: mimeType(contents) }), { imageOrientation: "from-image" });
     try {
       if (current !== request) return;
       const image = canvas(side);
       showBitmap(image, bitmap, orientation);
       byId("compare-" + side + "-size").textContent = `${image.width} × ${image.height} px`;
+      return contents.byteLength;
     } finally {
       bitmap.close();
     }
   }
 
-  async function open(id: number, index: number, source: string, destination: string, orientation: number, member?: string) {
+  function showLimit(measured?: MeasuredLimit | null) {
+    if (!measured) return;
+    const quality = measured.selected_quality != null
+      ? "Gewählte Qualität " + measured.selected_quality
+      : "Kleinster Versuch " + bytes(measured.smallest_bytes) + " bei Qualität " + measured.smallest_quality;
+    limit.textContent = "Dateigrößenlimit " + bytes(measured.max_bytes) + " · " + quality;
+    limit.hidden = false;
+  }
+  async function open({ source, destination, member, orientation }: ComparisonTarget, selection: Selection) {
+    releaseTrial(request);
     const current = ++request;
+    const preview = "inputIndex" in selection;
     clearImages();
+    if (preview !== wasPreview) zoom.value = preview ? "fit" : "1";
+    wasPreview = preview;
+    byId("compare-title").textContent = preview ? "Bildvorschau" : "Vorher / Nachher";
+    byId("compare-after-label").textContent = preview ? "Variante" : "Export";
     for (const side of sides) {
       const path = side === "before" ? member ?? source : destination;
       const name = byId("compare-" + side + "-name");
@@ -111,30 +171,61 @@ export function createImageComparison() {
       name.title = side === "before" && member ? source + "\n" + member : path;
     }
     status.dataset.state = "loading";
-    status.textContent = "Bildvergleich für „" + byId("compare-after-name").textContent + "“ wird geladen …";
+    const variantName = byId("compare-after-name").textContent;
+    status.textContent = preview ? "Variante „" + variantName + "“ wird im Arbeitsspeicher erzeugt …"
+      : "Bildvergleich für „" + variantName + "“ wird geladen …";
     status.hidden = false;
     if (!dialog.open) dialog.showModal();
     closeButton.focus();
+    for (const pane of images.querySelectorAll(".compare-viewport")) sizeObserver.observe(pane);
     watchResolution();
-    for (const side of sides) {
-      try {
-        await loadSide(id, index, side, current, side === "before" ? orientation : 1);
-      } catch (error) {
+    let subject = "Bildvorschau";
+    let measured: Extract<TrialResult, { status: "ready" }> | undefined;
+    const lengths = { before: 0, after: 0 };
+    try {
+      if (preview) {
+        trial = { id: selection.id, request: current };
+        const result = await invoke<TrialResult>("preview_variant", { ...selection, request: current });
         if (current !== request) return;
-        clearImages();
-        const detail = error instanceof Error ? error.message : String(error);
-        status.dataset.state = "error";
-        const name = byId("compare-" + side + "-name").textContent;
-        status.textContent = `${side === "before" ? "Original" : "Export"} „${name}“ kann nicht angezeigt werden. ${detail}`;
-        return;
+        if (result.status === "skipped") {
+          status.dataset.state = "skipped";
+          status.textContent = result.byte_limit && result.byte_limit.selected_quality == null
+            ? "Der Export würde diese Variante überspringen, weil keine getestete Qualitätsstufe ins Limit passt."
+            : result.reason;
+          showLimit(result.byte_limit);
+          return;
+        }
+        measured = result;
       }
+      for (const side of sides) {
+        const label = side === "before" ? "Original" : byId("compare-after-label").textContent;
+        subject = label + " „" + byId("compare-" + side + "-name").textContent + "“";
+        const length = await loadSide(selection, side, current, side === "before" ? orientation : 1);
+        if (current !== request || length === undefined) return;
+        lengths[side] = length;
+      }
+    } catch (error) {
       if (current !== request) return;
+      clearImages();
+      status.dataset.state = "error";
+      const detail = error instanceof Error ? error.message : String(error);
+      status.textContent = subject + " kann nicht angezeigt werden. " + detail;
+      return;
+    } finally {
+      releaseTrial(current);
     }
-    applyZoom();
+    const before = measured?.before_bytes ?? lengths.before;
+    const after = measured?.after_bytes ?? lengths.after;
+    byId("compare-before-bytes").textContent = bytes(before);
+    byId("compare-after-bytes").textContent = bytes(after);
+    difference.textContent = after === before ? "Gleiche Dateigröße"
+      : sizeDifference({ delta_bytes: after - before, delta_percent: before ? 100 * (after - before) / before : null });
+    showLimit(measured?.byte_limit);
     status.dataset.state = "ready";
     status.textContent = "";
     status.hidden = true;
     images.hidden = false;
+    applyZoom();
     for (const pane of images.querySelectorAll(".compare-viewport")) pane.scrollTo(0, 0);
   }
 

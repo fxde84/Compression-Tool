@@ -82,6 +82,8 @@ In der Karte „Auftrag“ öffnet „Dateien oder ZIP öffnen“ mehrere Bildda
 
 #### Visueller Bildvergleich
 
+Schon im Plan öffnet **Bildvorschau** den Vergleich für ein einzelnes Bild und eine einzelne Ausgabevariante. Die App liest die beim Planen geprüfte Quelle und verwendet den Exportencoder samt Metadaten, Qualitätswahl und Größenregeln. Sie zeigt die gemessenen Dateigrößen von Original und Variante und ihre Differenz. Ein unerreichbares Byte-Limit wird mit der kleinsten getesteten Größe ausgewiesen. Änderungen am Rezept erfordern eine neue Vorschau. Die Probe arbeitet im Speicher, auch bei einer vorgesehenen Originalaktion.
+
 Nach einem Export lassen sich die Originaldatei bzw. der ursprüngliche ZIP-Eintrag und die gewählte Ausgabe nebeneinander auf weißem, schwarzem oder kariertem Hintergrund ansehen. Beide Ansichten verwenden denselben Zoom. Der Maßstab 1:1 berücksichtigt die Skalierung des Bildschirms. Die Ansicht zeigt die Namen und die tatsächlich dargestellten Maße beider Bilder.
 
 Der Vergleich unterstützt geprüfte Ausgaben aus statischen PNG-, JPEG- und WebP-Bildern. Die App liest die Dateien bei Bedarf und gleicht ihre SHA-256 mit dem Export ab. Für ein beim Export ersetztes, gelöschtes oder in den Papierkorb verschobenes Original steht die Ursache an der Ausgabe. Wie beim Bildkern gelten für die Datei und ihren berechneten RGBA-Pixelpuffer je Bild 128 MiB als Obergrenze. Die Windows-Ansicht zeichnet die Bilder auf einer sRGB-Zeichenfläche mit 8 Bit je Kanal. Der Exportbericht beschreibt die tatsächlich gespeicherte Bittiefe.

@@ -2,7 +2,7 @@
 
 Stand 4. Dezember 2026 · Untersuchte App-Version `9c07933` · Die Entwicklungsprioritäten sind Vorschläge.
 
-Nachtrag vom 7. Dezember 2026. Das unten vorgeschlagene verbindliche Dateigrößenlimit ist für JPEG und WebP in Windows-App, CLI und MCP umgesetzt. Der Vergleich in den folgenden Abschnitten beschreibt den Stand der ursprünglichen Messung. [Bedienung und Beispiel](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe)
+Nachtrag vom 7. Dezember 2026. Das verbindliche Dateigrößenlimit ist für JPEG und WebP in Windows-App, CLI und MCP umgesetzt. Auch der visuelle Probeexport aus Rang 2 ist in der Windows-App für statische PNG-, JPEG- und WebP-Bilder verfügbar. Der folgende Vergleich beschreibt den Stand der ursprünglichen Messung. [Dateigrößenlimit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe) · [Bildvorschau](../README.md#original-und-variante-vor-dem-export-vergleichen)
 
 Die [ergänzende Recherche zu Rezepten und Einstellungen](rezeptideen.md) enthält drei mit Ordner und ZIP geprüfte Beispielrezepte sowie einen JPEG-Versuch mit zwei unterschiedlichen Farbauflösungen.
 

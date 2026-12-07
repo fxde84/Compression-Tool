@@ -13,7 +13,6 @@ import tempfile
 import time
 import urllib.request
 import zipfile
-from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -22,6 +21,7 @@ import copyright_cli
 import byte_limit
 import desktop_completion as completion
 import desktop_comparison as comparison
+from desktop_comparison import byte_label, change_label
 from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
 from png_cli import chunk, write_savings_example
@@ -380,11 +380,30 @@ def byte_limited_export(page, app, cli, root):
         preview(page)
         expect(page.locator("#rows .byte-limit-plan")).to_have_count(3)
         assert not dest.exists()
+        args = ["--recipe", path, "--input", source, "--output", reference]
+        rows = invoke(cli, "run", *args)["outputs"]
+        for i, row in enumerate(rows):
+            trial = page.locator("#rows tr").nth(i).locator(".trial-open")
+            if row["verified"]:
+                comparison.check_trial(page, trial, row)
+            else:
+                trial.click()
+                expect(page.locator("#compare-status")).to_have_attribute("data-state", "skipped")
+                smallest = byte_label(row["byte_limit"]["smallest_bytes"])
+                expect(page.locator("#compare-limit")).to_contain_text(smallest)
+                expect(page.locator("#compare-images")).to_be_hidden()
+                page.locator("#compare-close").click()
+            assert not dest.exists()
+        if label == "Ordner":
+            width = variants.nth(0).locator(".variant-width")
+            width.fill("119")
+            expect(page.locator("#rows .trial-open")).to_have_count(0)
+            expect(page.locator("#run")).to_be_disabled()
+            width.fill("120")
+            preview(page)
         page.locator("#run").click()
         expect(page.locator("#summary")).to_contain_text("2 geschrieben", timeout=60000)
         expect(page.locator("#summary")).to_contain_text("1 übersprungen")
-        args = ["--recipe", path, "--input", source, "--output", reference]
-        rows = invoke(cli, "run", *args)["outputs"]
         details = page.locator("#rows .byte-limit-result")
         expect(details).to_have_count(3)
         for i, row in enumerate(rows):
@@ -780,10 +799,6 @@ def mixed_resize_filters(page, app, cli, root):
     page.locator("#reset").click()
 
 
-def byte_label(count):
-    return f"{count:,} Byte".replace(",", ".")
-
-
 def copy_original_and_variant_names(page, app, cli, root):
     album = root / "Master"
     master_files = [Path("Icons/Bild.png"), Path("Fotos/Bild.jpg")]
@@ -896,13 +911,17 @@ def copy_original_and_variant_names(page, app, cli, root):
         rows = check_preview(page, invoke(cli, "plan", *args, dest), dest)
         assert {Path(row["destination"]).relative_to(dest) for row in rows} == set(expected)
         expect(page.locator("#rows .original-copy")).to_have_text(["Bytegleiche Originalkopie"] * len(master_files))
+        cli_report = invoke(cli, "run", *args, ref)
+        for i, result in enumerate(cli_report["outputs"]):
+            if result["plan"]["operation"] == "copy_original":
+                comparison.check_trial(page, page.locator("#rows tr").nth(i).locator(".trial-open"), result)
+        assert not dest.exists()
         # A completion action writes the same report that is shown in the window.
         completion.select_actions(page, clear=True)
         page.locator("#run").click()
         expect(page.locator("#summary")).to_contain_text("6 geschrieben", timeout=60000)
         expect(page.locator("#report-path")).to_be_visible()
-        reports = [json.loads(Path(page.locator("#report-path").inner_text()).read_bytes()),
-                   invoke(cli, "run", *args, ref)]
+        reports = [json.loads(Path(page.locator("#report-path").inner_text()).read_bytes()), cli_report]
         for base, report in zip([dest, ref], reports, strict=True):
             assert report["status"] == "completed" and len(report["outputs"]) == len(expected), report
             assert {p.relative_to(base) for p in base.rglob("*") if p.is_file()} == set(expected)
@@ -1113,17 +1132,6 @@ def editor_output_options(page, app, cli, root):
     expect(threads).to_have_value("")
     expect(ram).to_have_value("")
     settings_panel.locator("summary").click()
-
-
-def change_label(before, after):
-    difference = after - before
-    percent = Decimal(100 * abs(difference)) / before
-    rounded = percent.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    amount = f"{rounded:,.2f}".rstrip("0").rstrip(".").translate(str.maketrans(",.", ".,"))
-    if 0 < percent < Decimal("0.01"):
-        amount = "< 0,01"
-    direction = " Ersparnis" if difference < 0 else " Zuwachs" if difference > 0 else ""
-    return f"{byte_label(abs(difference))} ({amount} %){direction}"
 
 
 def check_size_display(page, input_total, sizes):

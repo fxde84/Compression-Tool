@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod estimate;
 pub use estimate::SizeEstimate;
+mod preview;
+pub use preview::{PreviewImages, VariantPreview};
 mod scheduler;
 use scheduler::{JobUsage, Reservation};
 

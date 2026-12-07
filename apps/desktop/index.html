@@ -329,7 +329,8 @@
         </label>
         <label>Vergrößerung
           <select id="compare-zoom">
-            <option value="1">1:1 · Tatsächliche Größe</option>
+            <option value="fit">Ganzes Bild einpassen</option>
+            <option value="1" selected>1:1 · Tatsächliche Größe</option>
             <option value="2">2×</option>
             <option value="4">4×</option>
             <option value="8">8×</option>
@@ -338,11 +339,13 @@
         <p id="compare-scale-note">Beide Bilder haben denselben Maßstab. Bei 1:1 entspricht ein Bildpixel einem Bildschirmpixel.</p>
       </div>
       <p id="compare-status" role="status" hidden></p>
+      <p id="compare-limit" hidden></p>
       <div id="compare-images" data-background="checker" hidden>
         <figure>
           <figcaption>
             <strong>Original</strong><span id="compare-before-size"></span>
             <span id="compare-before-name" class="compare-name"></span>
+            <span id="compare-before-bytes" class="compare-bytes"></span>
           </figcaption>
           <div class="compare-viewport" tabindex="0" role="region" aria-label="Originalbild">
             <div class="compare-mat"><canvas id="compare-before" width="0" height="0" role="img" aria-labelledby="compare-before-name compare-before-size"></canvas></div>
@@ -350,10 +353,11 @@
         </figure>
         <figure>
           <figcaption>
-            <strong>Export</strong><span id="compare-after-size"></span>
+            <strong id="compare-after-label">Export</strong><span id="compare-after-size"></span>
             <span id="compare-after-name" class="compare-name"></span>
+            <span class="compare-bytes"><span id="compare-after-bytes"></span><span id="compare-difference"></span></span>
           </figcaption>
-          <div class="compare-viewport" tabindex="0" role="region" aria-label="Exportiertes Bild">
+          <div class="compare-viewport" tabindex="0" role="region" aria-labelledby="compare-after-label compare-after-name">
             <div class="compare-mat"><canvas id="compare-after" width="0" height="0" role="img" aria-labelledby="compare-after-name compare-after-size"></canvas></div>
           </div>
         </figure>

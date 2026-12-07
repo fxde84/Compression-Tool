@@ -14,12 +14,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
+mod visual_preview;
+use visual_preview::VisualPreview;
+
 // The frontend receives a view of the plan. Only this native copy can be executed.
 #[derive(Default)]
 struct Session {
     id: u64,
     preview: Option<JobPlan>,
     comparisons: Vec<Result<ComparisonPair, &'static str>>,
+    visual: VisualPreview,
     active: Option<Arc<AtomicBool>>,
     list_request: u64,
     list_cancel: Option<Arc<AtomicBool>>,
@@ -33,6 +37,7 @@ impl Session {
             return None;
         }
         let plan = self.preview.take()?;
+        self.visual.clear();
         self.active = Some(cancel);
         Some(plan)
     }
@@ -322,6 +327,7 @@ async fn preview(
     output: Option<PathBuf>,
     performance: Option<PerformanceOptions>,
     state: State<'_, SharedSession>,
+    reader: State<'_, tauri::async_runtime::Mutex<()>>,
     app: AppHandle,
 ) -> Result<Value, Value> {
     let cancel = Arc::new(AtomicBool::new(false));
@@ -340,6 +346,7 @@ async fn preview(
         }
         session.preview = None;
         session.comparisons.clear();
+        session.visual.reset();
         session.active = Some(cancel.clone());
         session.id += 1;
         session.id
@@ -354,6 +361,7 @@ async fn preview(
     );
     let container = files.is_none().then(|| input.clone());
     let worker = app.clone();
+    let _slot = reader.lock().await;
     let result = tauri::async_runtime::spawn_blocking(move || {
         let log = worker.state::<Log>();
         with_performance(performance.unwrap_or_default(), || {
@@ -405,7 +413,24 @@ async fn preview(
         .map_err(failure)?;
     log.record(&app, Some(id), "preview.ready", "info",
         json!({"sources":plan.inputs.len(),"outputs":plan.inputs.iter().map(|i|i.outputs.len()).sum::<usize>(), "output":plan.output_root}));
-    let view = json!({"id":id, "plan":&plan, "source_keys":source_keys});
+    let reasons: Vec<Vec<_>> = plan
+        .inputs
+        .iter()
+        .map(|input| {
+            input
+                .outputs
+                .iter()
+                .map(|output| {
+                    output
+                        .check_visual_preview()
+                        .err()
+                        .map(|error| error.to_string())
+                })
+                .collect()
+        })
+        .collect();
+    let view =
+        json!({"id":id, "plan":&plan, "source_keys":source_keys, "visual_preview_reasons":reasons});
     session.preview = Some(plan);
     Ok(view)
 }
@@ -414,6 +439,7 @@ async fn preview(
 async fn estimate_size(
     id: u64,
     state: State<'_, SharedSession>,
+    reader: State<'_, tauri::async_runtime::Mutex<()>>,
 ) -> Result<compression_core::SizeEstimate, String> {
     let cancel = Arc::new(AtomicBool::new(false));
     let plan = state
@@ -421,6 +447,7 @@ async fn estimate_size(
         .unwrap()
         .begin_export(id, cancel.clone())
         .ok_or("Bitte die Vorschau neu erstellen.")?;
+    let _slot = reader.lock().await;
     let result = tauri::async_runtime::spawn_blocking(move || {
         let result = plan.estimate_size(&cancel);
         (plan, result)
@@ -439,6 +466,7 @@ async fn export(
     progress: Channel<Value>,
     actions: Option<Actions>,
     state: State<'_, SharedSession>,
+    reader: State<'_, tauri::async_runtime::Mutex<()>>,
     app: AppHandle,
 ) -> Result<ExportResult, Value> {
     let cancel = Arc::new(AtomicBool::new(false));
@@ -461,6 +489,7 @@ async fn export(
         json!({"output":plan.output_root}),
     );
     let worker = app.clone();
+    let _slot = reader.lock().await;
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
         let log = worker.state::<Log>();
         let output_root = plan.output_root.clone();
@@ -583,7 +612,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<SharedSession>();
-                let session = state.lock().unwrap();
+                let mut session = state.lock().unwrap();
+                session.visual.clear();
                 if let Some(listing) = &session.list_cancel {
                     listing.store(true, Ordering::Relaxed);
                 }
@@ -595,7 +625,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }
