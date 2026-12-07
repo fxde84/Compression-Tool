@@ -388,6 +388,15 @@ pub(crate) fn estimate_input_bytes(outputs: &[Plan]) -> u64 {
             weight = weight
                 .saturating_add(pixels(w, h).saturating_mul(target_bpp))
                 .saturating_add(scratch);
+            if let Some(limit) = plan.max_bytes
+                && plan.min_quality != plan.quality
+            {
+                // A fitting file stays in memory while the next quality is encoded.
+                let candidate = pixels(w, h)
+                    .saturating_mul(8)
+                    .saturating_add(estimate_read_bytes(plan.input_bytes as u64));
+                weight = weight.saturating_add(candidate.min(limit));
+            }
             if let Some(resize) = &plan.resize {
                 weight = weight.saturating_add(filter_scratch(
                     (plan.width, plan.height),

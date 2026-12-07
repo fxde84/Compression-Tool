@@ -23,6 +23,9 @@ interface PlanRow {
   destination: string;
   destination_exists: boolean;
   skip_if_larger?: boolean;
+  max_bytes?: number | null;
+  min_quality?: number | null;
+  quality?: number | null;
   width: number;
   height: number;
   resize?: {
@@ -79,6 +82,10 @@ interface ResultRow {
   size_change?: SizeChange;
   png_output?: { color_type: string; bit_depth: number };
   resize_result?: ResizeResult;
+  byte_limit?: {
+    max_bytes: number; min_quality: number; max_quality: number; tested: number;
+    smallest_bytes: number; smallest_quality: number; selected_quality?: number | null;
+  };
 }
 interface Original {
   source: string;
@@ -140,6 +147,7 @@ const actionNames: Record<OriginalAction, string> = {
 };
 const reasons: Record<string, string> = {
   destination_exists: "Ziel bereits belegt.",
+  byte_limit_unmet: "Keine getestete Qualitätsstufe hält das Dateigrößenlimit ein.",
   larger_than_original: "Ausgabe größer als das Original.",
   original_retained: "Ersatz verworfen. Original behalten.",
   incomplete_outputs: "Varianten unvollständig.",
@@ -647,6 +655,10 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
       if (p.operation === "copy_original") names.append(part("small", "Bytegleiche Originalkopie", "original-copy"));
       const presetLabel = pngPresets.get(p.preset);
       if (presetLabel) names.append(part("small", presetLabel, "png-preset"));
+      if (p.max_bytes != null) {
+        const range = p.min_quality === p.quality ? String(p.quality) : p.min_quality + "–" + p.quality;
+        names.append(part("small", "Limit " + bytes(p.max_bytes) + " · Qualität " + range, "byte-limit-plan"));
+      }
       if (p === first) names.append(part("small", "Geschätzter RAM je Quelle · " + mib(group.estimated_ram_bytes), "estimated-ram"));
       if (p.resize) {
         const filter = resamplingFilters.get(p.resize.settings.resampling);
@@ -826,6 +838,13 @@ function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
     if (row.reason === "larger_than_original" && row.output_bytes != null) {
       cell.append(part("div", "Verworfen · " + bytes(row.output_bytes), "size-candidate"));
     }
+  }
+  const search = row.byte_limit;
+  if (search) {
+    const outcome = search.selected_quality != null ? "Gewählte Qualität " + search.selected_quality
+      : "Kleinster Versuch " + bytes(search.smallest_bytes) + " bei Qualität " + search.smallest_quality;
+    const attempts = search.tested === 1 ? "1 Stufe geprüft" : search.tested + " Stufen geprüft";
+    cell.append(part("div", outcome + " · " + attempts, "byte-limit-result"));
   }
 }
 

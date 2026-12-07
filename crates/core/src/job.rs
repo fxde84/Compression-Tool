@@ -50,6 +50,10 @@ pub struct Output {
     pub copyright: Option<crate::CopyrightEdit>,
     #[serde(default)]
     pub copy_original: bool,
+    #[serde(default)]
+    pub max_bytes: Option<u64>,
+    #[serde(default)]
+    pub min_quality: Option<u8>,
 }
 
 pub(crate) struct BatchInput {
@@ -463,11 +467,24 @@ pub(crate) fn plan_inputs(
         if let Ok(ref source) = source {
             for (output, _) in &mut input.outputs {
                 if !output.copy_original && output.resize.is_none() {
-                    output.resize = ResizeSettings::for_conversion(
-                        &source.bytes,
-                        &output.destination,
-                        output.quality,
-                    );
+                    output.resize = if output.max_bytes.is_some() {
+                        let mut settings = ResizeSettings::original_size();
+                        // The native same-size WebP path retains these blocks.
+                        if crate::extension(&output.destination) == "webp"
+                            && source.bytes.starts_with(b"RIFF")
+                            && source.bytes.get(8..12) == Some(b"WEBP")
+                        {
+                            settings.metadata.exif = true;
+                            settings.metadata.xmp = true;
+                        }
+                        Some(settings)
+                    } else {
+                        ResizeSettings::for_conversion(
+                            &source.bytes,
+                            &output.destination,
+                            output.quality,
+                        )
+                    };
                 }
             }
         }
@@ -495,6 +512,8 @@ pub(crate) fn plan_inputs(
                 copyright: output.copyright.as_ref(),
                 allow_replacement: input.original_action == OriginalAction::Replace,
                 skip_if_larger: output.skip_if_larger,
+                max_bytes: output.max_bytes,
+                min_quality: output.min_quality,
                 path: &destination,
                 naming: naming.as_ref(),
             };
@@ -1040,6 +1059,8 @@ mod tests {
                     destination: "out/image.png".into(),
                     preset: None,
                     quality: None,
+                    max_bytes: None,
+                    min_quality: None,
                     resize: None,
                 }],
             }],

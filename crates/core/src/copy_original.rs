@@ -142,6 +142,10 @@ impl ImageInfo {
 }
 
 pub(super) fn prepare(source: &Source, target: Target<'_>) -> Result<Plan> {
+    ensure!(
+        target.max_bytes.is_none() && target.min_quality.is_none(),
+        "Originalkopie erlaubt kein Dateigrößenlimit"
+    );
     let path = source
         .archive_member
         .as_deref()
@@ -177,6 +181,8 @@ pub(super) fn prepare(source: &Source, target: Target<'_>) -> Result<Plan> {
     let (destination, destination_exists) = target.resolve(source, visible, visible, &values)?;
     Ok(Plan {
         schema_version: 1,
+        max_bytes: None,
+        min_quality: None,
         skip_if_larger: target.skip_if_larger,
         operation: Operation::CopyOriginal,
         source: source.path.clone(),

@@ -2,7 +2,7 @@
 
 Recherche vom 5. Dezember 2026 zum Projektstand `2938475`. Inzwischen sind die bytegleiche Masterkopie und die Dateinamen pro Variante im Windows-Editor umgesetzt. [Bedienung und Beispiel](../README.md#eigene-ausgabegrößen-im-rezepteditor)
 
-**Als nächste kleine Funktion empfiehlt sich „Original bytegleich mitliefern“.** Wer einen freigegebenen Master samt Ableitungen liefern muss, braucht dafür heute zwei Arbeitsschritte. Für gemischte Foto- und Grafikstapel bringen Bedingungen pro Ausgabe den größten zusätzlichen Nutzen. Das im [ersten Marktvergleich](marktvergleich.md) empfohlene feste Dateigrößenlimit bleibt für Upload-Portale wichtig.
+Seit dem 7. Dezember 2026 können JPEG- und WebP-Varianten eine feste Byteobergrenze einhalten. Als nächste Schritte aus der Recherche bleiben der visuelle Probeexport vor der Lieferung und Bedingungen je Ausgabe für gemischte Foto- und Grafikstapel offen. [Rezept mit Byteobergrenze](../examples/shopfoto-500kb.json)
 
 ## Drei Rezepte zum Ausprobieren
 

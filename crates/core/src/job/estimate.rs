@@ -113,6 +113,8 @@ fn comparable_output(left: &Plan, right: &Plan) -> bool {
         && left.copyright.as_ref().map(|c| &c.edit) == right.copyright.as_ref().map(|c| &c.edit)
         && !left.skip_if_larger
         && !right.skip_if_larger
+        && left.max_bytes.is_none()
+        && right.max_bytes.is_none()
         && !left.destination_exists
         && !right.destination_exists
 }
@@ -263,6 +265,36 @@ mod tests {
                 totals.change.delta_bytes
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn byte_limits_measure_written_bytes_and_disable_projection_for_untested_sources() -> Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("Quelle");
+        fs::create_dir(&folder)?;
+        for i in 0..4 {
+            fs::write(folder.join(format!("{i}.png")), IMAGE)?;
+        }
+        let recipe = serde_json::from_value(json!({"schema_version":1,"outputs":[
+            {"format":"webp", "max_bytes":100000, "quality":80, "resize":{"size":{"mode":"width","width":32}}},
+            {"format":"jpg", "max_bytes":1, "min_quality":75, "quality":75}
+        ]}))?;
+        let target = root.path().join("Export");
+        let cancelled = AtomicBool::new(false);
+        let plan = plan_recipe(recipe, &folder, &target, &cancelled)?.unwrap();
+        let estimate = plan.estimate_size(&cancelled)?;
+        assert!(estimate.sample_only);
+        assert_eq!((estimate.sampled_sources, estimate.total_sources), (3, 4));
+        assert!(estimate.totals.output_bytes > 0);
+        assert!(!target.exists());
+        let report = run_job(plan)?;
+        assert_eq!(
+            report.size_totals.output_bytes * 3,
+            estimate.totals.output_bytes * 4
+        );
+        assert_eq!(fs::read_dir(target)?.count(), 4);
         Ok(())
     }
 

@@ -19,6 +19,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 import copyright_cli
+import byte_limit
 import desktop_completion as completion
 import desktop_comparison as comparison
 from output_options_cli import check_report_sizes
@@ -344,6 +345,60 @@ def editor_dialog(page, app, button_id, path=None):
         expect(page.locator("#editor-file-status")).to_contain_text(path.name, timeout=15000)
         if button_id == "editor-open":
             expand_recipe_fields(page)
+
+
+def byte_limited_export(page, app, cli, root):
+    folder, archive = byte_limit.sources(root)
+    page.locator("#recipe").select_option("editor")
+    new_recipe(page)
+    variants = page.locator(".editor-variant")
+    settings = [("jpg", 6000), ("webp", 5500), ("jpg", 1)]
+    for i, (fmt, limit) in enumerate(settings):
+        if i:
+            add_variant(page)
+        row = variants.nth(i)
+        row.locator(".variant-format").select_option(fmt)
+        row.locator(".variant-folder").fill(f"Ausgabe-{i}")
+        row.locator(".variant-mode").select_option("width")
+        row.locator(".variant-width").fill("120")
+        row.locator(".variant-max-bytes").fill(str(limit))
+        row.locator(".variant-min-quality").fill("20")
+        row.locator(".variant-quality").fill("95")
+    path = root / "Upload.json"
+    editor_dialog(page, app, "editor-save", path)
+    saved = json.loads(path.read_bytes())
+    assert [v["max_bytes"] for v in saved["outputs"]] == [6000, 5500, 1]
+    new_recipe(page)
+    editor_dialog(page, app, "editor-open", path)
+    for i, (_, limit) in enumerate(settings):
+        expect(variants.nth(i).locator(".variant-max-bytes")).to_have_value(str(limit))
+        expect(variants.nth(i).locator(".variant-min-quality")).to_have_value("20")
+    for source, label in ((folder, "Ordner"), (archive, "ZIP")):
+        dest, reference = root / label, root / ("CLI-" + label)
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        preview(page)
+        expect(page.locator("#rows .byte-limit-plan")).to_have_count(3)
+        assert not dest.exists()
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("2 geschrieben", timeout=60000)
+        expect(page.locator("#summary")).to_contain_text("1 übersprungen")
+        args = ["--recipe", path, "--input", source, "--output", reference]
+        rows = invoke(cli, "run", *args)["outputs"]
+        details = page.locator("#rows .byte-limit-result")
+        expect(details).to_have_count(3)
+        for i, row in enumerate(rows):
+            expected = Path(row["plan"]["destination"])
+            actual = dest / expected.relative_to(reference)
+            if row["verified"]:
+                assert actual.read_bytes() == expected.read_bytes()
+                assert actual.stat().st_size <= settings[i][1]
+                expect(details.nth(i)).to_contain_text(str(row["byte_limit"]["selected_quality"]))
+            else:
+                assert row["reason"] == "byte_limit_unmet" and not actual.exists()
+                assert str(row["byte_limit"]["smallest_bytes"]) in re.sub(r"\D", "", details.nth(i).inner_text())
+    page.locator("#reset").click()
+    print("Dateigrößenlimit im Windows-Rezepteditor für Ordner und ZIP gegen die CLI geprüft.", flush=True)
 
 
 def editor_export(page, cli, recipe, source, dest, folders):
@@ -1773,6 +1828,7 @@ def main():
             copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
             if args.copy_original_only:
                 return
+            byte_limited_export(page, process, args.cli.resolve(), root / "Bytegrenzen")
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")
             mixed_resize_filters(page, process, args.cli.resolve(), root / "Skalierungsfilter")

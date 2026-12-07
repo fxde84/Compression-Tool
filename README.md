@@ -53,6 +53,12 @@ Wenn du mit einer anderen Vorlage weiterarbeitest, bleibt die vorherige ungespei
 - **Größere Ausgaben überspringen.** Die Einstellung gilt für das ganze Rezept und lässt sich je Variante ändern. Gleich große und kleinere Ausgaben werden gespeichert. Beim ZIP vergleicht die App mit der Größe des entpackten Bildes. Die Vorschau kennzeichnet die betroffenen Varianten. Bei einer übersprungenen Ausgabe nennt das Ergebnis die Größe der verworfenen Datei.
 - **Originaldateien.** Neue Rezepte behalten die Quellen. Bei „Ersetzen“ muss genau eine Variante auf den ursprünglichen Dateipfad zeigen. „Papierkorb“ und „Dauerhaft löschen“ setzen voraus, dass alle Varianten der jeweiligen Quelle erfolgreich geschrieben und geprüft wurden. ZIP-Einträge unterstützen ausschließlich „Behalten“. [Regeln für Originaldateien](docs/cli.md#umgang-mit-originaldateien)
 
+### JPEG oder WebP mit fester Dateigröße als Obergrenze
+
+Öffne in der Rezeptauswahl die gewünschte Variante und klappe **Dateiname, Ordner und Format** aus. Wähle JPEG oder WebP und trage im Feld **Dateigrößenlimit (Byte)** zum Beispiel `500000` für 500 kB ein. Mit **Mindestqualität** kannst du festlegen, wie weit die verlustbehaftete Kompression gehen darf. Die Qualitätswerte sind Einstellungen des jeweiligen Encoders.
+
+Der Export misst die fertig kodierten Dateien einschließlich der gewählten Metadaten. Passt ein Versuch, schreibt die App die höchste getestete Qualitätsstufe innerhalb des Limits. Passt keiner, überspringt sie die Ausgabe und zeigt die kleinste gemessene Dateigröße an. Die im Rezept gewählten Bildmaße gelten für alle Versuche. [Rezept für ein Shopfoto mit höchstens 500 kB](examples/shopfoto-500kb.json)
+
 ### Kleinste pixelgleiche PNG
 
 Wähle im Rezeptmenü **Kleinste pixelgleiche PNG**, um statische PNGs in Originalgröße zu optimieren. Die App probiert mehrere Kodierungen und übernimmt die kleinste geprüfte Datei. Auch die Farbwerte vollständig transparenter Pixel bleiben erhalten. Bei Logos mit wenigen Farben kann eine exakte Palette besonders viel Platz sparen.

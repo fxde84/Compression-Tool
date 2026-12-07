@@ -294,7 +294,9 @@
                 </select></label>
                 <label>Skalierungsfilter<select class="variant-filter"></select></label>
                 <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
-                <label>Qualität (verlustbehaftet)<input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
+                <label>Dateigrößenlimit (Byte)<input class="variant-max-bytes" type="number" min="1" max="9007199254740991" step="1" placeholder="Ohne Limit" /></label>
+                <label hidden>Mindestqualität<input class="variant-min-quality" type="number" min="0" max="100" step="1" /></label>
+                <label><span class="variant-quality-caption help-caption">Qualität (verlustbehaftet)</span><input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
                 <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
                   <option value="">Rezeptregel übernehmen</option>
                   <option value="true">Überspringen</option>

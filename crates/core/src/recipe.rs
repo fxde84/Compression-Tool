@@ -1,8 +1,8 @@
 mod file_info;
 
 use crate::{
-    JobPlan, Output, Preset, Resampling, ResizeSettings, Size, Source, check_destination,
-    extension, job, read_source_sized, source_from_reader,
+    JobPlan, Output, Preset, ResizeSettings, Source, check_destination, extension, job,
+    read_source_sized, source_from_reader,
 };
 use anyhow::{Context, Result, bail, ensure};
 use file_info::FileDates;
@@ -62,8 +62,20 @@ impl Recipe {
                         || (variant.format.is_none()
                             && variant.preset.is_none()
                             && variant.quality.is_none()
+                            && variant.max_bytes.is_none()
+                            && variant.min_quality.is_none()
                             && variant.resize.is_none()),
                     "Originalkopie erlaubt keine Format-, Preset-, Qualitäts- oder Größenänderung"
+                );
+                limit_qualities(
+                    variant.format.as_deref(),
+                    variant.max_bytes,
+                    variant.min_quality,
+                    variant.quality,
+                )?;
+                ensure!(
+                    variant.max_bytes.is_none() || !variant.preset.is_some_and(Preset::is_png_only),
+                    "Ein PNG-Preset kann kein Dateigrößenlimit für JPEG oder WebP verwenden"
                 );
                 if let Some(ext) = &variant.format {
                     ensure!(
@@ -239,6 +251,10 @@ pub struct Variant {
     /// Optional display name in the recipe editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_quality: Option<u8>,
 }
 
 impl Variant {
@@ -269,6 +285,39 @@ fn format_family(ext: &str) -> &str {
         "heif" => "heic",
         other => other,
     }
+}
+
+/// Validate a recipe before sources are known and resolve the range again for its actual format.
+pub(crate) fn limit_qualities(
+    format: Option<&str>,
+    max_bytes: Option<u64>,
+    min_quality: Option<u8>,
+    quality: Option<u8>,
+) -> Result<Option<(u8, u8)>> {
+    let Some(bytes) = max_bytes else {
+        ensure!(
+            min_quality.is_none(),
+            "Mindestqualität erfordert ein Dateigrößenlimit"
+        );
+        return Ok(None);
+    };
+    ensure!(
+        bytes > 0,
+        "Das Dateigrößenlimit muss mindestens 1 Byte betragen"
+    );
+    let format = format.map(format_family);
+    ensure!(
+        matches!(format, None | Some("jpg" | "webp")),
+        "Dateigrößenlimit erfordert eine JPEG- oder WebP-Ausgabe"
+    );
+    let floor = u8::from(format == Some("jpg"));
+    let min = min_quality.unwrap_or(floor);
+    let max = quality.unwrap_or(100);
+    ensure!(
+        min >= floor && min <= max && max <= 100,
+        "Mindest- und Höchstqualität müssen zwischen {floor} und 100 liegen, mit Mindestqualität ≤ Höchstqualität"
+    );
+    Ok(Some((min, max)))
 }
 
 fn valid_component(name: &str) -> Result<()> {
@@ -325,6 +374,8 @@ pub(crate) struct Target<'a> {
     pub allow_replacement: bool,
     pub naming: Option<&'a PackName>,
     pub skip_if_larger: bool,
+    pub max_bytes: Option<u64>,
+    pub min_quality: Option<u8>,
     pub copyright: Option<&'a crate::CopyrightEdit>,
 }
 
@@ -335,12 +386,16 @@ impl<'a> Target<'a> {
             allow_replacement: false,
             naming: None,
             skip_if_larger: false,
+            max_bytes: None,
+            min_quality: None,
             copyright: None,
         }
     }
     pub fn from_plan(plan: &'a crate::Plan) -> Self {
         Self {
             skip_if_larger: plan.skip_if_larger,
+            max_bytes: plan.max_bytes,
+            min_quality: plan.min_quality,
             copyright: plan.copyright.as_ref().map(|notice| &notice.edit),
             ..Self::plain(&plan.destination)
         }
@@ -1128,12 +1183,7 @@ fn plan_recipe_with_clock(
                 (source_format != target_format
                     && source_format != "jxl"
                     && !(source_format == "jpg" && target_format == "jxl"))
-                    .then_some(ResizeSettings {
-                        size: Size::Percent { percent: 100.0 },
-                        allow_upscale: false,
-                        resampling: Resampling::Nearest,
-                        metadata: Default::default(),
-                    })
+                    .then(ResizeSettings::original_size)
             });
             outputs.push((
                 Output {
@@ -1148,6 +1198,8 @@ fn plan_recipe_with_clock(
                     resize,
                     preset: variant.preset,
                     quality: variant.quality,
+                    max_bytes: variant.max_bytes,
+                    min_quality: variant.min_quality,
                 },
                 Some(naming),
             ));
@@ -1177,6 +1229,13 @@ mod tests {
             serde_json::json!({"format":"pdf"}),
             serde_json::json!({"format":"webp","preset":"smallest_pixel_exact"}),
             serde_json::json!({"quality":101}),
+            serde_json::json!({"format":"jpg","max_bytes":0}),
+            serde_json::json!({"format":"jpg","max_bytes":500_000,"min_quality":0}),
+            serde_json::json!({"format":"webp","max_bytes":500_000,"min_quality":76,"quality":75}),
+            serde_json::json!({"format":"webp","min_quality":75}),
+            serde_json::json!({"format":"png","max_bytes":500_000}),
+            serde_json::json!({"preset":"fast_rgba","max_bytes":500_000}),
+            serde_json::json!({"copy_original":true,"max_bytes":500_000}),
         ] {
             let recipe: Recipe = serde_json::from_value(
                 serde_json::json!({"schema_version":1,"outputs":[variant]}),

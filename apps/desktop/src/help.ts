@@ -79,7 +79,9 @@ export function addVariantHelp(section: HTMLElement) {
   field("preset", "Komprimierung", "Die Einstellung steuert den Rechenaufwand. Gründliche PNG-Verfahren probieren mehr Möglichkeiten aus und brauchen länger. Die RGBA-Modi bewahren den PNG-Farbtyp mit Rot, Grün, Blau und Alpha.");
   field("filter", "Skalierungsfilter", "Der Filter bestimmt, wie beim Ändern der Größe neue Pixel berechnet werden. Glatte Filter erzeugen weiche Übergänge. Lanczos erhält bei kleinen Symbolen mehr Kantendetails. Nächster Nachbar eignet sich für Pixelgrafik.");
   field("upscale", "Hochskalieren", "Aktiviere die Option, wenn ein Motiv für die gewünschte Ausgabe größer als seine Quelle werden darf. Beim Vergrößern werden zusätzliche Pixel berechnet.");
-  field("quality", "Qualität", "Ein Qualitätswert schaltet bei unterstützten Zielformaten die verlustbehaftete Kodierung ein. Kleinere Werte können kleinere Dateien ergeben und mehr Bilddetails kosten.");
+  field("max-bytes", "Dateigrößenlimit", "Gib die maximale Größe der fertigen JPEG- oder WebP-Datei in Byte ein. Für 500 kB gibst du 500000 ein. Das Limit aktiviert die verlustbehaftete Qualitätssuche bei den gewählten Bildmaßen. Bei „Wie Quelle“ müssen die Quellen JPEG oder WebP sein.");
+  field("min-quality", "Mindestqualität", "Die Suche darf bis zu diesem Wert heruntergehen. Leer verwendet für JPEG 1 und für WebP 0. Ist selbst der kleinste Versuch zu groß, zeigt das Ergebnis seine Größe an und überspringt die Ausgabe.");
+  field("quality", "Qualität", "Ein Qualitätswert schaltet bei unterstützten Zielformaten die verlustbehaftete Kodierung ein. Mit Dateigrößenlimit legt er die höchste erlaubte Qualität fest. Ein leeres Feld erlaubt dann Werte bis 100.");
   field("skip-if-larger", "Größenregel der Variante", "Lege für diese Variante fest, ob eine Ausgabe geschrieben wird, wenn sie mehr Byte als ihre Quelle benötigt. „Rezeptregel übernehmen“ verwendet die gemeinsame Einstellung.");
 }
 

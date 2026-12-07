@@ -4,7 +4,7 @@ use crate::{
     png_image, publish_or_skip, skipped, tiff_image, webp_image,
 };
 use crate::{Metadata, XmpConflictDetail, XmpOrientationConflict};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, create_srgb_mapper, images::Image,
     pixels::F32x4,
@@ -212,6 +212,15 @@ fn check_axis(value: u32) -> Result<()> {
 }
 
 impl ResizeSettings {
+    pub(crate) fn original_size() -> Self {
+        Self {
+            size: Size::Percent { percent: 100.0 },
+            allow_upscale: false,
+            resampling: Resampling::Nearest,
+            metadata: MetadataSettings::default(),
+        }
+    }
+
     /// Use the same geometry rules for memory admission and for the actual resize.
     pub(crate) fn estimated_dimensions(self, width: u32, height: u32) -> Option<(u32, u32)> {
         self.geometry(width, height, PixelType::U8x4, false)
@@ -238,12 +247,7 @@ impl ResizeSettings {
                 "tif" | "tiff" | "avif" | "heic" | "heif" | "jxl" | "gif"
             )
             || quality.is_some() && matches!(ext.as_str(), "jpg" | "jpeg" | "jpe"))
-        .then_some(Self {
-            size: Size::Percent { percent: 100.0 },
-            allow_upscale: false,
-            resampling: Resampling::Nearest,
-            metadata: MetadataSettings::default(),
-        })
+        .then(Self::original_size)
     }
 
     fn geometry(
@@ -559,6 +563,14 @@ impl ResizeSource {
         quality: Option<u8>,
         settings: ResizeSettings,
     ) -> Result<Plan> {
+        let ext = extension(target.path);
+        let range = crate::recipe::limit_qualities(
+            Some(&ext),
+            target.max_bytes,
+            target.min_quality,
+            quality,
+        )?;
+        let quality = range.map(|(_, max)| max).or(quality);
         let pixels = &self.image.pixels;
         let exif_orientation = self.source_orientation;
         // The decoded raster is shared across variants. Each target must account for the original text.
@@ -606,7 +618,6 @@ impl ResizeSource {
                 }
             );
         }
-        let ext = extension(&destination);
         ensure!(
             self.png.gamma.is_none() || ext == "png",
             "PNG mit eigenständigem gAMA-Wert benötigt beim Skalieren ein PNG-Ziel"
@@ -741,6 +752,8 @@ impl ResizeSource {
         Ok(Plan {
             copyright,
             skip_if_larger: target.skip_if_larger,
+            max_bytes: target.max_bytes,
+            min_quality: range.map(|(min, _)| min),
             schema_version: 1,
             operation,
             source: source.path.clone(),
@@ -821,6 +834,7 @@ impl ResizeSource {
         let (output_width, output_height) = geometry.output;
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
+        let mut byte_limit = None;
         let (bytes, output_format, codec, reason) = match plan.operation {
             Operation::ResizeToGifLossless | Operation::ResizeToGifLossy => {
                 let icc = self.icc.as_ref().map(|p| p.bytes.as_slice());
@@ -938,38 +952,59 @@ impl ResizeSource {
                 )?;
                 (bytes, "png", "oxipng", reason)
             }
-            Operation::ResizeToJpegLossy => {
-                let image = render()?;
-                let quality = plan.quality.expect("JPEG-Qualität");
-                let bytes = jpeg_image::encode_resized(
-                    &image.into_rgba8()?,
-                    quality,
-                    plan.preset,
-                    self.icc.as_ref(),
-                    &metadata,
-                )?;
-                (bytes, "jpeg", "libjpeg-turbo", "lossy_verified")
-            }
-            Operation::ResizeToWebpLossless | Operation::ResizeToWebpLossy => {
-                let image = render()?;
-                let mut image = image.into_rgba8()?;
+            Operation::ResizeToJpegLossy
+            | Operation::ResizeToWebpLossless
+            | Operation::ResizeToWebpLossy => {
+                let jpeg = plan.operation == Operation::ResizeToJpegLossy;
+                let mut image = render()?.into_rgba8()?;
                 image.metadata = metadata;
-                if let Some(profile) = &self.icc {
+                if !jpeg && let Some(profile) = &self.icc {
                     if profile.is_gray() {
                         profile.gray_to_webp_srgb(&mut image)?;
                     } else {
                         image.metadata.icc = Some(profile.bytes.clone());
                     }
                 }
-                let Candidate::Encoded(bytes) =
-                    webp_image::encode(&image, plan.preset, plan.quality, None)?
-                else {
-                    unreachable!("WebP-Ausgabe wird aus neuen Pixeln kodiert");
+                let encode = |quality: Option<u8>| {
+                    if jpeg {
+                        return jpeg_image::encode_resized(
+                            &image,
+                            quality.context("JPEG-Qualität fehlt")?,
+                            plan.preset,
+                            self.icc.as_ref(),
+                            &image.metadata,
+                        );
+                    }
+                    let Candidate::Encoded(bytes) =
+                        webp_image::encode(&image, plan.preset, quality, None)?
+                    else {
+                        unreachable!("WebP-Ausgabe wird aus neuen Pixeln kodiert");
+                    };
+                    Ok(bytes)
+                };
+                let bytes = if let Some(max_bytes) = plan.max_bytes {
+                    let (result, candidate) = crate::byte_limit::search(
+                        max_bytes,
+                        plan.min_quality.unwrap_or(u8::from(jpeg)),
+                        plan.quality.unwrap_or(100),
+                        |q| plan.finish_encoded(encode(Some(q))?),
+                    )?;
+                    let Some(candidate) = candidate else {
+                        return Ok(Report {
+                            reason: "byte_limit_unmet",
+                            byte_limit: Some(result),
+                            ..skipped(plan)
+                        });
+                    };
+                    byte_limit = Some(result);
+                    candidate
+                } else {
+                    encode(plan.quality)?
                 };
                 (
                     bytes,
-                    "webp",
-                    "libwebp",
+                    if jpeg { "jpeg" } else { "webp" },
+                    if jpeg { "libjpeg-turbo" } else { "libwebp" },
                     if plan.quality.is_some() {
                         "lossy_verified"
                     } else {
@@ -979,12 +1014,17 @@ impl ResizeSource {
             }
             _ => unreachable!("Unbekannte Operation für Größenänderung"),
         };
-        let bytes = plan.apply_copyright(&bytes)?;
+        let bytes = if byte_limit.is_some() {
+            bytes
+        } else {
+            plan.finish_encoded(bytes)?
+        };
         let png_output = crate::PngOutput::from_verified(plan.preset, &bytes)?;
         let output_bit_depth = png_output
             .as_ref()
             .map_or(self.image.depth() as u8, |p| p.bit_depth);
-        if let Some(report) = publish_or_skip(&plan, &bytes, &mut publication)? {
+        if let Some(mut report) = publish_or_skip(&plan, &bytes, &mut publication)? {
+            report.byte_limit = byte_limit;
             return Ok(report);
         }
         Ok(Report {
@@ -1020,6 +1060,7 @@ impl ResizeSource {
                     "lossless"
                 },
             }),
+            byte_limit,
             plan,
         })
     }

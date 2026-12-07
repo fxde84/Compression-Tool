@@ -215,6 +215,14 @@ Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
 
+### Verbindliche Dateigröße je JPEG- oder WebP-Ausgabe
+
+Das optionale Feld `max_bytes` legt eine positive Obergrenze in Byte fest. Für 500 kB sind das `500000`. Das Limit aktiviert die verlustbehaftete Neukodierung der Variante. `min_quality` begrenzt die Suche nach unten, `quality` nach oben. Ohne eigene Werte durchsucht die App bei JPEG den Bereich 1 bis 100 und bei WebP 0 bis 100. Stimmen beide Grenzen überein, prüft sie genau diese Stufe. Bei „Wie Quelle“ muss das tatsächliche Zielformat JPEG oder WebP sein. Größenmodus, Metadatenregeln und übrige Varianten lassen sich wie gewohnt wählen.
+
+Die Suche beginnt bei der höchsten erlaubten Qualität und grenzt den Bereich anhand der gemessenen Dateigrößen ein. Der Export übernimmt die fertigen Bytes der höchsten **getesteten** Stufe, die das Limit einschließlich Metadaten einhält. Ein Ergebnis exakt am Limit ist zulässig. Da die Dateilänge zwischen Qualitätsstufen schwanken kann, ist die Suche keine vollständige Prüfung aller Stufen.
+
+Im Bericht nennt `byte_limit` die Grenzen, die Anzahl der getesteten Stufen (`tested`), die kleinste gemessene Größe (`smallest_bytes`) mit zugehöriger Qualität und bei passendem Kandidaten `selected_quality`. Passt keiner, meldet die Zeile `status: "skipped"` und `reason: "byte_limit_unmet"`. Es entsteht für diese Variante keine Datei. Automatische Originalaktionen setzen weiterhin voraus, dass alle Varianten der Quelle geschrieben und geprüft wurden. [Beispielrezept](../examples/shopfoto-500kb.json)
+
 ### Bytegleiche Originaldatei mitliefern
 
 Eine Variante mit `copy_original: true` übernimmt alle Bytes des Quellbildes einschließlich der Metadaten. Bei ZIP-Quellen zählt der entpackte Eintrag. Den Zielordner und das Namensmuster kannst du frei wählen. Die Dateiendung folgt der Quelle. `name` je Variante hat Vorrang vor dem gemeinsamen Muster, ohne beide Angaben gilt `{name}`.

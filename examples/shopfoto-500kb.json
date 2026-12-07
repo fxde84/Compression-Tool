@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "outputs": [
+    {
+      "label": "Shopfoto",
+      "folder": "Shop",
+      "format": "jpg",
+      "max_bytes": 500000,
+      "min_quality": 75,
+      "resize": { "size": { "mode": "width", "width": 1600 } }
+    }
+  ]
+}

@@ -72,6 +72,10 @@ Ob der verbundene Server die Funktion anbietet, zeigt `get_capabilities` unter `
 
 Nach einer getrennten Verbindung beim bekannten Dateipfad weiterlesen. Ist nur die Job-ID bekannt, im Berichtsordner nach `<Job-ID>-*.json` suchen. MCP-Job-IDs und Seitenabrufe gehören zur ursprünglichen Sitzung. Wenn das Speichern fehlschlägt, steht die Ursache unter `report_file_error`. Der Exportstatus beschreibt weiterhin das Bildergebnis. Der Bericht lässt sich in der laufenden Sitzung weiter abrufen. [Nachmessung am Comic-Look-Fall](mcp-bericht-comic-look.md)
 
+## Dateigrößenlimit im Stapelplan
+
+Bei JPEG- und WebP-Ausgaben mit Größenlimit übergibt `plan_job` die Rezeptfelder `max_bytes`, optional `min_quality` und `quality`, an den gemeinsamen Bildkern. Der fertige Bericht enthält das gemessene Suchergebnis je bearbeiteter Variante unter `byte_limit`. [Felder und Verhalten bei überschrittenem Limit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe)
+
 ## Ressourcen im Stapelplan
 
 Bei jedem neuen Stapel zeigt `plan.performance` das wirksame Threadlimit, das RAM-Budget in Bytes und die geschätzte Anzahl gleichzeitig verarbeiteter Eingaben. `plan.inputs[].estimated_ram_bytes` gibt die Schätzung für jede einzelne Quelle an. Beispielsweise begrenzen `"threads": 8` und `"ram_mib": 4096` als Argumente von `plan_job` diesen Auftrag. Ohne Angaben verwendet der Server die automatische Ermittlung und etwaige lokal gesetzte Umgebungsgrenzen. Die Grenzen des bestätigten Plans gelten beim späteren `run_job`. [Felder und Verhalten des Bildkerns](cli.md#parallelverarbeitung-und-ram-budget)

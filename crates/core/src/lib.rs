@@ -1,4 +1,6 @@
 mod avif_image;
+mod byte_limit;
+pub use byte_limit::ByteLimitReport;
 mod capabilities;
 pub use capabilities::capabilities;
 mod comparison;
@@ -169,6 +171,10 @@ pub struct Plan {
     pub resize: Option<Resize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copyright: Option<PlannedCopyright>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_quality: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +193,13 @@ impl Plan {
             return Ok(copyright::apply(bytes, &notice.change)?.into());
         }
         Ok(bytes.into())
+    }
+
+    fn finish_encoded(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
+        Ok(match self.apply_copyright(&bytes)? {
+            std::borrow::Cow::Borrowed(_) => bytes,
+            std::borrow::Cow::Owned(updated) => updated,
+        })
     }
 }
 
@@ -366,6 +379,10 @@ fn prepare_original(
     preset: Preset,
     quality: Option<u8>,
 ) -> Result<(Plan, Reference)> {
+    ensure!(
+        target.max_bytes.is_none() && target.min_quality.is_none(),
+        "Dateigrößenlimit benötigt eine geplante JPEG- oder WebP-Neukodierung"
+    );
     let destination = target.path;
     if let Some(settings) = ResizeSettings::for_conversion(&source.bytes, destination, quality) {
         let image = resize::ResizeSource::read(source)?;
@@ -552,6 +569,8 @@ fn prepare_original(
     )?;
     let plan = Plan {
         skip_if_larger: target.skip_if_larger,
+        max_bytes: None,
+        min_quality: None,
         schema_version: 1,
         operation,
         source: source.path.clone(),
@@ -696,6 +715,8 @@ pub struct Report {
     pub resize_result: Option<resize::ResizeResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compression: Option<resize::Compression>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub byte_limit: Option<ByteLimitReport>,
 }
 
 fn skipped(plan: Plan) -> Report {
@@ -714,6 +735,7 @@ fn skipped(plan: Plan) -> Report {
         png_output: None,
         resize_result: None,
         compression: None,
+        byte_limit: None,
     }
 }
 
@@ -854,6 +876,7 @@ fn run_original(
         png_output,
         resize_result: None,
         compression: None,
+        byte_limit: None,
         plan,
     })
 }
