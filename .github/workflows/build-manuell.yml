@@ -1,5 +1,5 @@
-name: Bildkern und CLI
-on: [push, pull_request]
+name: Build und Abnahme
+on: workflow_dispatch
 
 permissions:
   contents: read
