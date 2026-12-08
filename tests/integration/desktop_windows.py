@@ -1982,19 +1982,82 @@ def large_png(page, app, root):
     page.locator("#preview").click()
     expect(page.locator("#run")).to_be_enabled(timeout=120000)
     expect(page.locator("#rows tr td:nth-child(2)")).to_have_text(f"{WIDTH} × {HEIGHT}")
-    def check_comparison(button):
-        button.click()
+    # Hold the real measurement until both canvases show the verified source pixels.
+    # This proves early display even on a fast test machine, without timing thresholds.
+    page.evaluate("""() => {
+        const fetch = window.fetch;
+        window.restorePreviewFetch = () => { window.fetch = fetch; };
+        window.previewMeasurements = 0;
+        window.fetch = async (...args) => {
+            const url = new URL(args[0], location.href);
+            if (url.pathname === '/measure_preview_variant') {
+                window.previewMeasurements++;
+                if (window.previewMeasurements === 1) {
+                    await new Promise(resolve => { window.continuePreviewMeasurement = resolve; });
+                }
+            }
+            return fetch.apply(window, args);
+        };
+    }""")
+    status = page.locator("#compare-status")
+    after_bytes = page.locator("#compare-after-bytes")
+    trial = page.locator("#rows .trial-open")
+
+    def check_pixels():
         expect(page.locator("#compare-images")).to_be_visible(timeout=180000)
         for side in ("before", "after"):
             canvas = page.locator(f"#compare-{side}")
             assert canvas.evaluate("c => [c.width, c.height]") == [WIDTH, HEIGHT]
             assert canvas.evaluate("c => [...c.getContext('2d').getImageData(1, 0, 1, 1).data]") == [111, 21, 64, 255]
-        size = page.locator("#compare-after-bytes").inner_text()
+
+    def check_comparison(button):
+        button.click()
+        expect(status).to_have_attribute("data-state", "ready", timeout=180000)
+        check_pixels()
+        size = after_bytes.inner_text()
         page.locator("#compare-close").click()
         return size
 
-    expected_bytes = check_comparison(page.locator("#rows .trial-open"))
+    trial.click()
+    expect(status).to_have_attribute("data-state", "measuring", timeout=180000)
+    check_pixels()
+    expect(after_bytes).to_have_text("")
+    page.wait_for_function("() => typeof window.continuePreviewMeasurement === 'function'")
+    page.evaluate("() => window.continuePreviewMeasurement()")
+    expect(status).to_have_attribute("data-state", "ready", timeout=180000)
+    expected_bytes = after_bytes.inner_text()
+    page.locator("#compare-close").click()
+    assert check_comparison(trial) == expected_bytes
+    assert page.evaluate("window.previewMeasurements") == 1
     assert not target.exists()
+
+    # A cached length must not mask a newly occupied destination or changed source.
+    target.mkdir()
+    occupied = target / source.name
+    occupied.write_bytes(b"belegt")
+    trial.click()
+    expect(status).to_have_attribute("data-state", "skipped")
+    expect(page.locator("#compare-images")).to_be_hidden()
+    page.locator("#compare-close").click()
+    assert occupied.read_bytes() == b"belegt"
+    occupied.unlink()
+    original = source.read_bytes()
+    source.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    trial.click()
+    expect(status).to_have_attribute("data-state", "error")
+    expect(page.locator("#compare-images")).to_be_hidden()
+    page.locator("#compare-close").click()
+    source.write_bytes(original)
+    assert page.evaluate("window.previewMeasurements") == 1
+
+    # A newly planned job starts a fresh measurement, even with the same input pixels.
+    target = root / "Neuer Export"
+    page.locator("#output").fill(str(target))
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled(timeout=120000)
+    assert check_comparison(trial) == expected_bytes
+    assert page.evaluate("window.previewMeasurements") == 2
+    page.evaluate("() => window.restorePreviewFetch()")
     page.locator("#run").click()
     expect(page.locator("#summary")).to_contain_text("1 geschrieben", timeout=180000)
     written, = target.rglob("*.png")
@@ -2105,6 +2168,7 @@ def main():
             check_context_help(page)
             if args.large_png_only:
                 large_png(page, process, root / "Großes PNG")
+                comparison.large_transformed(page, args.cli.resolve(), root / "Große Variante", configure=configure)
                 return
             if args.png_only:
                 pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")

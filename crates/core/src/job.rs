@@ -19,7 +19,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod estimate;
 pub use estimate::SizeEstimate;
 mod preview;
-pub use preview::{PreviewImages, VariantPreview};
+pub use preview::{
+    DeferredPreview, PreviewImages, PreviewMeasurement, PreviewStart, VariantPreview,
+};
 pub(crate) mod scheduler;
 pub(crate) mod series_crop;
 use scheduler::{JobUsage, Reservation};

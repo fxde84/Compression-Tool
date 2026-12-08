@@ -34,8 +34,209 @@ pub enum VariantPreview {
     },
 }
 
+/// Start a source-first trial, or use the sequential trial if simultaneous drawing
+/// and encoding would exceed the available memory.
+pub enum PreviewStart {
+    Complete(VariantPreview),
+    Source(Box<DeferredPreview>),
+}
+
+pub enum PreviewMeasurement {
+    Ready {
+        output_bytes: usize,
+        after: Option<Vec<u8>>,
+        byte_limit: Option<ByteLimitReport>,
+    },
+    Skipped {
+        reason: String,
+        byte_limit: Option<ByteLimitReport>,
+    },
+}
+
+pub struct DeferredPreview {
+    source: crate::Source,
+    plan: Plan,
+    replacing: bool,
+    pub options: PerformanceOptions,
+    pub same_pixels: bool,
+    pub display_ram_bytes: u64,
+    reserved: u64,
+}
+
+impl DeferredPreview {
+    pub fn bytes(&self) -> &[u8] {
+        &self.source.bytes
+    }
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.source.bytes
+    }
+
+    /// The encoder works from the very same SHA-verified source as the visible original.
+    pub fn measure(
+        self,
+        cached: Option<usize>,
+        cancelled: &AtomicBool,
+    ) -> Result<PreviewMeasurement> {
+        scheduler::check_entry()?;
+        ensure!(
+            !cancelled.load(Ordering::Acquire),
+            "Bildvorschau abgebrochen."
+        );
+        let occupied = || PreviewMeasurement::Skipped {
+            reason: skipped_message(&crate::skipped(self.plan.clone())),
+            byte_limit: None,
+        };
+        if !self.replacing && crate::entry_exists(&self.plan.destination)? {
+            return Ok(occupied());
+        }
+        if self.same_pixels
+            && let Some(size) = cached
+        {
+            return Ok(PreviewMeasurement::Ready {
+                output_bytes: size,
+                after: None,
+                byte_limit: None,
+            });
+        }
+        let limits = PerformanceLimits::for_plan(self.options)?;
+        limits.check_input(self.reserved)?;
+        let _slot = Reservation::acquire(&limits, self.reserved, cancelled, None)
+            .context("Bildvorschau abgebrochen.")?;
+        let resize = self
+            .plan
+            .resize
+            .as_ref()
+            .map(|_| ResizeSource::read(&self.source))
+            .transpose()?;
+        let mut after = (!self.same_pixels).then(Vec::new);
+        let report = encode_planned_output(
+            &self.source,
+            resize.as_ref(),
+            &self.plan,
+            Publication::Preview {
+                replacing: self.replacing,
+                image: after.as_mut(),
+            },
+        )?;
+        if !report.verified {
+            return Ok(PreviewMeasurement::Skipped {
+                reason: skipped_message(&report),
+                byte_limit: report.byte_limit,
+            });
+        }
+        if !self.replacing && crate::entry_exists(&self.plan.destination)? {
+            return Ok(occupied());
+        }
+        let output_bytes = report
+            .output_bytes
+            .context("Größe der gemessenen Ausgabe fehlt")?;
+        ensure!(
+            after.as_ref().is_none_or(|v| v.len() == output_bytes),
+            "Ausgabegröße der Bildvorschau ist inkonsistent."
+        );
+        Ok(PreviewMeasurement::Ready {
+            output_bytes,
+            after,
+            byte_limit: report.byte_limit,
+        })
+    }
+}
+
 impl Plan {
-    fn visual_display_memory(&self, budget: u64) -> Result<DisplayMemory> {
+    /// Opening a large image only needs a read slot. If a previous encoder is still
+    /// finishing, the next original can appear as soon as the shared budget allows it.
+    pub fn start_visual_preview(
+        &self,
+        action: OriginalAction,
+        options: PerformanceOptions,
+        cached_size: bool,
+        cancelled: &AtomicBool,
+    ) -> Result<Option<PreviewStart>> {
+        let path = self
+            .archive_member
+            .as_deref()
+            .map(Path::new)
+            .unwrap_or(&self.source);
+        if u64::from(self.width) * u64::from(self.height) < 8_000_000
+            || !matches!(
+                extension(path).as_str(),
+                "png" | "jpg" | "jpeg" | "jpe" | "webp"
+            )
+            || self.operation == Operation::CopyOriginal
+        {
+            return Ok(None);
+        }
+        scheduler::check_entry()?;
+        let limits = PerformanceLimits::for_plan(options)?;
+        let same_pixels = self.operation == Operation::OptimizePngLossless
+            && self.resize.is_none()
+            && self
+                .copyright
+                .as_ref()
+                .is_none_or(|notice| notice.change.action == crate::CopyrightAction::Unchanged);
+        let display_ram_bytes = DisplayMemory::surface_bytes(&self.visual_rasters()?);
+        let plans = std::slice::from_ref(self);
+        let encode_bytes = performance::estimate_input_bytes(plans);
+        let reserved = encode_bytes.saturating_add(display_ram_bytes);
+        let admission = if same_pixels && cached_size {
+            display_ram_bytes
+        } else {
+            reserved
+        };
+        if admission > limits.ram_budget_bytes {
+            return Ok(None);
+        }
+        let _slot = Reservation::acquire(&limits, display_ram_bytes, cancelled, None)
+            .context("Bildvorschau abgebrochen.")?;
+        let source = self.read_preview_source()?;
+        comparison::check_container(&source.bytes, true)?;
+        ensure!(
+            performance::estimate_execution_bytes(&source.bytes, plans)? <= encode_bytes,
+            "RAM-Schätzung passt nicht zur Quelle. Auftrag neu planen."
+        );
+        ensure!(
+            !source.bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                || source.bytes.get(24) != Some(&16)
+                || self.bit_depth > 8,
+            "PNG-Bittiefe stimmt nicht mit dem Bildkopf überein. Auftrag neu planen"
+        );
+        let replacing = action == OriginalAction::Replace && self.source == self.destination;
+        let (_, exists) = crate::check_destination(&self.source, &self.destination, replacing)?;
+        ensure!(
+            !self.destination_exists || exists,
+            "Ziel wurde entfernt. Auftrag neu planen"
+        );
+        if exists && !replacing {
+            return Ok(Some(PreviewStart::Complete(VariantPreview::Skipped {
+                reason: skipped_message(&crate::skipped(self.clone())),
+                byte_limit: None,
+            })));
+        }
+        Ok(Some(PreviewStart::Source(Box::new(DeferredPreview {
+            source,
+            plan: self.clone(),
+            replacing,
+            options,
+            same_pixels,
+            display_ram_bytes,
+            reserved,
+        }))))
+    }
+
+    fn read_preview_source(&self) -> Result<crate::Source> {
+        let source = SourceReader::default().read_sized(
+            &self.source,
+            self.archive_member.as_deref(),
+            Some(self.input_bytes),
+        )?;
+        ensure!(
+            source.sha256 == self.source_sha256,
+            "Quelle geändert. Auftrag neu planen."
+        );
+        Ok(source)
+    }
+
+    fn visual_rasters(&self) -> Result<[DisplayRaster; 2]> {
         let source = self
             .archive_member
             .as_deref()
@@ -85,7 +286,11 @@ impl Plan {
         };
         let after = DisplayRaster::new(&self.destination, max_length, w, h, output_depth)
             .map_err(anyhow::Error::msg)?;
-        Ok(DisplayMemory::new(&[before, after], budget))
+        Ok([before, after])
+    }
+
+    fn visual_display_memory(&self, budget: u64) -> Result<DisplayMemory> {
+        Ok(DisplayMemory::new(&self.visual_rasters()?, budget))
     }
 
     pub fn check_visual_preview(&self) -> Result<()> {
@@ -125,15 +330,7 @@ impl Plan {
         limits.check_input(reserved)?;
         let _slot = Reservation::acquire(&limits, reserved, cancelled, None)
             .context("Bildvorschau abgebrochen.")?;
-        let source = SourceReader::default().read_sized(
-            &self.source,
-            self.archive_member.as_deref(),
-            Some(self.input_bytes),
-        )?;
-        ensure!(
-            source.sha256 == self.source_sha256,
-            "Quelle geändert. Auftrag neu planen."
-        );
+        let source = self.read_preview_source()?;
         ensure!(
             performance::estimate_execution_bytes(&source.bytes, plans)? <= reserved,
             "RAM-Schätzung passt nicht zur Quelle. Auftrag neu planen."
@@ -228,6 +425,60 @@ mod tests {
     use std::fs;
 
     const IMAGE: &[u8] = include_bytes!("../../../../tests/fixtures/avif-astronaut.png");
+
+    #[test]
+    fn deferred_size_and_render_match_the_real_trial_and_check_new_destinations() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        fs::write(root.path().join("Quelle.png"), IMAGE)?;
+        let job = serde_json::from_value(json!({"schema_version":1,"inputs":[
+            {"source":"Quelle.png","outputs":[{"destination":"Groß.png"},
+              {"destination":"Klein.jpg","quality":82,"resize":{"size":{"mode":"width","width":24}}}]}
+        ]}))?;
+        let job = plan_job(job, root.path())?;
+        let cancelled = AtomicBool::new(false);
+        for plan in &job.inputs[0].outputs {
+            let native = plan.operation == Operation::OptimizePngLossless;
+            let make_trial = || -> Result<DeferredPreview> {
+                Ok(DeferredPreview {
+                    source: plan.read_preview_source()?,
+                    plan: plan.clone(),
+                    replacing: false,
+                    options: job.performance_options,
+                    same_pixels: native,
+                    display_ram_bytes: 0,
+                    reserved: performance::estimate_input_bytes(std::slice::from_ref(plan)),
+                })
+            };
+            let VariantPreview::Ready(sequential) =
+                plan.preview_images(OriginalAction::Keep, job.performance_options, &cancelled)?
+            else {
+                anyhow::bail!("Variante fehlt")
+            };
+            // A different transform always computes its own verified bytes, even with a cached number.
+            let cached = (!native).then_some(1);
+            let PreviewMeasurement::Ready {
+                output_bytes,
+                after,
+                ..
+            } = make_trial()?.measure(cached, &cancelled)?
+            else {
+                anyhow::bail!("Vorgezogene Vorschau fehlt")
+            };
+            assert_eq!(output_bytes, sequential.output_bytes);
+            if native {
+                assert!(after.is_none());
+            } else {
+                assert_eq!(after.as_deref(), Some(sequential.after.as_slice()));
+            }
+            let pending = make_trial()?;
+            fs::write(&plan.destination, b"belegt")?;
+            assert!(matches!(
+                pending.measure(Some(output_bytes), &cancelled)?,
+                PreviewMeasurement::Skipped { .. }
+            ));
+        }
+        Ok(())
+    }
 
     #[test]
     fn previews_only_selected_output_and_matches_final_containers() -> Result<()> {

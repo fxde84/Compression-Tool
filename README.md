@@ -64,6 +64,8 @@ Große PNGs lassen sich bei ausreichendem Arbeitsspeicher in Originalgröße ver
 
 Klicke auf **Vorschau erstellen** und dann rechts unter **Exportvorschau** bei der gewünschten Datei und Variante auf **Bildvorschau**. Die App kodiert diese eine Variante im Arbeitsspeicher. Links siehst du das Original, rechts die Variante mit den aktuellen Rezepteinstellungen. Bei beiden stehen die Maße und die genaue Dateigröße in Byte, einschließlich der eingebetteten Metadaten. Die Differenz zeigt auch, wenn die Variante größer wird.
 
+Bei großen PNGs ab acht Megapixeln, die du in Originalgröße verlustfrei optimierst, kannst du beide Bilder prüfen und zoomen, während die App die genaue Dateigröße berechnet. Dafür prüft sie die Quelldatei und verwendet ihre Pixel für beide Ansichten. Der Größenvergleich erscheint, sobald der Encoder die Messung abgeschlossen hat. Öffnest du dieselbe Variante im selben Plan erneut, kann die App den letzten Messwert nach erneuter Prüfung übernehmen. Bei einer großen PNG-, JPEG- oder WebP-Quelle mit Größenänderung oder Formatwechsel erscheint zuerst das Original. Rechts siehst du die Variante, sobald ihre tatsächlichen Ausgabedaten vorliegen. Für die gleichzeitige Anzeige und Berechnung muss das RAM-Budget ausreichen.
+
 Mit **Ganzes Bild einpassen** siehst du das ganze Motiv. Für Details kannst du auf **1:1** oder eine Vergrößerung wechseln. Ist eine feste Byteobergrenze unerreichbar, zeigt die App die kleinste getestete Dateigröße und die zugehörige Qualität. Du kannst den Dialog schließen, das Rezept ändern und erneut **Vorschau erstellen**. Erst **Export starten** schreibt die Ausgaben und führt gewählte Aktionen an Originaldateien aus.
 
 ### Original und Export ansehen

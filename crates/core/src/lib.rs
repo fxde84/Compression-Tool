@@ -42,10 +42,10 @@ pub use xmp::report::{
 
 pub use copyright::{CopyrightAction, CopyrightChange, CopyrightEdit, CopyrightMode};
 pub use job::{
-    BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, OmittedVariant, Output,
-    OutputReport, PlanningFailures, PreviewImages, SizeEstimate, SizeTotals, VariantPreview,
-    plan_job, plan_job_cancellable, run_job, run_job_with_diagnostics, run_job_with_output_digests,
-    run_job_with_progress,
+    BlockedOutput, DeferredPreview, Input, InputPlan, Job, JobPlan, JobProgress, JobReport,
+    OmittedVariant, Output, OutputReport, PlanningFailures, PreviewImages, PreviewMeasurement,
+    PreviewStart, SizeEstimate, SizeTotals, VariantPreview, plan_job, plan_job_cancellable,
+    run_job, run_job_with_diagnostics, run_job_with_output_digests, run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;

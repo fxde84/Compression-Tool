@@ -225,15 +225,19 @@ pub(crate) struct DisplayMemory {
 impl DisplayMemory {
     pub(crate) fn new(rasters: &[DisplayRaster], budget: u64) -> Self {
         let required = if rasters.iter().any(|r| r.pixels_bytes > MAX_BYTES as u64) {
-            rasters.iter().fold(0u64, |total, r| {
-                total
-                    .saturating_add(performance::estimate_read_bytes(r.file_bytes))
-                    .saturating_add(r.pixels_bytes.saturating_mul(2))
-            })
+            Self::surface_bytes(rasters)
         } else {
             0
         };
         Self { required, budget }
+    }
+
+    pub(crate) fn surface_bytes(rasters: &[DisplayRaster]) -> u64 {
+        rasters.iter().fold(0u64, |total, r| {
+            total
+                .saturating_add(performance::estimate_read_bytes(r.file_bytes))
+                .saturating_add(r.pixels_bytes.saturating_mul(2))
+        })
     }
 
     pub(crate) fn check_available(self) -> Result<()> {

@@ -1,5 +1,8 @@
 use super::{ComparisonSide, SharedSession};
-use compression_core::{PerformanceLimits, PerformanceOptions, VariantPreview};
+use compression_core::{
+    DeferredPreview, PerformanceLimits, PerformanceOptions, PreviewMeasurement, PreviewStart,
+    VariantPreview,
+};
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
@@ -16,12 +19,22 @@ struct PendingImages {
     options: PerformanceOptions,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct VariantKey {
+    id: u64,
+    input: usize,
+    output: usize,
+}
+
 #[derive(Default)]
 pub(super) struct VisualPreview {
     request: u64,
     cancel: Option<Arc<AtomicBool>>,
     // Both sides are moved to IPC exactly once. Closing drops any unread side.
     images: Option<PendingImages>,
+    measurement: Option<(VariantKey, Box<DeferredPreview>)>,
+    // Only the exact byte count survives closing, never a bitmap or container.
+    last_size: Option<(VariantKey, usize)>,
 }
 
 impl VisualPreview {
@@ -30,11 +43,13 @@ impl VisualPreview {
             cancel.store(true, Ordering::Relaxed);
         }
         self.images = None;
+        self.measurement = None;
     }
 
     pub(super) fn reset(&mut self) {
         self.clear();
         self.request = 0;
+        self.last_size = None;
     }
 
     fn begin(&mut self, request: u64) -> Result<Arc<AtomicBool>, String> {
@@ -78,7 +93,7 @@ impl VisualPreview {
         }
         let bytes = std::mem::take(&mut images.sides[index]);
         if images.sides.iter().all(Vec::is_empty) {
-            self.clear();
+            self.images = None;
         }
         Ok(bytes)
     }
@@ -93,19 +108,24 @@ pub(super) async fn preview_variant(
     state: State<'_, SharedSession>,
     reader: State<'_, tauri::async_runtime::Mutex<()>>,
 ) -> Result<Value, String> {
-    let cancel = {
+    let key = VariantKey {
+        id,
+        input: input_index,
+        output: output_index,
+    };
+    let (cancel, cached_size) = {
         let mut session = state.lock().unwrap();
         if session.id != id || session.preview.is_none() {
             return Err(STALE.into());
         }
-        session.visual.begin(request)?
+        let cancel = session.visual.begin(request)?;
+        let cached = session
+            .visual
+            .last_size
+            .filter(|(k, _)| *k == key)
+            .map(|(_, size)| size);
+        (cancel, cached)
     };
-    // The full probe can allocate codec-sized buffers. Serialize it with other
-    // probes, planning, estimates and exports, and discard obsolete queued work.
-    let _slot = reader.lock().await;
-    if cancel.load(Ordering::Relaxed) {
-        return Err(STALE.into());
-    }
     let (output, action, options) = {
         let session = state.lock().unwrap();
         let plan = session
@@ -129,17 +149,64 @@ pub(super) async fn preview_variant(
     };
     let before_bytes = output.input_bytes;
     let worker_cancel = cancel.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        output.preview_images(action, options, &worker_cancel)
+    let early_plan = output.clone();
+    let early = tauri::async_runtime::spawn_blocking(move || {
+        early_plan.start_visual_preview(action, options, cached_size.is_some(), &worker_cancel)
     })
     .await
     .map_err(|error| error.to_string())?;
+    let result = match early {
+        Ok(None) => {
+            let _slot = reader.lock().await;
+            if cancel.load(Ordering::Relaxed) {
+                return Err(STALE.into());
+            }
+            let worker_cancel = cancel.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                output
+                    .preview_images(action, options, &worker_cancel)
+                    .map(PreviewStart::Complete)
+            })
+            .await
+            .map_err(|error| error.to_string())?
+        }
+        Ok(Some(early)) => Ok(early),
+        Err(error) => Err(error),
+    };
     let mut session = state.lock().unwrap();
     if cancel.load(Ordering::Relaxed) {
         return Err(STALE.into());
     }
     match result {
-        Ok(VariantPreview::Ready(images)) => {
+        Ok(PreviewStart::Source(probe)) => {
+            let display_ram_bytes = probe.display_ram_bytes;
+            let status = if probe.same_pixels {
+                "measuring"
+            } else {
+                "rendering"
+            };
+            let mut response = json!({"status":status, "before_bytes":before_bytes});
+            let available_size = session
+                .visual
+                .last_size
+                .filter(|(k, _)| *k == key && probe.same_pixels);
+            let bytes = if let Some((_, size)) = available_size {
+                response["after_bytes"] = json!(size);
+                probe.into_bytes()
+            } else {
+                // Both the encoder and the IPC response need the verified source.
+                let bytes = probe.bytes().to_vec();
+                session.visual.measurement = Some((key, probe));
+                bytes
+            };
+            session.visual.images = Some(PendingImages {
+                sides: [bytes, Vec::new()],
+                display_ram_bytes,
+                options,
+            });
+            Ok(response)
+        }
+        Ok(PreviewStart::Complete(VariantPreview::Ready(images))) => {
             let response = json!({
                 "status": "ready", "before_bytes": before_bytes,
                 "after_bytes": images.output_bytes, "byte_limit": images.byte_limit
@@ -151,13 +218,101 @@ pub(super) async fn preview_variant(
             });
             Ok(response)
         }
-        Ok(VariantPreview::Skipped { reason, byte_limit }) => {
+        Ok(PreviewStart::Complete(VariantPreview::Skipped { reason, byte_limit })) => {
             session.visual.clear();
             Ok(json!({"status": "skipped", "reason": reason, "byte_limit": byte_limit}))
         }
         Err(error) => {
             session.visual.clear();
             Err(format!("{error:#}"))
+        }
+    }
+}
+
+#[tauri::command]
+pub(super) async fn measure_preview_variant(
+    id: u64,
+    request: u64,
+    input_index: usize,
+    output_index: usize,
+    state: State<'_, SharedSession>,
+    reader: State<'_, tauri::async_runtime::Mutex<()>>,
+) -> Result<Value, String> {
+    let key = VariantKey {
+        id,
+        input: input_index,
+        output: output_index,
+    };
+    let _slot = reader.lock().await;
+    let (probe, cancel, cached) = {
+        let mut session = state.lock().unwrap();
+        if session.id != id
+            || session.visual.request != request
+            || !session
+                .visual
+                .measurement
+                .as_ref()
+                .is_some_and(|(k, _)| *k == key)
+        {
+            return Err(STALE.into());
+        }
+        let cancel = session.visual.cancel.clone().ok_or(STALE)?;
+        let cached = session
+            .visual
+            .last_size
+            .filter(|(k, _)| *k == key)
+            .map(|(_, size)| size);
+        (
+            session.visual.measurement.take().ok_or(STALE)?.1,
+            cancel,
+            cached,
+        )
+    };
+    let before_bytes = probe.bytes().len();
+    let worker_cancel = cancel.clone();
+    let display_ram_bytes = probe.display_ram_bytes;
+    let options = probe.options;
+    let measured =
+        tauri::async_runtime::spawn_blocking(move || probe.measure(cached, &worker_cancel))
+            .await
+            .map_err(|error| error.to_string())?;
+    let mut session = state.lock().unwrap();
+    if session.id != id || session.preview.is_none() {
+        return Err(STALE.into());
+    }
+    // A close cannot interrupt a running codec. Its completed PNG measurement
+    // remains valid for this immutable plan and can serve an immediately reopened row.
+    if let Ok(PreviewMeasurement::Ready {
+        output_bytes,
+        after: None,
+        ..
+    }) = &measured
+    {
+        session.visual.last_size = Some((key, *output_bytes));
+    }
+    if session.visual.request != request || cancel.load(Ordering::Relaxed) {
+        return Err(STALE.into());
+    }
+    match measured.map_err(|error| format!("{error:#}"))? {
+        PreviewMeasurement::Ready {
+            output_bytes,
+            after,
+            byte_limit,
+        } => {
+            if let Some(bytes) = after {
+                let pending = session.visual.images.get_or_insert_with(|| PendingImages {
+                    sides: Default::default(),
+                    display_ram_bytes,
+                    options,
+                });
+                pending.sides[1] = bytes;
+            }
+            Ok(
+                json!({"status":"ready", "before_bytes":before_bytes, "after_bytes":output_bytes, "byte_limit":byte_limit}),
+            )
+        }
+        PreviewMeasurement::Skipped { reason, byte_limit } => {
+            Ok(json!({"status":"skipped", "reason":reason, "byte_limit":byte_limit}))
         }
     }
 }
