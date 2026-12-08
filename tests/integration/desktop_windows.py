@@ -1313,7 +1313,7 @@ def source_format_labels(page, root):
     factory = selector.locator('optgroup[label="Mitgelieferte Rezepte"] option')
     expect(factory).to_have_text([
         "Dateigröße optimieren · Auflösung behalten", "In WebP umwandeln · Auflösung behalten",
-        "PNG-Dateigröße verlustfrei optimieren", "Zwei PNGs mit 1200 px Zielkante",
+        "PNG-Dateigröße verlustfrei optimieren", "Jedes Bild als zwei PNGs exportieren",
     ])
     own = selector.locator('optgroup[label="Eigene Rezepte"] option')
     assert [option.get_attribute("value") for option in own.all()] == ["editor", "custom"]
@@ -1355,6 +1355,33 @@ def source_format_labels(page, root):
     for name in pngs:
         with Image.open(png_dir / name) as original, Image.open(output / Path(name).with_suffix(".webp")) as webp:
             assert webp.size == original.size and webp.convert("RGBA").tobytes() == original.convert("RGBA").tobytes()
+    page.locator("#reset").click()
+
+
+def edge_png_recipe(page, cli, root):
+    album = root / "Originale"
+    album.mkdir(parents=True)
+    for name, size in (("Foto", (2400, 1600)), ("Klein", (900, 600))):
+        Image.new("RGB", size, "blue").save(album / f"{name}.png")
+
+    output = root / "Ausgabe"
+    page.locator("#source").fill(str(album))
+    page.locator("#output").fill(str(output))
+    page.locator("#recipe").select_option("edges")
+    description = page.locator("#recipe-description")
+    expect(description).to_be_visible()
+    for dimensions in ("2400 × 1600", "1800 × 1200", "1200 × 800"):
+        expect(description).to_contain_text(dimensions)
+
+    preview(page)
+    plan = invoke(cli, "plan", "--recipe", PROJECT / "examples/fotokanten.json", "--input", album, "--output", output)
+    check_preview(page, plan, output)
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("4 geschrieben", timeout=60000)
+    for folder, photo_size in (("Kurze Kante", (1800, 1200)), ("Lange Kante", (1200, 800))):
+        for name, (width, height) in (("Foto", photo_size), ("Klein", (900, 600))):
+            with Image.open(output / folder / f"{name}_{width}x{height}.png") as image:
+                assert image.format == "PNG" and image.size == (width, height)
     page.locator("#reset").click()
 
 
@@ -2324,6 +2351,7 @@ def main():
                 recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
                 copyright_editor(page, process, args.cli.resolve(), root / "Copyright")
                 source_format_labels(page, root / "Quellformat")
+                edge_png_recipe(page, args.cli.resolve(), root / "Fotokanten")
                 pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
                 return
             if args.png_only:
@@ -2373,6 +2401,7 @@ def main():
             conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
             copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
             source_format_labels(page, root / "Quellformat")
+            edge_png_recipe(page, args.cli.resolve(), root / "Fotokanten")
             psd_export(page, process, root / "Photoshop", None)
             page.locator("#reset").click()
             byte_limited_export(page, process, args.cli.resolve(), root / "Bytegrenzen")
