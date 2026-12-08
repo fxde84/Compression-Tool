@@ -78,6 +78,22 @@ def wait_for_app_page(browser):
     raise RuntimeError(f"App-Seite in WebView2 fehlt. Sichtbare URLs: {[p.url for p in context.pages]}")
 
 
+def check_workspace_columns(panel, *, sources=(), settings=(), results=()):
+    boxes = []
+    for role, content in (("sources", sources), ("settings", settings), ("results", results)):
+        column = panel.locator(f'[data-column="{role}"]')
+        expect(column).to_be_visible()
+        box = column.bounding_box()
+        assert box and box["width"] > 0 and box["height"] > 0, (role, box)
+        boxes.append(box)
+        for selector in content:
+            expect(column.locator(selector)).to_have_count(1)
+    for left, right in zip(boxes, boxes[1:]):
+        assert abs(left["y"] - right["y"]) <= 1, boxes
+        assert left["x"] + left["width"] <= right["x"], boxes
+    assert panel.page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+
 def check_workspace_layout(page):
     tabs = page.get_by_role("tab")
     expect(tabs).to_have_text(["Bilder", "Video", "Audio"])
@@ -88,15 +104,14 @@ def check_workspace_layout(page):
         expect(tab).to_be_focused()
         expect(tab).to_have_attribute("aria-selected", "true")
         expect(page.get_by_role("tabpanel")).to_have_count(1)
-        expect(page.locator("#panel-" + kind)).to_be_visible()
-        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+        panel = page.locator("#panel-" + kind)
+        expect(panel).to_be_visible()
+        add_files = {"images": "#add-files", "video": "#video-add-files", "audio": "#audio-add-files"}[kind]
+        check_workspace_columns(panel, sources=[add_files])
 
     image_panel = page.locator("#panel-images")
-    source, recipe, results = [image_panel.locator(selector).bounding_box()
-                               for selector in ("#dropzone", "#recipe-card", ".results")]
-    assert source and recipe and results
-    assert abs(source["y"] - recipe["y"]) <= 1 and source["x"] + source["width"] < recipe["x"], (source, recipe)
-    assert results["y"] >= max(source["y"] + source["height"], recipe["y"] + recipe["height"]) - 1
+    check_workspace_columns(image_panel, sources=["#source", "#folder"], settings=["#recipe", "#output"],
+                            results=["#view-title", "#run"])
     expect(image_panel.locator(".drop-empty")).to_be_visible()
     expect(image_panel.locator("#recipe-editor .variant-mode")).to_be_visible()
     expect(image_panel.locator("#preview")).to_be_visible()
@@ -2264,7 +2279,7 @@ def main():
                 return
             if args.media_tabs_only:
                 from desktop_media_tabs import exercise
-                exercise(page, process, root / "Medienreiter", native_files)
+                exercise(page, process, root / "Medienreiter", native_files, check_workspace_columns)
                 return
             if args.obs_video_only:
                 from desktop_obs_video import exercise

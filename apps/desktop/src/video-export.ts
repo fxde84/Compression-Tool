@@ -131,7 +131,8 @@ export function createVideoExport(onStateChange: () => void) {
         } else {
           planId = preview.id;
           const limitLabel = maxBytes == null ? "" : " · Uploadlimit " + bytes(maxBytes);
-          message(selectedProfile().name + "-Export bereit · " + track.selectedOptions[0].textContent + limitLabel);
+          message(selectedProfile().name + "-Export bereit · " + track.selectedOptions[0].textContent + limitLabel +
+            " · Ziel " + destination.value);
         }
       } else {
         phase = "run";

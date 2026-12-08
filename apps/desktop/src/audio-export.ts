@@ -17,6 +17,7 @@ interface ExportRow {
   error?: string;
   report?: {
     status: "written" | "cancelled" | "skipped_existing";
+    input_bytes: number;
     output_bytes: number | null;
     saved_bytes: number | null;
     saved_percent: number | null;
@@ -26,6 +27,12 @@ interface ExportRow {
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
 const filename = (path: string) => path.slice(mediaFolder(path).length);
+function addDetail(item: HTMLElement, text: string, error = false) {
+  const line = document.createElement("small");
+  line.textContent = text;
+  line.toggleAttribute("data-error", error);
+  item.append(line);
+}
 const profileNotes: Record<string, string> = {
   flac: "Für WAV, FLAC und ALAC mit ganzzahligen Samples bis 24 Bit.",
   mp3: "Für Mono und Stereo. Eine niedrigere Bitrate verringert Dateigröße und Klangqualität.",
@@ -45,6 +52,7 @@ export function createAudioExport(onStateChange: () => void) {
   const cancel = byId<HTMLButtonElement>("audio-cancel");
   const status = byId("audio-status");
   const list = byId("audio-rows");
+  const resultList = byId("audio-results");
   const paths: string[] = [];
   const excluded = new Set<string>();
   const selected = () => paths.filter(path => !excluded.has(path));
@@ -61,6 +69,7 @@ export function createAudioExport(onStateChange: () => void) {
   function controls() {
     const working = phase === "plan" || phase === "run";
     settings.disabled = phase !== "idle";
+    for (const include of list.querySelectorAll<HTMLInputElement>("input")) include.disabled = settings.disabled;
     byId<HTMLFieldSetElement>("audio-destination-settings").disabled = settings.disabled;
     browse.disabled = !profile.value;
     cancel.hidden = byId("audio-progress").hidden = !working;
@@ -71,6 +80,7 @@ export function createAudioExport(onStateChange: () => void) {
   }
   function renderRows(results: ExportRow[] = [], cancelled = false) {
     const exported = new Map(results.map(row => [row.index, row]));
+    const resultItems = document.createDocumentFragment();
     let selectedIndex = 0;
     const items = paths.map((path, index) => {
       const item = document.createElement("li");
@@ -90,14 +100,12 @@ export function createAudioExport(onStateChange: () => void) {
       };
       label.append(include, name);
       item.append(label);
-      const detail = (text: string, error = false) => {
-        const line = document.createElement("small");
-        line.textContent = text;
-        if (error) line.setAttribute("data-error", "");
-        item.append(line);
-      };
+      if (!rows.length) return item;
+      const outputItem = document.createElement("li");
+      outputItem.append(name.cloneNode(true));
+      resultItems.append(outputItem);
       if (!include.checked) {
-        detail("Ausgelassen");
+        addDetail(outputItem, "Ausgelassen");
         return item;
       }
       const exportIndex = selectedIndex++;
@@ -106,25 +114,27 @@ export function createAudioExport(onStateChange: () => void) {
       if (row.source) {
         const source = row.source;
         const rate = number.format(source.sample_rate) + " Hz";
-        const exportRate = row.output_sample_rate && row.output_sample_rate !== source.sample_rate
-          ? " → " + number.format(row.output_sample_rate) + " Hz" : "";
-        detail([source.codec.toUpperCase(), rate + exportRate, source.channels === 1 ? "Mono" : source.channels + " Kanäle",
+        addDetail(item, [source.codec.toUpperCase(), rate, source.channels === 1 ? "Mono" : source.channels + " Kanäle",
           number.format(source.duration_seconds) + " s", bytes(source.input_bytes)].join(" · "));
+        if (row.output_sample_rate && row.output_sample_rate !== source.sample_rate) {
+          addDetail(outputItem, "Ausgabe mit " + number.format(row.output_sample_rate) + " Hz");
+        }
       }
-      detail(row.destination);
+      addDetail(outputItem, row.destination);
       const result = exported.get(exportIndex);
       const report = result?.report;
       const error = row.error || result?.error;
-      if (error) detail(error, true);
-      else if (row.destination_exists || report?.status === "skipped_existing") detail("Übersprungen · Zieldatei existiert bereits.");
+      if (error) addDetail(outputItem, error, true);
+      else if (row.destination_exists || report?.status === "skipped_existing") addDetail(outputItem, "Übersprungen · Zieldatei existiert bereits.");
       else if (report?.status === "written" && report.output_bytes !== null && report.saved_bytes !== null) {
-        detail(bytes(report.output_bytes) + " · " +
+        addDetail(outputItem, bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · " +
           sizeDifference({ delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent }));
-      } else if (cancelled) detail("Abgebrochen");
-      else detail("Bereit zum Export");
+      } else if (cancelled || report?.status === "cancelled") addDetail(outputItem, "Abgebrochen");
+      else addDetail(outputItem, "Bereit zum Export");
       return item;
     });
     list.replaceChildren(...items);
+    resultList.replaceChildren(resultItems);
   }
   function settingsChanged() {
     planId = undefined;

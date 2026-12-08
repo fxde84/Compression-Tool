@@ -76,7 +76,9 @@ export function createVideoBatch(onStateChange: () => void) {
   const editor = byId("video-batch-editor");
   const panel = byId("video-batch");
   const template = byId<HTMLTemplateElement>("video-batch-row");
+  const resultTemplate = byId<HTMLTemplateElement>("video-batch-result-row");
   const list = byId("video-batch-rows");
+  const results = byId("video-batch-results");
   const settings = byId<HTMLFieldSetElement>("video-batch-settings");
   const profile = byId<HTMLSelectElement>("video-batch-profile");
   const output = byId<HTMLInputElement>("video-batch-output");
@@ -154,6 +156,7 @@ export function createVideoBatch(onStateChange: () => void) {
 
   function addRow(path: string) {
     const li = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+    const outputRow = resultTemplate.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
     const row: Row = {
       path,
       controls: li.querySelector(".batch-controls")!,
@@ -161,19 +164,23 @@ export function createVideoBatch(onStateChange: () => void) {
       include: li.querySelector(".batch-include")!,
       track: li.querySelector(".batch-track")!,
       limit: li.querySelector(".batch-limit")!,
-      result: li.querySelector(".batch-result")!,
-      destination: li.querySelector(".batch-destination")!,
+      result: outputRow.querySelector(".batch-result")!,
+      destination: outputRow.querySelector(".batch-destination")!,
     };
     const name = li.querySelector<HTMLElement>(".batch-name")!;
     name.id = "batch-name-" + rows.length;
     row.controls.setAttribute("aria-labelledby", name.id);
     row.controls.remove();
     name.textContent = path.split(/[\\/]/).pop() || path;
+    const resultName = outputRow.querySelector<HTMLElement>(".batch-result-name")!;
+    resultName.textContent = name.textContent;
+    resultName.title = path;
     li.querySelector(".batch-source")!.textContent = path;
     row.include.onchange = row.track.onchange = row.limit.oninput = settingsChanged;
     rowResult(row, "Wartet auf Prüfung");
     editRow.add(new Option(name.textContent, String(rows.length)));
     list.append(li);
+    results.append(outputRow);
     rows.push(row);
     return row;
   }
@@ -305,6 +312,7 @@ export function createVideoBatch(onStateChange: () => void) {
       panel.hidden = true;
       rows.length = 0;
       list.replaceChildren();
+      results.replaceChildren();
       editRow.replaceChildren();
       editor.replaceChildren();
       profile.value = "mp4";

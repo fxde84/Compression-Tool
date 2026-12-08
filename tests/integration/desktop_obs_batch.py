@@ -27,8 +27,8 @@ def exercise(page, app, root, native_files, screenshot):
     reset = page.locator("#reset")
     rows = page.locator("#video-batch-rows > li")
 
-    def row(clip):
-        return rows.filter(has_text=clip.name)
+    def result_row(clip):
+        return page.locator("#video-batch-results > li").filter(has_text=clip.name)
 
     def field(clip, selector):
         page.locator("#video-batch-edit-row").select_option(label=clip.name)
@@ -73,7 +73,7 @@ def exercise(page, app, root, native_files, screenshot):
         field(tiny, ".batch-limit").fill("0,000001")
         action.click()
         expect(action).to_have_text(name + " exportieren", timeout=30000)
-        expect(row(busy)).to_contain_text("Belegt-web." + fmt)
+        expect(result_row(busy)).to_contain_text("Belegt-web." + fmt)
         assert list(output.iterdir()) == [occupied]
         field(mic, ".batch-limit").fill("0,055001")
         expect(action).to_have_text("Stapel prüfen")
@@ -87,15 +87,15 @@ def exercise(page, app, root, native_files, screenshot):
             verify(target, tone)
             actual = target.stat().st_size
             assert 0 < actual <= cap
-            expect(row(source)).to_contain_text(byte_label(actual))
-            expect(row(source)).to_contain_text(change_label(source.stat().st_size, actual))
+            expect(result_row(source)).to_contain_text(byte_label(actual))
+            expect(result_row(source)).to_contain_text(change_label(source.stat().st_size, actual))
             targets.add(target)
             print(f"Windows-Stapel {fmt}: {source.name}, {tone} Hz, {actual}/{cap} Byte.", flush=True)
-        expect(row(tiny).locator(".batch-result")).to_contain_text("1 Byte")
+        expect(result_row(tiny).locator(".batch-result")).to_contain_text("1 Byte")
         assert occupied.read_bytes() == b"existing destination"
         assert set(output.iterdir()) == targets
         if screenshot:
-            page.locator("#video-batch").screenshot(path=str(screenshot.with_stem(screenshot.stem + "-stapel-" + fmt)))
+            page.locator("#panel-video").screenshot(path=str(screenshot.with_stem(screenshot.stem + "-stapel-" + fmt)))
         reset.click()
         page.locator("#tab-images").click()
         expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
@@ -117,7 +117,7 @@ def exercise(page, app, root, native_files, screenshot):
     action.click()
     expect(action).to_have_text("MP4 exportieren", timeout=30000)
     action.click()
-    expect(row(ordered[0]).locator(".batch-result")).to_contain_text("Gespeichert", timeout=90000)
+    expect(result_row(ordered[0]).locator(".batch-result")).to_contain_text("Gespeichert", timeout=90000)
     page.locator("#video-batch-cancel").click()
     expect(reset).to_be_enabled(timeout=60000)
     written = list(cancelled.glob("*.mp4"))
@@ -145,7 +145,7 @@ def exercise(page, app, root, native_files, screenshot):
     recovered.mkdir()
     page.locator("#video-batch-output").fill(str(recovered))
     for source in ordered:
-        if row(source).locator(".batch-include").is_checked():
+        if rows.filter(has_text=source.name).locator(".batch-include").is_checked():
             field(source, ".batch-track").select_option("1")
     action.click()
     expect(action).to_have_text("MP4 exportieren", timeout=30000)

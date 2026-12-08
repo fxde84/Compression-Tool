@@ -9,7 +9,7 @@ from audio_cli import check_audio, recording
 from video_cli import FIXTURE, check_webm
 
 
-def exercise(page, process, root, native_files):
+def exercise(page, process, root, native_files, check_columns):
     root.mkdir()
     panels = {kind: page.locator("#panel-" + kind) for kind in ("images", "video", "audio")}
 
@@ -49,6 +49,8 @@ def exercise(page, process, root, native_files):
     page.locator("#preview").click()
     expect(page.locator("#rows .dest")).to_have_text("Start.webp")
     expect(page.locator("#run")).to_be_enabled()
+    check_columns(panels["images"], sources=["#source-rows"], settings=["#recipe", "#output"],
+                  results=["#rows .dest", "#run"])
 
     # Start with one recording and add a second after visiting another tab.
     switch("video")
@@ -58,6 +60,9 @@ def exercise(page, process, root, native_files):
     page.locator("#video-track").select_option("2")
     page.locator("#video-max-mb").fill("0,055001")
     page.locator("#video-destination").fill(str(video_out / "Kommentar.webm"))
+    check_columns(panels["video"], sources=["#video-name", "#video-info"],
+                  settings=["#video-profile", "#video-track", "#video-max-mb", "#video-destination"],
+                  results=["#video-status", "#video-action", "#video-sizes"])
 
     switch("audio")
     drop(audio, extra_audio)
@@ -70,6 +75,12 @@ def exercise(page, process, root, native_files):
     audio_action = page.locator("#audio-action")
     audio_action.click()
     expect(audio_action).to_have_text("Export starten")
+    check_columns(panels["audio"], sources=["#audio-rows"], settings=["#audio-profile", "#audio-bitrate", "#audio-destination"],
+                  results=["#audio-results", "#audio-status", "#audio-action"])
+    ready_audio = page.locator("#audio-results li").filter(has_text=audio.name)
+    expect(ready_audio).to_contain_text(audio_out.name)
+    expect(ready_audio).to_contain_text("Bereit zum Export")
+    expect(page.locator("#audio-rows")).not_to_contain_text(audio_out.name)
 
     switch("video")
     expect(page.locator("#video-profile")).to_have_value("webm")
@@ -93,6 +104,15 @@ def exercise(page, process, root, native_files):
     video_action = page.locator("#video-batch-action")
     video_action.click()
     expect(video_action).to_have_text("WebM exportieren", timeout=30000)
+    check_columns(panels["video"], sources=["#video-batch-rows"],
+                  settings=["#video-batch-profile", "#video-batch-edit-row", "#video-batch-editor .batch-track",
+                            "#video-batch-editor .batch-limit", "#video-batch-output"],
+                  results=["#video-batch-results", "#video-batch-action", "#video-batch-status"])
+    video_results = page.locator("#video-batch-results > li")
+    for clip in (first, second):
+        destination = clip.stem + "-web.webm"
+        expect(video_results.filter(has_text=clip.name).locator(".batch-destination")).to_contain_text(destination)
+        expect(rows.filter(has_text=clip.name)).not_to_contain_text(destination)
     assert not list(video_out.iterdir())
 
     switch("images")
@@ -125,7 +145,7 @@ def exercise(page, process, root, native_files):
     expect(video_action).to_have_text("WebM exportieren")
     video_action.click()
     for path, tone, cap in ((first, 880, 55001), (second, 440, 65001)):
-        row = rows.filter(has_text=path.name)
+        row = video_results.filter(has_text=path.name)
         expect(row.locator(".batch-result")).to_contain_text("Gespeichert", timeout=90000)
         result = video_out / (path.stem + "-web.webm")
         assert 0 < result.stat().st_size <= cap

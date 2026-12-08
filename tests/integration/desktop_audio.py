@@ -21,6 +21,7 @@ def exercise(page, process, root, native_files):
     bitrate = panel.locator("#audio-bitrate")
     action = panel.locator("#audio-action")
     rows = panel.locator("#audio-rows")
+    results = panel.locator("#audio-results")
     dest = panel.locator("#audio-destination")
     expect(panel).to_be_visible()
     expect(profile).to_have_value("flac")
@@ -31,12 +32,14 @@ def exercise(page, process, root, native_files):
     expect(action).to_have_text("Export starten")
     assert not flac.exists()
     action.click()
-    expect(rows).to_contain_text("Ersparnis", timeout=60000)
+    expect(results).to_contain_text("Ersparnis", timeout=60000)
     assert decode(flac, "s24le") == original_pcm
     before, after = len(original_file), flac.stat().st_size
     expect(rows).to_contain_text(byte_label(before))
-    expect(rows).to_contain_text(byte_label(after))
-    expect(rows).to_contain_text(change_label(before, after))
+    expect(results).to_contain_text(byte_label(before))
+    expect(results).to_contain_text(byte_label(after))
+    expect(results).to_contain_text(change_label(before, after))
+    expect(rows).not_to_contain_text(change_label(before, after))
     page.locator("#reset").click()
 
     second = root / "Musik.wav"
@@ -52,7 +55,7 @@ def exercise(page, process, root, native_files):
     occupied.write_bytes(b"keep")
     dest.fill(str(output))
     action.click()
-    expect(rows).to_contain_text("existiert bereits")
+    expect(results.locator("li").filter(has_text=second.name)).to_contain_text("existiert bereits")
     expect(action).to_have_text("Export starten")
     bitrate.select_option("64")
     expect(action).to_have_text("Export prüfen")
@@ -60,7 +63,7 @@ def exercise(page, process, root, native_files):
     action.click()
     expect(action).to_have_text("Export starten")
     action.click()
-    expect(rows).to_contain_text("Ersparnis", timeout=60000)
+    expect(results.locator("li").filter(has_text=clip.name)).to_contain_text("Ersparnis", timeout=60000)
     check_audio(output / "Aufnahme.mp3", "mp3")
     assert occupied.read_bytes() == b"keep"
     assert clip.read_bytes() == second.read_bytes() == original_file
@@ -76,7 +79,7 @@ def exercise(page, process, root, native_files):
     new_output = root / "Teilerfolg"
     dest.fill(str(new_output))
     action.click()
-    expect(rows.locator("li").filter(has_text="denselben Zielnamen")).to_have_count(2)
+    expect(results.locator("li").filter(has_text="denselben Zielnamen")).to_have_count(2)
     expect(action).to_have_text("Export starten")
     action.click()
     expect(panel.locator("#audio-status")).to_contain_text("1 exportiert", timeout=60000)

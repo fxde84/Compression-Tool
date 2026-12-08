@@ -52,7 +52,7 @@ def check_upload_limit(page, root, clip, original_sizes, screenshot):
         expect(page.locator("#video-difference")).to_have_text(change_label(clip.stat().st_size, actual))
         if screenshot:
             page.locator("#tab-video").focus()
-            page.locator("#video-export").screenshot(path=str(screenshot.with_stem(screenshot.stem + "-limit-" + fmt)))
+            page.locator("#panel-video").screenshot(path=str(screenshot.with_stem(screenshot.stem + "-limit-" + fmt)))
 
         blocked = root / ("Zu klein." + fmt)
         destination.fill(str(blocked))
@@ -82,7 +82,7 @@ def exercise(page, app, root, native_files, screenshot):
     page.locator("#tab-video").click()
     page.locator("#video-add-files").click()
     native_files("windows_choose_files.ps1", app.pid, clip)
-    panel = page.locator("#video-export")
+    panel = page.locator("#panel-video")
     profile = page.locator("#video-profile")
     track = page.locator("#video-track")
     destination = page.locator("#video-destination")
