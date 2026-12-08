@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { bindNameTokens } from "./name-tokens";
 import { addVariantHelp } from "./help";
-import { bindVariantConditions, type VariantConditions } from "./variant-conditions";
+import { bindVariantConditions, sourceFormat, type VariantConditions } from "./variant-conditions";
 import "./variant-editor.css";
 import sizesTemplate from "../../../examples/mehrgroessen.json?raw";
 import edgesTemplate from "../../../examples/fotokanten.json?raw";
@@ -92,7 +92,7 @@ function variantTitle(variant: Variant, index: number) {
   return variant.label?.trim() || "Variante " + (index + 1);
 }
 
-function variantSummary(variant: Variant) {
+function variantSummary(variant: Variant, inheritedFormat: string) {
   if (variant.copy_original) return "Bytegleiche Originalkopie";
   const size = variant.resize?.size;
   const measure = (value?: number | null) => value?.toLocaleString("de-DE") ?? "…";
@@ -107,7 +107,7 @@ function variantSummary(variant: Variant) {
   }
   const limit = variant.max_bytes != null && Number.isFinite(variant.max_bytes)
     ? " · max. " + measure(variant.max_bytes) + " Byte" : "";
-  return description + " · " + (variant.format?.toUpperCase() || "Quellformat (PSD → WebP)") + limit;
+  return description + " · " + (variant.format?.toUpperCase() || inheritedFormat) + limit;
 }
 
 export function createRecipeEditor(
@@ -139,6 +139,9 @@ export function createRecipeEditor(
   const recipeSelect = byId<HTMLSelectElement>("recipe");
   const otherDrafts = document.createElement("optgroup");
   otherDrafts.label = "Weitere ungespeicherte Entwürfe";
+  const sourceFormatLabels = new Map(Array.from(byId<HTMLSelectElement>("source-format").options,
+    option => [option.value, option.text] as const));
+  let selectedFormats = new Set<string>();
   let templateId = "original";
   let draft = templateDraft(templateId);
   let title = recipeSelect.selectedOptions[0].text;
@@ -270,6 +273,24 @@ export function createRecipeEditor(
     onChange();
   }
 
+  function showFormat(section: Element, variant: Variant) {
+    const allowed = variant.when?.source_formats?.map(sourceFormat);
+    const formats = Array.from(selectedFormats).filter(format => !allowed?.length || allowed.includes(format));
+    const source = formats.length === 1 ? formats[0] : "";
+    const label = source ? sourceFormatLabels.get(source) ?? source.toUpperCase() : "";
+    const convertPsd = source === "psd" && !variant.copy_original;
+    const inheritedFormat = convertPsd ? "WebP (aus PSD)" : label || "Quellformat";
+    const option = section.querySelector<HTMLOptionElement>('.variant-format option[value=""]')!;
+    option.text = convertPsd ? "Wie Quelle (PSD → WebP)" : label ? "Wie Quelle (" + label + ")" : "Wie Quelle";
+    section.querySelector(".variant-summary")!.textContent = variantSummary(variant, inheritedFormat);
+  }
+
+  function setSelectedFormats(formats: Set<string>) {
+    if (formats.size === selectedFormats.size && Array.from(formats).every(format => selectedFormats.has(format))) return;
+    selectedFormats = formats;
+    draft.outputs.forEach((variant, index) => showFormat(variants.children[index], variant));
+  }
+
   function renderVariant(variant: Variant, index: number) {
     const section = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     const options = section.querySelector<HTMLDetailsElement>(".variant-options")!;
@@ -301,7 +322,6 @@ export function createRecipeEditor(
     const toggle = field<HTMLButtonElement>("toggle");
     const label = field<HTMLInputElement>("label");
     const heading = field("title");
-    const summary = field("summary");
     const remove = field<HTMLButtonElement>("remove");
     body.id = "variant-settings-" + (index + 1);
     toggle.setAttribute("aria-controls", body.id);
@@ -436,7 +456,7 @@ export function createRecipeEditor(
     }
 
     function syncHint() {
-      summary.textContent = variantSummary(variant);
+      showFormat(section, variant);
       if (variant.copy_original) {
         hint.textContent = "Die Kopie übernimmt Dateiformat und Metadaten der Quelle. Der Export prüft ihre SHA-256-Prüfsumme.";
         hint.hidden = false;
@@ -530,7 +550,10 @@ export function createRecipeEditor(
       edited();
     };
     syncSizeFields();
-    bindVariantConditions(section, variant, edited);
+    bindVariantConditions(section, variant, () => {
+      showFormat(section, variant);
+      edited();
+    });
     addVariantHelp(section);
     return section;
   }
@@ -696,5 +719,5 @@ export function createRecipeEditor(
     showFileStatus();
   });
   render();
-  return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectTemplate, setFile };
+  return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectTemplate, setFile, setSelectedFormats };
 }

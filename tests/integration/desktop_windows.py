@@ -1226,6 +1226,62 @@ def editor_output_options(page, app, cli, root):
     settings_panel.locator("summary").click()
 
 
+def source_format_labels(page, root):
+    from psd_fixture import write_fixture
+
+    album = root / "Album"
+    png_dir = album / "PNG"
+    png_dir.mkdir(parents=True)
+    pngs = ["Blau.png", "Rot.png", "Grün.png"]
+    for name, color in zip(pngs, ("blue", "red", "green")):
+        Image.new("RGB", (36, 24), color).save(png_dir / name)
+    psd = album / "Motiv.psd"
+    write_fixture(psd)
+
+    def labels(summary, option):
+        expect(page.locator("#editor-variants .variant-summary")).to_have_text("Originalgröße · " + summary)
+        expect(page.locator("#editor-variants .variant-format option:checked")).to_have_text(option)
+
+    def export(names, output, file_format):
+        page.locator("#output").fill(str(output))
+        preview(page)
+        assert sorted(page.locator("#rows .dest").all_text_contents()) == sorted(names)
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+        assert sorted(path.name for path in output.iterdir()) == sorted(names)
+        for name in names:
+            with Image.open(output / name) as image:
+                assert image.format == file_format
+                image.load()
+
+    source = page.locator("#source")
+    format_filter = page.locator("#source-format")
+    labels("Quellformat", "Wie Quelle")
+    source.fill(str(png_dir))
+    source_rows(page, [png_dir / name for name in pngs])
+    labels("PNG", "Wie Quelle (PNG)")
+    export(pngs, root / "PNG-Ausgabe", "PNG")
+
+    source.fill(str(album))
+    source_rows(page, [psd, *(png_dir / name for name in pngs)])
+    labels("Quellformat", "Wie Quelle")
+    checkbox = page.locator("#source-rows tr").filter(has_text=psd.name).get_by_role("checkbox")
+    checkbox.uncheck()
+    labels("PNG", "Wie Quelle (PNG)")
+    checkbox.check()
+    labels("Quellformat", "Wie Quelle")
+    format_filter.select_option("psd")
+    labels("WebP (aus PSD)", "Wie Quelle (PSD → WebP)")
+    export(["Motiv.webp"], root / "PSD-Ausgabe", "WEBP")
+
+    source.fill(str(png_dir))
+    source_rows(page, [png_dir / name for name in pngs])
+    page.locator("#recipe").select_option("webp")
+    labels("WEBP", "WebP")
+    export([Path(name).with_suffix(".webp").name for name in pngs], root / "WebP-Ausgabe", "WEBP")
+    page.locator("#reset").click()
+
+
 def psd_export(page, app, root, screenshot):
     from psd_cli import verify_webp
     from psd_fixture import write_fixture
@@ -2136,6 +2192,7 @@ def main():
     parser.add_argument("--series-crop-only", action="store_true", help="Test shared series cropping for folder and ZIP.")
     parser.add_argument("--delivery-only", action="store_true", help="Only test delivery verification and selective repair.")
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
+    parser.add_argument("--source-format-only", action="store_true", help="Check recipe format labels, preview and export for PNG and PSD sources.")
     parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--audio-only", action="store_true", help="Run the local single-file and batch audio export checks.")
@@ -2188,6 +2245,9 @@ def main():
             if args.conditions_only:
                 conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
                 return
+            if args.source_format_only:
+                source_format_labels(page, root / "Quellformat")
+                return
             if args.psd_only:
                 psd_export(page, process, root / "Photoshop", args.screenshot)
                 return
@@ -2206,6 +2266,7 @@ def main():
                 return
             conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
             copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
+            source_format_labels(page, root / "Quellformat")
             psd_export(page, process, root / "Photoshop", None)
             page.locator("#reset").click()
             byte_limited_export(page, process, args.cli.resolve(), root / "Bytegrenzen")

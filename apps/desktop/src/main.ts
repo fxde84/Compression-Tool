@@ -460,10 +460,12 @@ function resetSourceSelection() {
   sourceFormat.value = "";
 }
 
+function rowFormat(row: SourceRow) {
+  return canonicalSourceFormat(row.name.slice(row.name.lastIndexOf(".") + 1));
+}
+
 function isVisible(row: SourceRow) {
-  if (!sourceFormat.value) return true;
-  const extension = row.name.slice(row.name.lastIndexOf(".") + 1).toLowerCase();
-  return canonicalSourceFormat(extension) === sourceFormat.value;
+  return !sourceFormat.value || rowFormat(row) === sourceFormat.value;
 }
 
 function isIncluded(row: SourceRow) {
@@ -474,12 +476,17 @@ function updateSourceCounts() {
   const total = sourceRows.length;
   let visible = 0;
   let included = 0;
+  const formats = new Set<string>();
   for (const row of sourceRows) {
     if (isVisible(row)) {
       visible++;
-      if (!uncheckedSources.has(row.selection_key)) included++;
+      if (!uncheckedSources.has(row.selection_key)) {
+        included++;
+        formats.add(rowFormat(row));
+      }
     }
   }
+  editor.setSelectedFormats(formats);
   const count = included + " von " + total + (total === 1 ? " Quelle" : " Quellen") + " ausgewählt";
   el("source-status").textContent = sourceMessage ?? (total
     ? count + (sourceFormat.value ? " · " + visible + " sichtbar" : "")
