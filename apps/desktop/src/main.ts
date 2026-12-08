@@ -13,6 +13,7 @@ import { createVideoExport } from "./video-export";
 import { createAudioExport } from "./audio-export";
 import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
 import "./style.css";
+import "./media-settings.css";
 import { addAppHelp } from "./help";
 
 const appearance = document.getElementById("appearance") as HTMLSelectElement;

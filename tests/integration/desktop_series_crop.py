@@ -33,6 +33,9 @@ def exercise(page, app, cli, root, editor_dialog, preview):
     page.locator("#editor-new").click()
     expect(enabled).not_to_be_checked()
     expect(padding).to_be_hidden()
+    advanced = page.locator("#editor-advanced")
+    if advanced.get_attribute("open") is None:
+        advanced.locator("summary").click()
     enabled.check()
     expect(padding).to_have_value("0")
     padding.fill("-1")
@@ -71,6 +74,8 @@ def exercise(page, app, cli, root, editor_dialog, preview):
                 assert result.size == expected.size and result.convert("RGBA").tobytes() == expected.tobytes(), name
             assert path.read_bytes() == (reference / path.relative_to(output)).read_bytes()
         assert {p.name:p.read_bytes() for p in masters.iterdir()} == originals
+    if advanced.get_attribute("open") is None:
+        advanced.locator("summary").click()
     enabled.uncheck()
     expect(frame).to_be_hidden()
     plain = root / "Ohne-Zuschnitt.json"

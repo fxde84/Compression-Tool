@@ -140,6 +140,7 @@ export function createAudioExport(onStateChange: () => void) {
     planId = undefined;
     rows = [];
     byId("audio-bitrate-field").hidden = !lossy();
+    byId("audio-format-details").hidden = !profile.value;
     byId("audio-format").textContent = profile.value
       ? profileNotes[profile.value] + " Tags, Cover und Kapitel werden ausgelassen." : "";
     renderRows();

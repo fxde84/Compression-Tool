@@ -69,7 +69,7 @@ function fieldHelp(root: ParentNode, selector: string, topic: Topic, related = "
 export function addVariantHelp(section: HTMLElement) {
   const field = (key: string, title: string, text: string, related = "") =>
     fieldHelp(section, ".variant-" + key, ["variant-" + key, title, text], related);
-  field("label", "Variantenname", "Mit einem Namen wie „Shop-Vorschau“ erkennst du die Variante auch eingeklappt. Den Namen der exportierten Datei stellst du unter „Dateiname, Ordner und Format“ ein.");
+  field("label", "Variantenname", "Mit einem Namen wie „Shop-Vorschau“ erkennst du die Variante auch eingeklappt. Den Namen der exportierten Datei stellst du unter „Weitere Variantenoptionen“ ein.");
   field("action", "Ausgabe", "„Bild verarbeiten“ wendet die Einstellungen dieser Variante an. „Original bytegleich mitliefern“ kopiert die Quelldatei mitsamt ihren Metadaten. Dateiname und Zielunterordner lassen sich für die Kopie wählen.");
   field("mode", "Größenmodus", "Bei Breite, Höhe und Kantenlänge bleibt das Seitenverhältnis erhalten. 50 % halbiert Breite und Höhe. Für eine feste Fläche mit zwei Maßen wähle „Begrenzungsbox“.", ".variant-width, .variant-height, .variant-length, .variant-percent");
   field("fit", "Einpassung", "Einpassen zeigt das ganze Motiv innerhalb der Box. Auffüllen ergänzt die freien Ränder. Zuschneiden füllt die Box bis zum Rand und entfernt überstehende Bildteile. Strecken passt beide Achsen getrennt an.");

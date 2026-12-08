@@ -33,7 +33,7 @@ Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtas
 ## Mehrere OBS-Aufnahmen auf einmal exportieren
 
 1. Mehrere MP4- oder MKV-Aufnahmen gemeinsam ins Fenster ziehen oder im Reiter **Video** nacheinander hinzufügen. Für den Stapel **MP4** oder **WebM** und den gemeinsamen Zielordner wählen.
-2. Pro Aufnahme die gewünschte Tonspur und bei Bedarf das **Uploadlimit in MB** wählen. Für dasselbe Limit bei mehreren Dateien lässt sich ein Wert auf alle Zeilen übertragen und anschließend einzeln anpassen. Ein leeres Limit verwendet das Standardprofil.
+2. Unter **Je Aufnahme** eine Datei wählen und ihre Tonspur sowie bei Bedarf das **Uploadlimit in MB** festlegen. Unter **Für alle Aufnahmen** lässt sich ein gemeinsames Uploadlimit setzen und anschließend für einzelne Dateien anpassen. Ein leeres Limit verwendet das Standardprofil.
 3. **Stapel prüfen** anklicken. Die Vorschau zeigt für jede Aufnahme den Zielnamen, beispielsweise `Stream-web.mp4`. Bereits belegte Ziele werden übersprungen. Würden zwei Aufnahmen denselben Namen erhalten, meldet die Vorschau den Konflikt für beide.
 4. **MP4 exportieren** bzw. **WebM exportieren** startet die Verarbeitung. Jede fertige Aufnahme erhält einen eigenen Größenvergleich. Fehler und verfehlte Limits werden bei der betroffenen Aufnahme angezeigt. Ein Abbruch beendet die weitere Verarbeitung und erhält die bereits fertig exportierten Dateien.
 
@@ -48,6 +48,8 @@ Grundlage ist das in der PSD gespeicherte Gesamtbild mit sichtbaren Ebenen, Effe
 Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpacken und `compression-desktop.exe` starten. Die Oberfläche benötigt die Microsoft Edge WebView2 Runtime. [Windows-Voraussetzungen](https://v2.tauri.app/start/prerequisites/#webview2)
 
 In den Reitern **Bilder**, **Video** und **Audio** arbeitest du von links nach rechts. Links wählst du die Quelldateien. In der Mitte stellst du den Export und sein Ziel ein. Rechts prüfst du die geplanten Ausgaben, startest den Export und siehst anschließend das Ergebnis pro Datei.
+
+Die drei Spalten nutzen die verfügbare Fensterhöhe. Lange Listen und geöffnete Optionen lassen sich in ihrer Spalte scrollen. Das Exportziel bleibt unten in der Mitte erreichbar.
 
 Beim Reiterwechsel bleiben Dateiauswahl, Einstellungen und geprüfte Exportpläne während der Sitzung erhalten. **Neuer Auftrag** leert nur den aktuellen Bereich. Beim Ablegen oder Einfügen einer Dateiauswahl öffnet die App den passenden Reiter.
 
@@ -102,7 +104,7 @@ Unter **Bedingungen für das Quellbild** kannst du für jede Variante festlegen,
 
 Ein Klick auf die Kopfzeile klappt eine Variante ein oder aus. Gib ihr einen Namen wie **Freigabemaster** oder **Shop-Vorschau**. Der Name bleibt in der eingeklappten Kopfzeile sichtbar und wird im Rezept gespeichert. Die Dateinamen der exportierten Bilder bestimmst du über das Feld **Dateiname der Variante**. Auch eingeklappte Varianten werden exportiert.
 
-In der mittleren Karte eine **Vorlage** oder **Eigener Entwurf** wählen. Die Vorlage **Vier Breiten** öffnet vier bearbeitbare Varianten. Für jede Variante lassen sich Größenmodus und Maße unabhängig festlegen, etwa eine feste Breite für die erste und eine feste Höhe für die zweite. Über **Variante hinzufügen** und **Entfernen** bestimmst du die Anzahl. Unter **Dateiname, Ordner und Format** stehen Namensmuster, Zielunterordner, Format und Komprimierung. Für zwei Webgrößen zum Beispiel PNG mit 256 Pixeln Breite im Unterordner `Gross` und PNG mit 128 Pixeln Breite in `Klein` einstellen. Mit der Namensvorlage `{name}_{width}x{height}` zeigt die Vorschau für ein 512 × 384 Pixel großes Bild namens `motiv.png` die Ziele `Gross/motiv_256x192.png` und `Klein/motiv_128x96.png`. Die Bausteine für die Maße lassen sich direkt im Editor in die Vorlage einfügen.
+In der mittleren Karte eine **Vorlage** oder **Eigener Entwurf** wählen. Die Vorlage **Vier Breiten** öffnet vier bearbeitbare Varianten. Für jede Variante lassen sich Größenmodus und Maße unabhängig festlegen, etwa eine feste Breite für die erste und eine feste Höhe für die zweite. Über **Variante hinzufügen** und **Entfernen** bestimmst du die Anzahl. Das **Ausgabeformat** steht direkt neben dem **Größenmodus**. Unter **Weitere Variantenoptionen** findest du Komprimierung, Namensmuster und Zielunterordner. Für zwei Webgrößen zum Beispiel PNG mit 256 Pixeln Breite im Unterordner `Gross` und PNG mit 128 Pixeln Breite in `Klein` einstellen. Mit der Namensvorlage `{name}_{width}x{height}` zeigt die Vorschau für ein 512 × 384 Pixel großes Bild namens `motiv.png` die Ziele `Gross/motiv_256x192.png` und `Klein/motiv_128x96.png`. Die Bausteine für die Maße lassen sich direkt im Editor in die Vorlage einfügen.
 
 Unter **Skalierungsfilter** kannst du für jede Ausgabegröße zwischen **Geglättet**, **Detailbetont (Lanczos 3)** und **Nächster Nachbar** wählen. Das Beispielrezept verwendet Lanczos für feine Konturen bei 64 Pixeln und die bilineare Glättung bei 128 und 256 Pixeln. Jede Größe entsteht direkt aus dem Original. [Beispielrezept](examples/icon-katalog-lanczos-64.json) · [Vergleich an 64er-Icons](docs/rgba-stapel.md#welcher-filter-passt-für-64-pixel)
 
@@ -114,7 +116,7 @@ Wenn du mit einer anderen Vorlage weiterarbeitest, bleibt die vorherige ungespei
 
 ### Gemeinsamer Zuschnitt für Icon-Serien
 
-Wähle die zusammengehörigen PNG-Master einer Serie aus. Aktiviere im Rezepteditor **Gemeinsamer Zuschnitt für Icon-Serien** und stelle den **Rand je Seite (Quellpixel)** ein. Die Vorschau zeigt den gemeinsamen Motivrahmen und markiert vollständig transparente Bilder. Ein Rand von 2 fügt links, rechts, oben und unten je zwei transparente Pixel hinzu. Jede Ausgabegröße entsteht aus diesem Rahmen. [Rezeptbeispiel](examples/icon-serienzuschnitt.json) · [Rahmenberechnung und Grenzen](docs/cli.md#gemeinsamer-zuschnitt-für-icon-serien)
+Wähle die zusammengehörigen PNG-Master einer Serie aus. Öffne **Weitere Rezeptoptionen**, aktiviere **Gemeinsamer Zuschnitt für Icon-Serien** und stelle den **Rand je Seite (Quellpixel)** ein. Die Vorschau zeigt den gemeinsamen Motivrahmen und markiert vollständig transparente Bilder. Ein Rand von 2 fügt links, rechts, oben und unten je zwei transparente Pixel hinzu. Jede Ausgabegröße entsteht aus diesem Rahmen. [Rezeptbeispiel](examples/icon-serienzuschnitt.json) · [Rahmenberechnung und Grenzen](docs/cli.md#gemeinsamer-zuschnitt-für-icon-serien)
 
 ### Ausgabeordner, Dateigröße und Originale im Rezept
 
@@ -124,7 +126,7 @@ Wähle die zusammengehörigen PNG-Master einer Serie aus. Aktiviere im Rezeptedi
 
 ### JPEG oder WebP mit fester Dateigröße als Obergrenze
 
-Öffne in der Rezeptauswahl die gewünschte Variante und klappe **Dateiname, Ordner und Format** aus. Wähle JPEG oder WebP und trage im Feld **Dateigrößenlimit (Byte)** zum Beispiel `500000` für 500 kB ein. Mit **Mindestqualität** kannst du festlegen, wie weit die verlustbehaftete Kompression gehen darf. Die Qualitätswerte sind Einstellungen des jeweiligen Encoders.
+Öffne in der Rezeptauswahl die gewünschte Variante und wähle JPEG oder WebP als **Ausgabeformat**. Öffne **Weitere Variantenoptionen** und trage im Feld **Dateigrößenlimit (Byte)** zum Beispiel `500000` für 500 kB ein. Mit **Mindestqualität** kannst du festlegen, wie weit die verlustbehaftete Kompression gehen darf. Die Qualitätswerte sind Einstellungen des jeweiligen Encoders.
 
 Der Export misst die fertig kodierten Dateien einschließlich der gewählten Metadaten. Passt ein Versuch, schreibt die App die höchste getestete Qualitätsstufe innerhalb des Limits. Passt keiner, überspringt sie die Ausgabe und zeigt die kleinste gemessene Dateigröße an. Die im Rezept gewählten Bildmaße gelten für alle Versuche. [Rezept für ein Shopfoto mit höchstens 500 kB](examples/shopfoto-500kb.json)
 
@@ -194,6 +196,8 @@ python tests/integration/desktop_windows.py target/release/compression-desktop.e
 ```
 
 Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft Einzel- und Stapelexport mit beiden Formaten, Tonspurwahl, Dateilimits und Größenvergleich. `--media-tabs-only` prüft mit FFmpeg und FFprobe, dass der Wechsel zwischen Bilder, Video und Audio alle drei vorbereiteten Aufträge ausführbar hält.
+
+`--workspace-only` prüft die drei Spalten in einem normalen, kleinen und maximierten Windows-Fenster. Mit `--screenshot arbeitsflaeche.png` speichert der Test die Ansicht für Video sowie je eine Aufnahme der Reiter Bilder und Audio.
 
 `--appearance-only` prüft die gespeicherte Darstellungswahl, den Wechsel des Systemfarbschemas und die Lesbarkeit im Dunkelmodus. Mit `--screenshot dunkelmodus.png` speichert der Test die Ansicht mit einer vorbereiteten Bildvorschau.
 

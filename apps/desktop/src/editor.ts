@@ -201,6 +201,7 @@ export function createRecipeEditor(
   function validate() {
     let message = "";
     if (draft.series_crop && !cropPadding.validity.valid) {
+      byId<HTMLDetailsElement>("editor-advanced").open = true;
       message = "Der Rand benötigt eine ganze Zahl zwischen 0 und 32.767 Quellpixeln.";
     }
     if (draft.copyright && !draft.copyright.value.trim()) {
@@ -419,6 +420,7 @@ export function createRecipeEditor(
     function syncSizeFields() {
       const resize = variant.resize;
       const copying = !!variant.copy_original;
+      field<HTMLFieldSetElement>("encoding").hidden = copying;
       action.value = copying ? "copy_original" : "process";
       format.value = variant.format ?? "";
       skip.value = variant.skip_if_larger == null ? "" : String(variant.skip_if_larger);
@@ -699,7 +701,7 @@ export function createRecipeEditor(
     draft.outputs.push(variant);
     render();
     edited();
-    variants.lastElementChild!.querySelector<HTMLInputElement>(".variant-label")!.focus();
+    variants.lastElementChild!.querySelector<HTMLSelectElement>(".variant-format")!.focus();
   };
   byId("editor-open").onclick = () => fileDialog(async () => {
     const path = await open({ title: "Rezept zum Bearbeiten öffnen", multiple: false,

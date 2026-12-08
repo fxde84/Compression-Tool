@@ -1,3 +1,85 @@
+.recipe-variant-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 16px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.recipe-variant-heading .help-line:has(> #editor-title),
+.recipe-variant-heading #editor-title,
+.recipe-variant-heading #editor-add {
+  margin: 0;
+}
+
+.recipe-variant-heading #editor-title {
+  font-size: 14px;
+}
+
+.variant-head .variant-remove:disabled {
+  display: none;
+}
+
+#recipe-card details.image-option {
+  margin-top: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+#recipe-card #editor-advanced {
+  margin-top: 14px;
+}
+
+#recipe-card .image-option > summary {
+  padding: 10px 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#recipe-card details > summary::marker {
+  color: var(--muted);
+}
+
+#recipe-card .image-option[open] {
+  padding-bottom: 12px;
+}
+
+#recipe-card #completion-selection {
+  display: inline;
+  margin-inline-start: 8px;
+}
+
+#recipe-card .editor-option-group {
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+#recipe-card .editor-option-group + .editor-option-group {
+  margin-top: 16px;
+}
+
+.editor-option-group > legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+#recipe-card .editor-option-group .editor-fields,
+#recipe-card .editor-option-group .copyright-settings {
+  margin: 0;
+}
+
+#recipe-card .editor-option-group .copyright-settings {
+  border: 0;
+}
+
 .editor-variant .variant-head {
   flex-wrap: nowrap;
   margin-bottom: 0;
