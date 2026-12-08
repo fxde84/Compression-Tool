@@ -67,7 +67,12 @@ impl ProofContext {
         }
     }
 
-    pub(super) fn sheet(&self, outputs: &[OutputReport], omitted: &[OmittedVariant]) -> Sheet {
+    pub(super) fn sheet(
+        &self,
+        outputs: &[OutputReport],
+        omitted: &[OmittedVariant],
+        ram_budget: u64,
+    ) -> Sheet {
         let mut sources: BTreeMap<(&Path, Option<&Path>), SourceRows> = BTreeMap::new();
         for row in omitted {
             let key = (
@@ -119,7 +124,7 @@ impl ProofContext {
                 if let Some(omitted) = group.omitted.get(&variant_index) {
                     row.reason = Some(omitted.reasons.join(" "));
                 } else if let Some((index, output)) = written.next() {
-                    row.apply_output(index, output);
+                    row.apply_output(index, output, ram_budget);
                 } else {
                     // The report or omission-only preview supplies one entry per variant.
                     continue;
@@ -148,12 +153,12 @@ fn output_plan(output: &OutputReport) -> &Plan {
 }
 
 impl Row {
-    fn apply_output(&mut self, index: usize, output: &OutputReport) {
+    fn apply_output(&mut self, index: usize, output: &OutputReport, ram_budget: u64) {
         self.report_index = Some(index);
         self.destination = Some(output_plan(output).destination.clone());
         let (status, reason, export, check_destination) = match output {
             OutputReport::Success(report) if report.verified => {
-                self.image = report.proof_image();
+                self.image = report.proof_image_with_budget(ram_budget);
                 if self.image.is_some() {
                     ("present", None, report.status, false)
                 } else {
@@ -360,7 +365,11 @@ mod tests {
         let plan =
             plan_recipe_files_with_diagnostics(recipe, &files, &target, &cancel, |_| {})?.unwrap();
         let report = run_job_with_output_digests(plan, &cancel, true, |_| {}, |_| {})?;
-        let sheet = context.sheet(&report.outputs, &report.omitted_variants);
+        let sheet = context.sheet(
+            &report.outputs,
+            &report.omitted_variants,
+            report.performance.preview.limits.ram_budget_bytes,
+        );
         let first = sheet.page(0, 3, None, Filter::All);
         assert_eq!(first.total, 6);
         assert_eq!(first.rows[0].source, files[0]);

@@ -130,8 +130,8 @@ fn png_transparency(data: &[u8]) -> Result<bool> {
     }
     let size = reader
         .output_buffer_size()
-        .filter(|&n| n <= MAX_BYTES)
-        .context("PNG-Pixelpuffer überschreitet die Prüfgrenze von 128 MiB")?;
+        .context("PNG-Abmessungen zu groß")?;
+    crate::png_image::check_decode_budget(data.len(), size)?;
     let mut buffer = vec![0; size];
     let frame = reader.next_frame(&mut buffer)?;
     reader.finish()?;

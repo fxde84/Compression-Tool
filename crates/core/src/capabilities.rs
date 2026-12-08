@@ -43,6 +43,11 @@ pub fn capabilities() -> Value {
             "original_actions": ["keep", "replace", "trash", "delete"], "default_original_action": "keep"},
         "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
     });
+    result["png"]["decoded_memory_limit"] = json!({
+        "mode": "ram_budget", "operations": ["optimize_png_lossless", "check_image", "visual_preview"],
+        "compressed_input_max_bytes": crate::png_image::MAX_BYTES
+    });
+    result["resize"]["png_source_memory_limit"] = json!("ram_budget");
     result["resize"]["psd"] = json!({
         "input_only": true, "version": 1, "color_mode": "rgb", "bit_depths": [8],
         "image": "merged_composite", "compression": ["raw", "packbits"], "icc": true,

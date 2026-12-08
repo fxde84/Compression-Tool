@@ -58,6 +58,8 @@ Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpa
 
 Für den gesamten Auftrag zählt jedes Original, von dem mindestens eine Ausgabe geschrieben wurde, genau einmal. Bei ZIPs zählt die unkomprimierte Dateigröße des jeweiligen Bildes im Archiv. Werden aus einem Original von 1.000 Byte zwei Varianten mit je 600 Byte, ist jede Variante 40 % kleiner als das Original. Zusammen belegen sie 1.200 Byte, also 200 Byte bzw. 20 % mehr.
 
+Große PNGs lassen sich bei ausreichendem Arbeitsspeicher in Originalgröße verlustfrei optimieren. Die Vorschau schätzt den RAM-Bedarf aus den Bildmaßen und berücksichtigt die zusätzlichen Puffer für die Verarbeitung. Bei einer knappen manuellen RAM-Grenze zeigt die App den benötigten und den verfügbaren Betrag an. Die komprimierte PNG-Quelldatei darf bis zu 128 MiB groß sein.
+
 ### Original und Variante vor dem Export vergleichen
 
 Klicke auf **Vorschau erstellen** und dann rechts unter **Exportvorschau** bei der gewünschten Datei und Variante auf **Bildvorschau**. Die App kodiert diese eine Variante im Arbeitsspeicher. Links siehst du das Original, rechts die Variante mit den aktuellen Rezepteinstellungen. Bei beiden stehen die Maße und die genaue Dateigröße in Byte, einschließlich der eingebetteten Metadaten. Die Differenz zeigt auch, wenn die Variante größer wird.
@@ -248,6 +250,7 @@ Für die Kurzprüfung genügt `python -m pip install Pillow==13.0.0` in einer vi
 ```sh
 python -m pip install imagecodecs==2026.11.11 Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
 python tests/integration/png_cli.py target/release/compression-tool.exe
+python tests/integration/large_png_cli.py target/release/compression-tool.exe
 python tests/integration/jpeg_cli.py target/release/compression-tool.exe
 python tests/integration/webp_cli.py target/release/compression-tool.exe
 python tests/integration/resize_cli.py target/release/compression-tool.exe

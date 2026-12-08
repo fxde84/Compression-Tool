@@ -216,6 +216,18 @@ pub(crate) fn check_dimensions(width: u32, height: u32, pixel_type: PixelType) -
     Ok(())
 }
 
+pub(crate) fn check_png_source_size(
+    width: u32,
+    height: u32,
+    pixel_type: PixelType,
+    file_size: usize,
+) -> Result<()> {
+    check_axis(width)?;
+    check_axis(height)?;
+    let bytes = u64::from(width) * u64::from(height) * pixel_type.size() as u64;
+    png_image::check_decode_budget(file_size, usize::try_from(bytes)?)
+}
+
 fn check_axis(value: u32) -> Result<()> {
     ensure!(
         (1..=MAX_AXIS).contains(&value),

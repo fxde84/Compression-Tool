@@ -30,6 +30,7 @@ pub(super) fn call_listener(f: impl FnOnce()) {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Slot {
+    owner: std::thread::ThreadId,
     bytes: u64,
     threads_limit: usize,
     ram_limit: u64,
@@ -49,6 +50,16 @@ impl Slot {
 
 static ACTIVE: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
 static ROOM: Condvar = Condvar::new();
+
+pub(crate) fn current_reservation() -> Option<u64> {
+    let owner = std::thread::current().id();
+    ACTIVE
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|slot| slot.owner == owner)
+        .map(|slot| slot.bytes)
+}
 
 #[derive(Default)]
 pub(super) struct JobUsage {
@@ -72,6 +83,7 @@ impl<'a> Reservation<'a> {
     ) -> Option<Self> {
         debug_assert!(bytes <= limits.ram_budget_bytes);
         let slot = Slot {
+            owner: std::thread::current().id(),
             bytes,
             threads_limit: limits.max_threads,
             ram_limit: limits.ram_budget_bytes,
@@ -123,11 +135,13 @@ mod tests {
     #[test]
     fn concurrent_jobs_share_both_resource_caps() {
         let small = Slot {
+            owner: std::thread::current().id(),
             bytes: 40,
             threads_limit: 2,
             ram_limit: 100,
         };
         let large = Slot {
+            owner: std::thread::current().id(),
             bytes: 70,
             threads_limit: 16,
             ram_limit: 800,

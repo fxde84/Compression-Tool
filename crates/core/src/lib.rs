@@ -493,6 +493,9 @@ fn prepare_original(
             color,
         )
     } else {
+        if let Some(weight) = performance::large_png_header_weight(source_bytes) {
+            performance::check_working_set(weight)?;
+        }
         let image = png_image::inspect(source_bytes)?;
         let (width, height, depth, color) = (
             image.width,

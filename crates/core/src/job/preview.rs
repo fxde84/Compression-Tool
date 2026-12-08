@@ -1,8 +1,12 @@
 use super::{Reservation, encode_planned_output, scheduler};
 use crate::{
     ByteLimitReport, Operation, OriginalAction, PerformanceLimits, PerformanceOptions, Plan,
-    Publication, Report, comparison, extension, performance, png_image::MAX_BYTES,
-    recipe::SourceReader, resize::ResizeSource,
+    Publication, Report,
+    comparison::{self, DisplayMemory, DisplayRaster},
+    extension, performance,
+    png_image::MAX_BYTES,
+    recipe::SourceReader,
+    resize::ResizeSource,
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -17,6 +21,8 @@ pub struct PreviewImages {
     pub after: Vec<u8>,
     /// Actual candidate file length before preparing it for the WebView.
     pub output_bytes: usize,
+    /// Check again at handoff if large native-resolution browser surfaces are required.
+    pub display_ram_bytes: u64,
     pub byte_limit: Option<ByteLimitReport>,
 }
 
@@ -29,8 +35,7 @@ pub enum VariantPreview {
 }
 
 impl Plan {
-    /// Fast eligibility check for the desktop's two native-resolution canvases.
-    pub fn check_visual_preview(&self) -> Result<()> {
+    fn visual_display_memory(&self, budget: u64) -> Result<DisplayMemory> {
         let source = self
             .archive_member
             .as_deref()
@@ -58,13 +63,41 @@ impl Plan {
             | Operation::ResizeToWebpLossy => 8,
             _ => self.bit_depth,
         };
-        ensure!(
-            self.input_bytes <= MAX_BYTES
-                && comparison::fits_raster(self.width, self.height, self.bit_depth)
-                && comparison::fits_raster(w, h, output_depth),
-            "Datei oder RGBA-Pixelpuffer überschreitet die Vergleichsgrenze von 128 MiB je Bild."
-        );
-        Ok(())
+        let before = DisplayRaster::new(
+            source,
+            self.input_bytes,
+            self.width,
+            self.height,
+            self.bit_depth,
+        )
+        .map_err(anyhow::Error::msg)?;
+        // A metadata edit may enlarge the container even for lossless PNG.
+        let unchanged_metadata = self
+            .copyright
+            .as_ref()
+            .is_none_or(|notice| notice.change.action == crate::CopyrightAction::Unchanged);
+        let max_length = if self.operation == Operation::CopyOriginal
+            || self.operation == Operation::OptimizePngLossless && unchanged_metadata
+        {
+            self.input_bytes
+        } else {
+            MAX_BYTES
+        };
+        let after = DisplayRaster::new(&self.destination, max_length, w, h, output_depth)
+            .map_err(anyhow::Error::msg)?;
+        Ok(DisplayMemory::new(&[before, after], budget))
+    }
+
+    pub fn check_visual_preview(&self) -> Result<()> {
+        self.visual_display_memory(u64::MAX)?.check_available()
+    }
+
+    /// Use the same RAM snapshot for all rows in the plan.
+    pub fn check_visual_preview_for_limits(&self, limits: &PerformanceLimits) -> Result<()> {
+        limits.check_input(
+            self.visual_display_memory(limits.ram_budget_bytes)?
+                .required,
+        )
     }
 
     /// Run the same verified encoder and skip rules as export, without publishing any
@@ -76,8 +109,8 @@ impl Plan {
         cancelled: &AtomicBool,
     ) -> Result<VariantPreview> {
         scheduler::check_entry()?;
-        self.check_visual_preview()?;
         let limits = PerformanceLimits::for_plan(options)?;
+        let display = self.visual_display_memory(limits.ram_budget_bytes)?;
         let plans = std::slice::from_ref(self);
         // A byte-identical archive copy normally needs no pixel buffer; displaying its
         // PSD composite does, so apply the raster budget to this preview.
@@ -87,7 +120,8 @@ impl Plan {
             performance::source_weight(self.input_bytes as u64, self.width, self.height)
         } else {
             performance::estimate_input_bytes(plans)
-        };
+        }
+        .max(display.required);
         limits.check_input(reserved)?;
         let _slot = Reservation::acquire(&limits, reserved, cancelled, None)
             .context("Bildvorschau abgebrochen.")?;
@@ -155,6 +189,7 @@ impl Plan {
             before,
             after,
             output_bytes,
+            display_ram_bytes: display.required,
             byte_limit: report.byte_limit,
         }))
     }

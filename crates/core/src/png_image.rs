@@ -143,6 +143,19 @@ fn permits_recompression(kind: &[u8]) -> bool {
         )
 }
 
+// Raster bytes and compressed-file bytes are different limits. Keep the
+// existing decoder metadata/row bound; budget large caller-owned frames.
+pub(crate) fn check_decode_budget(file_size: usize, raster_bytes: usize) -> Result<()> {
+    if raster_bytes > MAX_BYTES {
+        crate::performance::check_working_set(
+            crate::performance::estimate_read_bytes(file_size as u64)
+                .saturating_add(MAX_BYTES as u64)
+                .saturating_add((raster_bytes as u64).saturating_mul(2)),
+        )?;
+    }
+    Ok(())
+}
+
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     inspect_metadata(data, None)
 }
@@ -172,9 +185,20 @@ fn inspect_metadata(data: &[u8], expected: Option<&Metadata>) -> Result<Fingerpr
     let len = reader
         .output_buffer_size()
         .context("PNG-Abmessungen zu groß")?;
-    ensure!(len <= MAX_BYTES, "Dekodiertes PNG überschreitet 128 MiB");
-    let mut pixels = vec![0; len];
-    let frame = reader.next_frame(&mut pixels)?;
+    check_decode_budget(data.len(), len)?;
+    let (width, height) = reader.info().size();
+    let (color_type, bit_depth) = reader.output_color_type();
+    let mut hash = Sha256::new();
+    if reader.info().interlaced {
+        // Adam7 rows arrive in pass order; compare the reconstructed raster.
+        let mut pixels = vec![0; len];
+        let frame = reader.next_frame(&mut pixels)?;
+        hash.update(&pixels[..frame.buffer_size()]);
+    } else {
+        while let Some(row) = reader.next_row()? {
+            hash.update(row.data());
+        }
+    }
     reader.finish()?;
     if let Some(expected) = expected {
         ensure!(
@@ -184,11 +208,11 @@ fn inspect_metadata(data: &[u8], expected: Option<&Metadata>) -> Result<Fingerpr
         );
     }
     Ok(Fingerprint {
-        width: frame.width,
-        height: frame.height,
-        bit_depth: frame.bit_depth as u8,
-        color_type: frame.color_type,
-        pixels: Sha256::digest(&pixels[..frame.buffer_size()]).into(),
+        width,
+        height,
+        bit_depth: bit_depth as u8,
+        color_type,
+        pixels: hash.finalize().into(),
         metadata,
         icc_digest: reader
             .info()
@@ -305,7 +329,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, ResizeInfo, Metadata)> {
     } else {
         PixelType::U8x4
     };
-    crate::resize::check_dimensions(width, height, pixel_type)?;
+    crate::resize::check_png_source_size(width, height, pixel_type, data.len())?;
     ensure!(
         !has_chromaticities || info.srgb.is_some() || has_icc,
         "Größenänderung mit cHRM erfordert eine sRGB-Kennzeichnung oder ein ICC-Profil"

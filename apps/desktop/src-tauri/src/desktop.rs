@@ -472,8 +472,12 @@ async fn preview(
                 .outputs
                 .iter()
                 .map(|output| {
-                    output
-                        .check_visual_preview()
+                    plan.performance
+                        .as_ref()
+                        .map_or_else(
+                            || output.check_visual_preview(),
+                            |p| output.check_visual_preview_for_limits(&p.limits),
+                        )
                         .err()
                         .map(|error| error.to_string())
                 })
@@ -483,7 +487,11 @@ async fn preview(
     let view =
         json!({"id":id, "plan":&plan, "source_rows":source_rows, "visual_preview_reasons":reasons});
     if plan.inputs.is_empty() {
-        session.proof_sheet = Some(Arc::new(context.sheet(&[], &plan.omitted_variants)));
+        session.proof_sheet = Some(Arc::new(context.sheet(
+            &[],
+            &plan.omitted_variants,
+            u64::MAX,
+        )));
     }
     session.proof_context = context;
     session.preview = Some(plan);
@@ -649,7 +657,11 @@ async fn export(
             &cancel,
         );
         let comparisons = report.comparison_pairs();
-        let proof_sheet = proof_context.sheet(&report.outputs, &report.omitted_variants);
+        let proof_sheet = proof_context.sheet(
+            &report.outputs,
+            &report.omitted_variants,
+            report.performance.preview.limits.ram_budget_bytes,
+        );
         let comparison_reasons = comparisons
             .iter()
             .map(|pair| pair.as_ref().err().copied())

@@ -1962,6 +1962,105 @@ def completion_exports(page, app, cli, root, log_file, test_sound, test_explorer
                for row in report["outputs"])
 
 
+def large_png(page, app, root):
+    from large_png_cli import HEIGHT, WIDTH, make_fixture, pixel_digest
+
+    root.mkdir()
+    source = root / "Groß.png"
+    target = root / "Export"
+    digest = make_fixture(source, "RGB")
+    native_files("windows_drop.ps1", app.pid, source)
+    expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
+    page.locator("#output").fill(str(target))
+    page.locator("#performance-options summary").click()
+    ram = page.locator("#ram-limit")
+    ram.fill("128")
+    page.locator("#preview").click()
+    expect(page.locator("#notice")).to_contain_text("RAM", timeout=60000)
+    expect(page.locator("#run")).to_be_disabled()
+    ram.fill("")
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled(timeout=120000)
+    expect(page.locator("#rows tr td:nth-child(2)")).to_have_text(f"{WIDTH} × {HEIGHT}")
+    def check_comparison(button):
+        button.click()
+        expect(page.locator("#compare-images")).to_be_visible(timeout=180000)
+        for side in ("before", "after"):
+            canvas = page.locator(f"#compare-{side}")
+            assert canvas.evaluate("c => [c.width, c.height]") == [WIDTH, HEIGHT]
+            assert canvas.evaluate("c => [...c.getContext('2d').getImageData(1, 0, 1, 1).data]") == [111, 21, 64, 255]
+        size = page.locator("#compare-after-bytes").inner_text()
+        page.locator("#compare-close").click()
+        return size
+
+    expected_bytes = check_comparison(page.locator("#rows .trial-open"))
+    assert not target.exists()
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("1 geschrieben", timeout=180000)
+    written, = target.rglob("*.png")
+    assert byte_label(written.stat().st_size) == expected_bytes
+    assert pixel_digest(written, "RGB") == digest
+    assert check_comparison(page.locator("#rows .compare-open")) == expected_bytes
+    page.locator("#proof-open").click()
+    proof.ready(page)
+    proof_image = page.locator("#proof-grid img.proof-image")
+    expect(proof_image).to_have_count(1)
+    assert proof_image.evaluate("img => [img.naturalWidth, img.naturalHeight]") == [WIDTH, HEIGHT]
+    # Sample the original using only a single additional pixel of canvas storage.
+    assert proof_image.evaluate("""img => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 1, 0, 1, 1, 0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data];
+    }""") == [111, 21, 64, 255]
+    page.locator("#proof-close").click()
+
+    # With a byte copy the same budget fits the export, but not a single RGBA display surface.
+    page.evaluate("""() => {
+        window.largePngDecodes = 0;
+        const bitmap = window.createImageBitmap;
+        window.createImageBitmap = function(...args) {
+            window.largePngDecodes++;
+            return bitmap.apply(this, args);
+        };
+        const decode = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = function(...args) {
+            window.largePngDecodes++;
+            return decode.apply(this, args);
+        };
+    }""")
+    recipe = root / "Kopie.json"
+    write_json(recipe, {"schema_version": 1, "outputs": [{"copy_original": True}]})
+    copy_target = root / "Kopien"
+    configure(page, recipe, copy_target)
+    ram.fill("128")
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled(timeout=60000)
+    expect(page.locator("#rows .trial-unavailable")).to_contain_text("RAM")
+    expect(page.locator("#rows .trial-open")).to_have_count(0)
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("1 geschrieben", timeout=60000)
+    assert (copy_target / source.name).read_bytes() == source.read_bytes()
+    compare = page.locator("#rows .compare-open")
+    if compare.count():
+        compare.click()
+        expect(page.locator("#compare-status")).to_contain_text("RAM")
+        expect(page.locator("#compare-images")).to_be_hidden()
+        page.locator("#compare-close").click()
+    else:
+        expect(page.locator("#rows .compare-unavailable")).to_contain_text("RAM")
+    for side in ("before", "after"):
+        assert page.locator(f"#compare-{side}").evaluate("c => c.width === 0 && c.height === 0")
+    page.locator("#proof-open").click()
+    proof.ready(page)
+    expect(page.locator("#proof-grid .proof-reason")).to_contain_text("RAM")
+    expect(proof_image).to_have_count(0)
+    assert page.evaluate("window.largePngDecodes") == 0
+    page.locator("#proof-close").click()
+    print(f"Windows: PNG {WIDTH} × {HEIGHT} in Vorschau, Exportvergleich und Prüfbogen sowie RAM-Ablehnung geprüft.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("desktop", type=Path)
@@ -1970,6 +2069,7 @@ def main():
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
     parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
     parser.add_argument("--png-only", action="store_true", help="Only test PNG preset selection, recipe round trips and export.")
+    parser.add_argument("--large-png-only", action="store_true", help="Run the opt-in large PNG preview and export check.")
     parser.add_argument("--series-crop-only", action="store_true", help="Test shared series cropping for folder and ZIP.")
     parser.add_argument("--delivery-only", action="store_true", help="Only test delivery verification and selective repair.")
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
@@ -2003,6 +2103,9 @@ def main():
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
             check_context_help(page)
+            if args.large_png_only:
+                large_png(page, process, root / "Großes PNG")
+                return
             if args.png_only:
                 pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
                 return

@@ -20,7 +20,7 @@ mod estimate;
 pub use estimate::SizeEstimate;
 mod preview;
 pub use preview::{PreviewImages, VariantPreview};
-mod scheduler;
+pub(crate) mod scheduler;
 pub(crate) mod series_crop;
 use scheduler::{JobUsage, Reservation};
 

@@ -123,13 +123,27 @@ impl PerformanceLimits {
     }
 
     pub fn check_input(&self, bytes: u64) -> Result<()> {
-        ensure!(
-            bytes <= self.ram_budget_bytes,
-            "RAM-Limit zu klein: geschätzt {} MiB für diese Eingabe, verfügbarer Auftragsrahmen {} MiB",
-            bytes.div_ceil(MIB),
-            self.ram_budget_bytes / MIB
-        );
-        Ok(())
+        check_budget(bytes, self.ram_budget_bytes)
+    }
+}
+
+fn check_budget(bytes: u64, budget: u64) -> Result<()> {
+    ensure!(
+        bytes <= budget,
+        "RAM-Limit zu klein: geschätzt {} MiB für diese Eingabe, verfügbarer Auftragsrahmen {} MiB",
+        bytes.div_ceil(MIB),
+        budget / MIB
+    );
+    Ok(())
+}
+
+// Batch workers already hold their share of the budget. Standalone operations
+// such as CLI image inspection have no reservation and sample available RAM.
+pub(crate) fn check_working_set(bytes: u64) -> Result<()> {
+    if let Some(budget) = crate::job::scheduler::current_reservation() {
+        check_budget(bytes, budget)
+    } else {
+        PerformanceLimits::detect()?.check_input(bytes)
     }
 }
 
@@ -227,6 +241,26 @@ fn pixels(width: u32, height: u32) -> u64 {
     u64::from(width) * u64::from(height)
 }
 
+// Large original-size PNGs use only the serial lossless encoder. Reserve its
+// decoded, unfiltered, filtered, candidate and verification buffers, including
+// room for Adam7 rows and optional metadata. Resampling has a different cost.
+pub(crate) fn large_png_weight(file_size: u64, width: u32, height: u32, depth: u8) -> Option<u64> {
+    let rgba = pixels(width, height).saturating_mul(if depth > 8 { 8 } else { 4 });
+    (rgba > crate::png_image::MAX_BYTES as u64).then(|| {
+        estimate_read_bytes(file_size)
+            .saturating_add(128 * MIB)
+            .saturating_add(rgba.saturating_mul(6))
+    })
+}
+
+pub(crate) fn large_png_header_weight(data: &[u8]) -> Option<u64> {
+    if !data.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") {
+        return None;
+    }
+    let (width, height) = header_dimensions(data)?;
+    large_png_weight(data.len() as u64, width, height, *data.get(24)?)
+}
+
 pub(crate) fn source_weight(file_size: u64, width: u32, height: u32) -> u64 {
     estimate_read_bytes(file_size).saturating_add(pixels(width, height).saturating_mul(32))
 }
@@ -319,6 +353,14 @@ pub(crate) fn estimate_batch_planning_bytes(
     if outputs.iter().all(|(output, _)| output.copy_original) {
         return estimate_read_bytes(data.len() as u64);
     }
+    if frame.is_none()
+        && let Some(weight) = large_png_header_weight(data)
+        && outputs.iter().all(|(out, _)| {
+            out.copy_original || out.resize.is_none() && crate::extension(&out.destination) == "png"
+        })
+    {
+        return weight;
+    }
     let Some(size) = header_dimensions(data) else {
         return estimate_read_bytes(data.len() as u64);
     };
@@ -360,6 +402,13 @@ pub(crate) fn estimate_execution_bytes(data: &[u8], outputs: &[Plan]) -> Result<
     // recreating a candidate can decode it or render a GIF at an unexpected size.
     if let Some((w, h)) = header_dimensions(data) {
         for plan in outputs {
+            if plan.operation == Operation::OptimizePngLossless {
+                ensure!(
+                    data.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+                        && data.get(24) == Some(&plan.bit_depth),
+                    "PNG-Bittiefe stimmt nicht mit dem Bildkopf überein. Auftrag neu planen"
+                );
+            }
             ensure!(
                 plan.operation != Operation::CopyOriginal || plan.resize.is_none(),
                 "Originalkopie enthält eine Größenänderung. Auftrag neu planen"
@@ -407,6 +456,17 @@ pub(crate) fn estimate_input_bytes(outputs: &[Plan]) -> u64 {
         .map(|plan| {
             if plan.operation == Operation::CopyOriginal && plan.resize.is_none() {
                 return estimate_read_bytes(plan.input_bytes as u64);
+            }
+            if plan.operation == Operation::OptimizePngLossless
+                && plan.resize.is_none()
+                && let Some(weight) = large_png_weight(
+                    plan.input_bytes as u64,
+                    plan.width,
+                    plan.height,
+                    plan.bit_depth,
+                )
+            {
+                return weight;
             }
             let mut weight = source_weight(plan.input_bytes as u64, plan.width, plan.height);
             if plan.bit_depth > 8 {
@@ -545,6 +605,31 @@ mod tests {
                 fast + expected_extra
             );
         }
+    }
+
+    #[test]
+    fn large_native_png_reserves_the_same_budget_from_header_and_saved_plan() -> Result<()> {
+        let mut header = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        header.extend(13000u32.to_be_bytes());
+        header.extend(6500u32.to_be_bytes());
+        header.extend([8, 2, 0, 0, 0]);
+        let mut plan: Plan = serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "operation": "optimize_png_lossless",
+            "source": "quelle.png", "destination": "export.png", "preset": "fast",
+            "source_sha256": "", "input_bytes": header.len(), "width": 13000, "height": 6500,
+            "bit_depth": 8, "color_type": "Rgb", "destination_exists": false,
+        }))?;
+        let estimated = estimate_execution_bytes(&header, std::slice::from_ref(&plan))?;
+        assert_eq!(Some(estimated), large_png_header_weight(&header));
+        assert!(estimated > 128 * MIB);
+        assert!(large_png_weight(50_000, 4000, 4000, 8).is_none());
+        assert_eq!(
+            large_png_weight(u64::MAX, u32::MAX, u32::MAX, 16),
+            Some(u64::MAX)
+        );
+        plan.bit_depth = 16;
+        assert!(estimate_execution_bytes(&header, &[plan]).is_err());
+        Ok(())
     }
 
     #[test]

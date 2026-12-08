@@ -1,6 +1,6 @@
 use crate::{
-    JobReport, Operation, OriginalAction, OutputReport, Report, png_image::MAX_BYTES,
-    recipe::SourceReader,
+    JobReport, Operation, OriginalAction, OutputReport, PerformanceLimits, Report, performance,
+    png_image::MAX_BYTES, recipe::SourceReader,
 };
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
@@ -17,7 +17,7 @@ pub struct ProofImage {
     path: PathBuf,
     digest: [u8; 32],
     length: usize,
-    fits_display: bool,
+    display: Result<DisplayMemory, &'static str>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -55,6 +55,10 @@ impl ProofImageError {
 
 impl Report {
     pub fn proof_image(&self) -> Option<ProofImage> {
+        self.proof_image_with_budget(u64::MAX)
+    }
+
+    pub fn proof_image_with_budget(&self, ram_budget: u64) -> Option<ProofImage> {
         let length = self.output_bytes.filter(|_| self.verified)?;
         let (width, height, depth) = self.resize_result.as_ref().map_or(
             (self.plan.width, self.plan.height, self.plan.bit_depth),
@@ -64,13 +68,14 @@ impl Report {
             path: self.plan.destination.clone(),
             digest: self.output_digest?,
             length,
-            fits_display: length <= MAX_BYTES && fits_raster(width, height, depth),
+            display: DisplayRaster::new(&self.plan.destination, length, width, height, depth)
+                .map(|raster| DisplayMemory::new(&[raster], ram_budget)),
         })
     }
 }
 
 impl ProofImage {
-    fn check(&self, meta: std::fs::Metadata) -> Result<(), ProofImageError> {
+    fn check(&self, meta: std::fs::Metadata) -> Result<DisplayMemory, ProofImageError> {
         if !meta.is_file() {
             return Err(ProofImageError::new(
                 "unreadable",
@@ -80,23 +85,21 @@ impl ProofImage {
         if meta.len() != self.length as u64 {
             return Err(ProofImageError::changed());
         }
-        if !self.fits_display {
-            return Err(ProofImageError::new(
-                "unreadable",
-                "Die Datei oder ihr Pixelpuffer überschreitet die Anzeigegrenze von 128 MiB je Bild.",
-            ));
-        }
-        Ok(())
+        self.display
+            .map_err(|reason| ProofImageError::new("unreadable", reason))
     }
 
     /// Stat only the files on the requested page. Hash on load before giving bytes to the UI.
     pub fn check_file(&self) -> Result<(), ProofImageError> {
         self.check(self.path.metadata().map_err(ProofImageError::io)?)
+            .map(|_| ())
     }
 
     pub fn display_bytes(&self) -> Result<Vec<u8>, ProofImageError> {
         let file = File::open(&self.path).map_err(ProofImageError::io)?;
-        self.check(file.metadata().map_err(ProofImageError::io)?)?;
+        self.check(file.metadata().map_err(ProofImageError::io)?)?
+            .check_available()
+            .map_err(|error| ProofImageError::new("unreadable", error.to_string()))?;
         let mut bytes = Vec::with_capacity(self.length);
         file.take(self.length as u64 + 1)
             .read_to_end(&mut bytes)
@@ -119,10 +122,12 @@ pub struct ComparisonImage {
     digest: String,
     length: usize,
     label: &'static str,
+    display: DisplayMemory,
 }
 
 impl ComparisonImage {
     pub fn read(&self) -> Result<Vec<u8>> {
+        self.display.check_available()?;
         let image = SourceReader::default()
             .read_sized(&self.path, self.member.as_deref(), Some(self.length))
             .with_context(|| {
@@ -177,13 +182,72 @@ pub struct ComparisonPair {
     pub after: ComparisonImage,
 }
 
-pub(crate) fn fits_raster(width: u32, height: u32, depth: u8) -> bool {
-    let bytes_per_pixel = if depth > 8 { 8 } else { 4 };
-    u64::from(width) * u64::from(height) <= MAX_BYTES as u64 / bytes_per_pixel
+pub(crate) struct DisplayRaster {
+    pixels_bytes: u64,
+    file_bytes: u64,
+}
+
+impl DisplayRaster {
+    pub(crate) fn new(
+        path: &Path,
+        length: usize,
+        width: u32,
+        height: u32,
+        depth: u8,
+    ) -> Result<Self, &'static str> {
+        if length > MAX_BYTES {
+            return Err("Die Datei überschreitet die Übertragungsgrenze von 128 MiB je Bild.");
+        }
+        let pixels = u64::from(width) * u64::from(height);
+        let pixels_bytes = pixels
+            .checked_mul(if depth > 8 { 8 } else { 4 })
+            .ok_or("Bildmaße sind für die Anzeige zu groß.")?;
+        if pixels_bytes > MAX_BYTES as u64 && crate::extension(path) != "png" {
+            return Err(
+                "Der Pixelpuffer dieses Bildformats überschreitet die Anzeigegrenze von 128 MiB.",
+            );
+        }
+        Ok(Self {
+            pixels_bytes,
+            file_bytes: length as u64,
+        })
+    }
+}
+
+/// Native-resolution browser surfaces and the decoded bitmap coexist while drawing.
+/// PNG file bytes also cross IPC and become a Blob. Keep small previews on the existing path.
+#[derive(Clone, Copy)]
+pub(crate) struct DisplayMemory {
+    pub(crate) required: u64,
+    budget: u64,
+}
+
+impl DisplayMemory {
+    pub(crate) fn new(rasters: &[DisplayRaster], budget: u64) -> Self {
+        let required = if rasters.iter().any(|r| r.pixels_bytes > MAX_BYTES as u64) {
+            rasters.iter().fold(0u64, |total, r| {
+                total
+                    .saturating_add(performance::estimate_read_bytes(r.file_bytes))
+                    .saturating_add(r.pixels_bytes.saturating_mul(2))
+            })
+        } else {
+            0
+        };
+        Self { required, budget }
+    }
+
+    pub(crate) fn check_available(self) -> Result<()> {
+        if self.required > 0 {
+            let mut limits = PerformanceLimits::detect()?;
+            limits.ram_budget_bytes = limits.ram_budget_bytes.min(self.budget);
+            limits.check_input(self.required)?;
+        }
+        Ok(())
+    }
 }
 
 impl ComparisonPair {
-    fn from_report(report: &Report) -> Result<Self, &'static str> {
+    fn from_report(report: &Report, ram_budget: u64) -> Result<Self, &'static str> {
         let plan = &report.plan;
         let length = report
             .output_bytes
@@ -231,15 +295,20 @@ impl ComparisonPair {
                 "Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder sowie PSD-Gesamtbilder als Quelle.",
             );
         }
-        if plan.input_bytes > MAX_BYTES
-            || length > MAX_BYTES
-            || !fits_raster(plan.width, plan.height, plan.bit_depth)
-            || !fits_raster(width, height, depth)
-        {
-            return Err(
-                "Datei oder RGBA-Pixelpuffer überschreitet die Vergleichsgrenze von 128 MiB je Bild.",
-            );
-        }
+        let source = plan
+            .archive_member
+            .as_deref()
+            .map(Path::new)
+            .unwrap_or(&plan.source);
+        let before = DisplayRaster::new(
+            source,
+            plan.input_bytes,
+            plan.width,
+            plan.height,
+            plan.bit_depth,
+        )?;
+        let after = DisplayRaster::new(&plan.destination, length, width, height, depth)?;
+        let display = DisplayMemory::new(&[before, after], ram_budget);
         Ok(Self {
             before: ComparisonImage {
                 path: plan.source.clone(),
@@ -247,6 +316,7 @@ impl ComparisonPair {
                 digest: plan.source_sha256.clone(),
                 length: plan.input_bytes,
                 label: "Das Original",
+                display,
             },
             after: ComparisonImage {
                 path: plan.destination.clone(),
@@ -254,6 +324,7 @@ impl ComparisonPair {
                 digest: format!("{:x}", sha2::digest::Output::<sha2::Sha256>::from(digest)),
                 length,
                 label: "Die Ausgabe",
+                display,
             },
         })
     }
@@ -279,7 +350,10 @@ impl JobReport {
                         Err("Das Original wurde in den Papierkorb verschoben.")
                     }
                     Some(OriginalAction::Delete) => Err("Das Original wurde beim Export gelöscht."),
-                    _ => ComparisonPair::from_report(report),
+                    _ => ComparisonPair::from_report(
+                        report,
+                        self.performance.preview.limits.ram_budget_bytes,
+                    ),
                 }
             })
             .collect()
@@ -397,11 +471,31 @@ mod tests {
     }
 
     #[test]
+    fn large_png_display_checks_both_surfaces_and_transfer_limits() -> Result<()> {
+        let path = Path::new("photo.png");
+        let raster =
+            || DisplayRaster::new(path, 50_030_668, 13000, 6500, 8).map_err(anyhow::Error::msg);
+        let single = DisplayMemory::new(&[raster()?], u64::MAX);
+        let pair = DisplayMemory::new(&[raster()?, raster()?], 128 * 1024 * 1024);
+        assert!(single.required >= 2 * 13000 * 6500 * 4);
+        assert_eq!(pair.required, single.required * 2);
+        assert!(
+            pair.check_available()
+                .unwrap_err()
+                .to_string()
+                .contains("RAM-Limit")
+        );
+        assert!(DisplayRaster::new(path, MAX_BYTES + 1, 1, 1, 8).is_err());
+        assert!(DisplayRaster::new(path, 32, u32::MAX, u32::MAX, 16).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn reads_4000_pixel_png_larger_than_16_mib() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("4000.png");
         let bytes = png(4000, 4000, 75)?;
-        assert!(bytes.len() > 16 * 1024 * 1024 && fits_raster(4000, 4000, 8));
+        assert!(bytes.len() > 16 * 1024 * 1024);
         fs::write(&path, &bytes)?;
         let image = ComparisonImage {
             path,
@@ -409,9 +503,10 @@ mod tests {
             length: bytes.len(),
             digest: format!("{:x}", Sha256::digest(&bytes)),
             label: "Die Ausgabe",
+            display: DisplayMemory::new(&[], u64::MAX),
         };
         assert_eq!(image.read()?, bytes);
-        assert!(!fits_raster(65535, 65535, 8));
+        assert!(DisplayRaster::new(Path::new("Bild.webp"), 100, 65535, 65535, 8).is_err());
         Ok(())
     }
 }

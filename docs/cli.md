@@ -130,7 +130,7 @@ Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. 
 
 `fast` verwendet Oxipng-Stufe 1, `thorough` Stufe 4. Die Voreinstellung ist `fast`. Beide erhalten Farbtyp, Farbtiefe, Interlacing, Alpha und unsichtbare RGB-Werte. Der optimierte Kandidat wird nur verwendet, wenn er kleiner ist und die Validierung besteht. Die Ausgabe wird im Zielordner temporär geschrieben und ohne Überschreiben eines konkurrierenden Ziels veröffentlicht.
 
-Quelldatei und dekodierter Pixelpuffer sind jeweils auf 128 MiB begrenzt. Decoder und Optimierer benötigen zusätzliche Arbeitspuffer. Ein RGBA8-Bild mit 4000 × 4000 Pixeln belegt als Pixelpuffer 64.000.000 Bytes. Der Integrationstest erzeugt eine eigene Referenz dieser Größe mit transparenten, halbtransparenten und deckenden Pixeln, ICC, EXIF und Text. Animierte PNGs werden in dieser Version bei der Eingabe abgewiesen.
+Die komprimierte Quelldatei darf bis zu 128 MiB groß sein. Beim verlustfreien PNG-Export in Originalgröße richtet sich die zulässige Rastergröße nach dem RAM-Budget. Die Planung berücksichtigt dabei auch die Arbeitsdaten des Codecs. Reicht das Budget nicht, zeigt die Meldung den geschätzten Bedarf und das verfügbare Budget. Ein RGB8-Bild mit 13.000 × 6.500 Pixeln benötigt allein für die entpackten Farbwerte 253.500.000 Byte. Ein RGBA8-Bild mit 4000 × 4000 Pixeln belegt als Pixelpuffer 64.000.000 Bytes. Der Integrationstest erzeugt eine eigene Referenz dieser Größe mit transparenten, halbtransparenten und deckenden Pixeln, ICC, EXIF und Text. Animierte PNGs werden in dieser Version bei der Eingabe abgewiesen.
 
 ## Adaptive PNG-Optimierung
 
@@ -431,7 +431,7 @@ Bei PNG-zu-PNG-Skalierung bleibt die Pixeldichte aus `pHYs` samt Einheit erhalte
 
 Für die Skalierung eines 16-Bit-PNGs genügt ein gewöhnliches `resize`-Ziel mit der Endung `.png`. Der Plan erkennt die Farbtiefe automatisch. JPEG- und WebP-Ziele werden für diese Quellen bereits bei der Planung abgewiesen. PNG-Transparenzfarben (`tRNS`) werden mit allen 16 Bits verglichen und in einen Alphakanal aufgelöst. Ein transparenter Rand ergänzt bei Bedarf einen Alphakanal in derselben Farbtiefe. [PNG-Transparenzfarben](https://www.w3.org/TR/png-3/#11tRNS)
 
-Der Kern verarbeitet Quellen und Ziele nacheinander. Je Quelle entstehen alle Größen aus demselben unveränderten dekodierten Bild. Quelldatei und RGBA-Puffer für Eingabe und Ausgabe sind auf je 128 MiB begrenzt. Bei RGBA16 mit acht Bytes pro Pixel passen bis zu 16.777.216 Pixel in einen solchen Puffer, darunter 4000 × 4000. Die Achsengrenze liegt bei 65.535 Pixeln für PNG, 65.500 Pixeln für JPEG und 16.383 Pixeln für WebP-Ausgaben. Zusätzlich begrenzt der Plan die Faltungszwischenfläche auf 256 MiB und berücksichtigt dabei die Arbeitspräzision. Linearisierte Pixel, Alphagewichtung und Codecs benötigen weitere Arbeitspuffer.
+Je Quelle entstehen alle Größen aus demselben unveränderten dekodierten Bild. Quelldateien und die RGBA-Zielpuffer einer Größenänderung sind auf je 128 MiB begrenzt. Der RGBA-Eingabepuffer für eine PNG-Verkleinerung darf bei ausreichendem RAM größer sein. In einen 128-MiB-Zielpuffer passen bei RGBA16 mit acht Bytes pro Pixel bis zu 16.777.216 Pixel, darunter 4000 × 4000. Die Achsengrenze liegt bei 65.535 Pixeln für PNG, 65.500 Pixeln für JPEG und 16.383 Pixeln für WebP-Ausgaben. Zusätzlich begrenzt der Plan die Faltungszwischenfläche auf 256 MiB und berücksichtigt dabei die Arbeitspräzision. Linearisierte Pixel, Alphagewichtung und Codecs benötigen weitere Arbeitspuffer.
 
 ### HEIC-Eingabe
 

@@ -1,5 +1,5 @@
 use super::{ComparisonSide, SharedSession};
-use compression_core::VariantPreview;
+use compression_core::{PerformanceLimits, PerformanceOptions, VariantPreview};
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
@@ -10,11 +10,18 @@ use tauri::State;
 const STALE: &str = "Diese Bildvorschau ist nicht mehr aktuell.";
 
 #[derive(Default)]
+struct PendingImages {
+    sides: [Vec<u8>; 2],
+    display_ram_bytes: u64,
+    options: PerformanceOptions,
+}
+
+#[derive(Default)]
 pub(super) struct VisualPreview {
     request: u64,
     cancel: Option<Arc<AtomicBool>>,
     // Both sides are moved to IPC exactly once. Closing drops any unread side.
-    images: Option<[Vec<u8>; 2]>,
+    images: Option<PendingImages>,
 }
 
 impl VisualPreview {
@@ -58,11 +65,19 @@ impl VisualPreview {
             ComparisonSide::Before => 0,
             ComparisonSide::After => 1,
         };
-        if images[index].is_empty() {
+        if images.sides[index].is_empty() {
             return Err(STALE.into());
         }
-        let bytes = std::mem::take(&mut images[index]);
-        if images.iter().all(Vec::is_empty) {
+        // A large trial may have encoded for minutes since the initial RAM check.
+        if images.display_ram_bytes > 0
+            && let Err(error) = PerformanceLimits::for_plan(images.options)
+                .and_then(|limits| limits.check_input(images.display_ram_bytes))
+        {
+            self.clear();
+            return Err(error.to_string());
+        }
+        let bytes = std::mem::take(&mut images.sides[index]);
+        if images.sides.iter().all(Vec::is_empty) {
             self.clear();
         }
         Ok(bytes)
@@ -129,7 +144,11 @@ pub(super) async fn preview_variant(
                 "status": "ready", "before_bytes": before_bytes,
                 "after_bytes": images.output_bytes, "byte_limit": images.byte_limit
             });
-            session.visual.images = Some([images.before, images.after]);
+            session.visual.images = Some(PendingImages {
+                sides: [images.before, images.after],
+                display_ram_bytes: images.display_ram_bytes,
+                options,
+            });
             Ok(response)
         }
         Ok(VariantPreview::Skipped { reason, byte_limit }) => {
@@ -179,7 +198,10 @@ mod tests {
         let first = visual.begin(1).unwrap();
         let second = visual.begin(2).unwrap();
         assert!(first.load(Ordering::Relaxed));
-        visual.images = Some([vec![7], vec![8]]);
+        visual.images = Some(PendingImages {
+            sides: [vec![7], vec![8]],
+            ..Default::default()
+        });
         visual.release(1);
         assert!(!second.load(Ordering::Relaxed));
         assert!(visual.take_image(1, ComparisonSide::After).is_err());
@@ -191,6 +213,23 @@ mod tests {
         assert!(visual.begin(3).is_err());
         visual.reset();
         assert!(visual.begin(1).is_ok());
+    }
+
+    #[test]
+    fn rejects_large_browser_handoff_and_releases_buffers_when_ram_is_too_low() {
+        let mut visual = VisualPreview::default();
+        visual.begin(1).unwrap();
+        visual.images = Some(PendingImages {
+            sides: [vec![7], vec![8]],
+            display_ram_bytes: 2 * 1024 * 1024,
+            options: PerformanceOptions {
+                threads: None,
+                ram_mib: Some(1),
+            },
+        });
+        let error = visual.take_image(1, ComparisonSide::Before).unwrap_err();
+        assert!(error.contains("RAM-Limit"));
+        assert!(visual.images.is_none());
     }
 
     #[test]
@@ -208,7 +247,10 @@ mod tests {
             ..Default::default()
         };
         let trial = session.visual.begin(1).unwrap();
-        session.visual.images = Some([vec![7], vec![8]]);
+        session.visual.images = Some(PendingImages {
+            sides: [vec![7], vec![8]],
+            ..Default::default()
+        });
         assert!(session.begin_export(8, Arc::default()).is_some());
         assert!(trial.load(Ordering::Relaxed));
         assert!(

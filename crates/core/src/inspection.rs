@@ -2,7 +2,7 @@ use crate::{
     gif_image, heic_image, jpeg_image, png_image, read_source, resize::Raster, tiff_image,
     webp_image,
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{io::Cursor, path::Path};
@@ -56,10 +56,7 @@ fn png_rgba16_hash(data: &[u8]) -> Result<String> {
     let size = reader
         .output_buffer_size()
         .context("PNG-Pixelpuffer zu groß")?;
-    ensure!(
-        size <= png_image::MAX_BYTES,
-        "Expandiertes PNG überschreitet das Prüflimit von 128 MiB"
-    );
+    png_image::check_decode_budget(data.len(), size)?;
     let mut decoded = vec![0; size];
     let frame = reader.next_frame(&mut decoded)?;
     reader.finish()?;
