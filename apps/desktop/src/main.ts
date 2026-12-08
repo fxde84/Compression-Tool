@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createDeliveryReview } from "./delivery";
@@ -13,6 +14,31 @@ import { createAudioExport } from "./audio-export";
 import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
 import "./style.css";
 import { addAppHelp } from "./help";
+
+const appearance = document.getElementById("appearance") as HTMLSelectElement;
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+const appearanceKey = "compression-tool.appearance";
+try {
+  const saved = localStorage.getItem(appearanceKey);
+  if (saved === "dark" || saved === "light") appearance.value = saved;
+} catch { /* The system setting also works without access to local storage. */ }
+
+function updateColors() {
+  const dark = appearance.value === "dark" || (appearance.value === "system" && systemDark.matches);
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+}
+function applyAppearance() {
+  updateColors();
+  const theme = appearance.value === "dark" || appearance.value === "light" ? appearance.value : null;
+  void getCurrentWindow().setTheme(theme).catch(logUiError);
+}
+appearance.addEventListener("change", () => {
+  applyAppearance();
+  try { localStorage.setItem(appearanceKey, appearance.value); }
+  catch { /* Keep the choice active for the current session. */ }
+});
+systemDark.addEventListener("change", updateColors);
+applyAppearance();
 
 addAppHelp();
 

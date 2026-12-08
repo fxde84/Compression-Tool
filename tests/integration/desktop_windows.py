@@ -23,6 +23,7 @@ import variant_conditions
 import desktop_completion as completion
 import desktop_comparison as comparison
 import desktop_proof as proof
+import desktop_appearance as appearance
 from desktop_comparison import byte_label, change_label
 from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
@@ -2220,6 +2221,7 @@ def main():
     parser.add_argument("--source-format-only", action="store_true", help="Check recipe format labels, preview and export for PNG and PSD sources.")
     parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
     parser.add_argument("--media-tabs-only", action="store_true", help="Exercise independent image, video and audio jobs across tab switches.")
+    parser.add_argument("--appearance-only", action="store_true", help="Check system, light and dark appearance, saved preference and preview.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--audio-only", action="store_true", help="Run the local single-file and batch audio export checks.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
@@ -2249,6 +2251,9 @@ def main():
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
             check_context_help(page)
+            if args.appearance_only:
+                appearance.exercise(page, root / "Darstellung", check_workspace_columns, args.screenshot)
+                return
             if args.large_png_only:
                 large_png(page, process, root / "Großes PNG")
                 comparison.large_transformed(page, args.cli.resolve(), root / "Große Variante", configure=configure)
@@ -2294,6 +2299,7 @@ def main():
             if args.copy_original_only:
                 copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
                 return
+            appearance.exercise(page, root / "Darstellung", check_workspace_columns)
             conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
             copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
             source_format_labels(page, root / "Quellformat")

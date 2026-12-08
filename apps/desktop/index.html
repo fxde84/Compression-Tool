@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>Compression Tool</title>
     <link rel="icon" href="/src-tauri/icons/icon.png" />
     <script type="module" src="/src/main.ts"></script>
@@ -10,7 +11,16 @@
   <body>
     <header class="appbar">
       <div class="brand"><img src="/src-tauri/icons/icon.png" alt="" />Compression Tool</div>
-      <button id="reset" class="reset" disabled>Neuer Auftrag</button>
+      <div class="appbar-actions">
+        <label id="appearance-field" for="appearance">Darstellung
+          <select id="appearance">
+            <option value="system">System</option>
+            <option value="light">Hell</option>
+            <option value="dark">Dunkel</option>
+          </select>
+        </label>
+        <button id="reset" class="reset" disabled>Neuer Auftrag</button>
+      </div>
     </header>
     <nav class="media-tabs" role="tablist" aria-label="Medienbereiche">
       <button id="tab-images" type="button" role="tab" aria-controls="panel-images" aria-selected="true">

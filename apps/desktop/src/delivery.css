@@ -7,11 +7,12 @@
   max-height: calc(100dvh - 40px);
   padding: 0;
   color: inherit;
+  background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: 12px;
 }
 #delivery-review[open] { display: flex; flex-direction: column; }
-#delivery-review::backdrop { background: #14251eb3; }
+#delivery-review::backdrop { background: light-dark(#14251eb3, var(--backdrop)); }
 #delivery-review .delivery-content { overflow: auto; padding: 14px 20px; }
 #delivery-path { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 #delivery-table { width: 100%; margin-top: 12px; }

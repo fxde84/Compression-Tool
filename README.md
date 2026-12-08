@@ -51,6 +51,8 @@ In den Reitern **Bilder**, **Video** und **Audio** arbeitest du von links nach r
 
 Beim Reiterwechsel bleiben Dateiauswahl, Einstellungen und geprüfte Exportpläne während der Sitzung erhalten. **Neuer Auftrag** leert nur den aktuellen Bereich. Beim Ablegen oder Einfügen einer Dateiauswahl öffnet die App den passenden Reiter.
 
+Oben rechts unter **Darstellung** kannst du **Hell** oder **Dunkel** wählen. Die App merkt sich die Auswahl für den nächsten Start. Mit der Voreinstellung **System** folgt sie dem Windows-Farbschema.
+
 1. Im Reiter **Bilder** unter **Quelldateien** Bilder per Drag-and-drop, mit Strg+V aus dem Explorer oder über **Dateien oder ZIP öffnen** sammeln. Derselbe Dialog öffnet auch ein einzelnes ZIP. Über **Ordner wählen** oder per Drag-and-drop lässt sich ein kompletter Ordner öffnen. Ein Ordner oder ein Archiv ersetzt die bisherige Quelle.
 2. Die Karte listet die Bilder sofort auf. Ein Klick auf **Dateiname**, **Pfad** oder **Größe** sortiert die Anzeige, ein weiterer kehrt die Reihenfolge um. Bei einem ZIP beziehen sich die Größen auf die einzelnen Bilddateien im Archiv. Die Sortierung ändert die Reihenfolge der Verarbeitung nicht.
    Alle Bilder sind zunächst angehakt. Entferne den Haken bei einzelnen Bildern oder wähle unter „Dateiformat“ beispielsweise PNG. Vorschau und Export verwenden die angehakten Bilder des angezeigten Formats. Bei „Alle Formate“ erscheinen auch die übrigen Bilder wieder, mit ihren bisherigen Häkchen. Der Formatfilter richtet sich nach der Dateiendung. JPG und JPEG gehören zur selben Auswahl.
@@ -192,6 +194,8 @@ python tests/integration/desktop_windows.py target/release/compression-desktop.e
 ```
 
 Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft Einzel- und Stapelexport mit beiden Formaten, Tonspurwahl, Dateilimits und Größenvergleich. `--media-tabs-only` prüft mit FFmpeg und FFprobe, dass der Wechsel zwischen Bilder, Video und Audio alle drei vorbereiteten Aufträge ausführbar hält.
+
+`--appearance-only` prüft die gespeicherte Darstellungswahl, den Wechsel des Systemfarbschemas und die Lesbarkeit im Dunkelmodus. Mit `--screenshot dunkelmodus.png` speichert der Test die Ansicht mit einer vorbereiteten Bildvorschau.
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 

@@ -45,7 +45,7 @@ button.help-trigger {
   height: 23px;
   padding: 0;
   background: transparent;
-  color: #426452;
+  color: light-dark(#426452, var(--button-text));
   border: 0;
   border-radius: 50%;
   font: 650 12px/1 Georgia, serif;
@@ -61,8 +61,8 @@ button.help-trigger {
 }
 button.help-trigger:hover:enabled,
 button.help-trigger[aria-expanded="true"] {
-  color: #134d3b;
-  background: #dcece3;
+  color: light-dark(#134d3b, var(--button-text));
+  background: light-dark(#dcece3, var(--hover));
 }
 .help-field > .help-trigger {
   position: absolute;
@@ -81,11 +81,11 @@ button.help-trigger[aria-expanded="true"] {
   max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 12px 14px;
-  border: 1px solid #acbfb3;
+  border: 1px solid light-dark(#acbfb3, var(--control-border));
   border-radius: 8px;
-  box-shadow: 0 6px 24px #172e2433;
-  background: #fff;
-  color: #25382e;
+  box-shadow: 0 6px 24px light-dark(#172e2433, #0008);
+  background: var(--surface);
+  color: light-dark(#25382e, var(--text));
   font: 400 13px/1.5 Inter, "Segoe UI", sans-serif;
 }
 .help-popover strong {
