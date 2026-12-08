@@ -67,12 +67,13 @@ export function createAudioExport(onStateChange: () => void) {
     status.hidden = !text;
   }
   function controls() {
-    const working = phase === "plan" || phase === "run";
     settings.disabled = phase !== "idle";
     for (const include of list.querySelectorAll<HTMLInputElement>("input")) include.disabled = settings.disabled;
     byId<HTMLFieldSetElement>("audio-destination-settings").disabled = settings.disabled;
     browse.disabled = !profile.value;
-    cancel.hidden = byId("audio-progress").hidden = !working;
+    cancel.hidden = phase !== "plan" && phase !== "run";
+    status.classList.toggle("preview-loading", phase === "plan");
+    byId("audio-progress").hidden = phase !== "run";
     action.textContent = planId === undefined ? "Export prüfen" : "Export starten";
     action.disabled = phase !== "idle" || excluded.size === paths.length || !profile.value || !destination.value.trim() ||
       (paths.length === 1 && !destination.value.toLowerCase().endsWith("." + profile.value));

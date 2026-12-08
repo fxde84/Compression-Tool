@@ -48,7 +48,8 @@ export function createVideoExport(onStateChange: () => void) {
     settings.disabled = busy;
     byId<HTMLFieldSetElement>("video-destination-settings").disabled = busy || !source;
     cancel.hidden = !["inspect", "plan", "run"].includes(phase);
-    byId("video-progress").hidden = !["inspect", "plan", "run"].includes(phase);
+    status.classList.toggle("preview-loading", phase === "plan");
+    byId("video-progress").hidden = phase !== "inspect" && phase !== "run";
     const { name } = selectedProfile();
     action.textContent = written ? name + " exportiert" : planId === undefined ? "Export prüfen" : name + " exportieren";
     action.disabled = busy || !source || written || maxBytes === undefined || !destination.value.toLowerCase().endsWith("." + profile.value) ||

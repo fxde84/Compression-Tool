@@ -320,6 +320,9 @@ function resetCompletionSelection() {
 }
 function controls() {
   const busy = phase !== "idle" || picking;
+  el("preview-loading").hidden = phase !== "preview";
+  el("empty").hidden = phase === "preview" || !el("content").hidden;
+  el("estimate-result").classList.toggle("preview-loading", phase === "estimate");
   el<HTMLFieldSetElement>("settings").disabled = busy;
   el<HTMLFieldSetElement>("job-settings").disabled = busy;
   el<HTMLFieldSetElement>("destination-settings").disabled = busy;
@@ -407,7 +410,6 @@ function resetView() {
   el("report-path").textContent = "";
   el("completion-status").textContent = "";
   el("content").classList.remove("reported");
-  el("empty").hidden = false;
   notice();
   controls();
 }
@@ -816,7 +818,6 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   performance.textContent = `Geschätzt bis zu ${concurrency} ${concurrency === 1 ? "Bild" : "Bilder"} gleichzeitig · Threadlimit ${limits.max_threads} · RAM-Budget ${mib(limits.ram_budget_bytes)}`;
   performance.title = `${limits.logical_cpus} logische Prozessoren · ${mib(limits.available_memory_bytes)} verfügbar von ${mib(limits.total_memory_bytes)} RAM`;
   performance.hidden = !hasOutputs;
-  el("empty").hidden = true;
   el("content").hidden = false;
   table.closest("table")!.hidden = !hasOutputs;
   const rows = document.createDocumentFragment();
@@ -913,7 +914,7 @@ async function preview() {
   resetView();
   phase = "preview";
   button("cancel").disabled = false;
-  el("summary").textContent = "Vorschau wird berechnet …";
+  el("summary").textContent = "";
   controls();
   try {
     // A linked JSON file may have changed on disk since the last preview.

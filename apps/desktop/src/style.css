@@ -798,6 +798,41 @@ input::placeholder {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
+.preview-loading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.preview-loading::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: 1.15em;
+  height: 1.15em;
+  border: 2px solid var(--rule);
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-radius: 50%;
+}
+@keyframes preview-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: no-preference) {
+  .preview-loading::before { animation: preview-spin .9s linear infinite; }
+}
+#preview-loading {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 20px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+}
+#preview-loading::before {
+  width: 30px;
+  height: 30px;
+  border-width: 3px;
+}
 #empty {
   flex: 1;
   min-height: 80px;

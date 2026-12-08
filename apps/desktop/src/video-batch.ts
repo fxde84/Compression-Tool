@@ -114,7 +114,8 @@ export function createVideoBatch(onStateChange: () => void) {
     }
     cancel.hidden = !busy || phase === "browse";
     cancel.disabled = stopped;
-    progress.hidden = cancel.hidden;
+    status.classList.toggle("preview-loading", phase === "plan");
+    progress.hidden = phase !== "inspect" && phase !== "run";
     const active = selected();
     const name = profiles[profile.value as keyof typeof profiles].name;
     action.textContent = plan ? name + " exportieren" : finished ? "Erneut prüfen" : "Stapel prüfen";
@@ -223,7 +224,6 @@ export function createVideoBatch(onStateChange: () => void) {
   async function prepare() {
     const active = selected();
     phase = "plan";
-    progress.removeAttribute("value");
     controls();
     message("Quellen, Tonspuren und Zieldateien werden geprüft …");
     const preview = await invoke<Preview>("plan_video_batch", {

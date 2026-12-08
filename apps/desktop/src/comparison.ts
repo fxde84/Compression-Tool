@@ -118,6 +118,12 @@ export function createImageComparison() {
     void invoke("release_variant_preview", { ...trial }).catch(() => {});
     trial = undefined;
   }
+  function setStatus(state: "loading" | "measuring" | "loading-after" | "ready" | "closed" | "error" | "skipped", message = "") {
+    status.dataset.state = state;
+    status.classList.toggle("preview-loading", state === "loading" || state === "measuring" || state === "loading-after");
+    status.textContent = message;
+    status.hidden = !message;
+  }
   function close() {
     if (!dialog.open) return;
     releaseTrial(request);
@@ -126,9 +132,7 @@ export function createImageComparison() {
     resolution?.removeEventListener("change", watchResolution);
     resolution = undefined;
     clearImages();
-    status.dataset.state = "closed";
-    status.textContent = "";
-    status.hidden = true;
+    setStatus("closed");
     dialog.close();
   }
   closeButton.onclick = close;
@@ -148,9 +152,7 @@ export function createImageComparison() {
 
   function showOriginal(beforeBytes: number, pending: string) {
     byId("compare-before-bytes").textContent = bytes(beforeBytes);
-    byId("compare-after-size").textContent = pending;
-    status.dataset.state = "loading-after";
-    status.hidden = true;
+    setStatus("loading-after", pending);
     showImages();
   }
 
@@ -198,11 +200,9 @@ export function createImageComparison() {
       name.textContent = path.split(/[\\/]/).pop() || path;
       name.title = side === "before" && member ? source + "\n" + member : path;
     }
-    status.dataset.state = "loading";
     const variantName = byId("compare-after-name").textContent;
-    status.textContent = preview ? "Variante „" + variantName + "“ wird im Arbeitsspeicher erzeugt …"
-      : "Bildvergleich für „" + variantName + "“ wird geladen …";
-    status.hidden = false;
+    setStatus("loading", preview ? "Variante „" + variantName + "“ wird im Arbeitsspeicher erzeugt …"
+      : "Bildvergleich für „" + variantName + "“ wird geladen …");
     if (!dialog.open) dialog.showModal();
     closeButton.focus();
     for (const pane of images.querySelectorAll(".compare-viewport")) sizeObserver.observe(pane);
@@ -228,12 +228,11 @@ export function createImageComparison() {
             if (samePixels) {
               byId("compare-before-bytes").textContent = bytes(beforeBytes);
               if (cachedSize == null) {
-                status.dataset.state = "measuring";
-                status.textContent = "Die exakte PNG-Dateigröße wird berechnet …";
+                setStatus("measuring", "Die exakte PNG-Dateigröße wird berechnet …");
               }
               showImages();
             } else {
-              showOriginal(beforeBytes, "Wird erzeugt …");
+              showOriginal(beforeBytes, "Die Ausgabevariante wird erzeugt …");
             }
           });
           const measurement = cachedSize == null
@@ -244,11 +243,9 @@ export function createImageComparison() {
         }
         if (result.status === "skipped") {
           clearImages();
-          status.hidden = false;
-          status.dataset.state = "skipped";
-          status.textContent = result.byte_limit && result.byte_limit.selected_quality == null
+          setStatus("skipped", result.byte_limit && result.byte_limit.selected_quality == null
             ? "Der Export würde diese Variante überspringen, weil keine getestete Qualitätsstufe ins Limit passt."
-            : result.reason;
+            : result.reason);
           showLimit(result.byte_limit);
           return;
         }
@@ -263,7 +260,7 @@ export function createImageComparison() {
         if (side === "after") {
           after = measured?.after_bytes ?? outputBytes ?? length;
         } else if (canvas(side).width * canvas(side).height * 4 > 128 * 1024 * 1024) {
-          showOriginal(measured?.before_bytes ?? inputBytes, "Wird geladen …");
+          showOriginal(measured?.before_bytes ?? inputBytes, "Das Ausgabebild wird geladen …");
         }
       }
     } catch (error) {
@@ -271,10 +268,8 @@ export function createImageComparison() {
       // A failed measurement can race a pending bitmap decode.
       request++;
       clearImages();
-      status.hidden = false;
-      status.dataset.state = "error";
       const detail = error instanceof Error ? error.message : String(error);
-      status.textContent = subject + " kann nicht angezeigt werden. " + detail;
+      setStatus("error", subject + " kann nicht angezeigt werden. " + detail);
       return;
     } finally {
       releaseTrial(current);
@@ -286,9 +281,7 @@ export function createImageComparison() {
     difference.textContent = after === before ? "Gleiche Dateigröße"
       : sizeDifference({ delta_bytes: after - before, delta_percent: before ? 100 * (after - before) / before : null });
     showLimit(measured?.byte_limit);
-    status.dataset.state = "ready";
-    status.textContent = "";
-    status.hidden = true;
+    setStatus("ready");
     showImages();
   }
 
