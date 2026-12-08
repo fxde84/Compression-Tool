@@ -4,7 +4,6 @@ import { bindNameTokens } from "./name-tokens";
 import { addVariantHelp } from "./help";
 import { bindVariantConditions, sourceFormat, type VariantConditions } from "./variant-conditions";
 import "./variant-editor.css";
-import sizesTemplate from "../../../examples/mehrgroessen.json?raw";
 import edgesTemplate from "../../../examples/fotokanten.json?raw";
 import pixelExactTemplate from "../../../examples/kleinste-pixelgleiche-png.json?raw";
 
@@ -14,8 +13,8 @@ type Measure = "width" | "height" | "percent" | "length";
 export const pngPresets = new Map([
   ["adaptive", "Adaptiv · verlustfreies PNG"],
   ["fast_rgba", "Schnell · RGBA beibehalten"],
-  ["smallest_pixel_exact", "Kleinste pixelgleiche PNG"],
-  ["smallest_pixel_exact_rgba", "Kleinste pixelgleiche PNG · RGBA beibehalten"],
+  ["smallest_pixel_exact", "Kleinste Dateigröße · pixelgenau"],
+  ["smallest_pixel_exact_rgba", "Kleinste Dateigröße · pixelgenau, RGBA beibehalten"],
 ]);
 export const resamplingFilters = new Map([
   ["smooth", "Geglättet"],
@@ -62,12 +61,10 @@ interface RecipeDraft {
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fresh = (): RecipeDraft => ({ schema_version: 1, outputs: [{ format: "png" }] });
 const templates: Record<string, string> = {
-  sizes: sizesTemplate, edges: edgesTemplate, smallest_pixel_exact: pixelExactTemplate,
+  edges: edgesTemplate, smallest_pixel_exact: pixelExactTemplate,
 };
 function templateDraft(template: string): RecipeDraft {
   if (template === "webp") return { schema_version: 1, outputs: [{ format: "webp" }] };
-  if (template === "copyright")
-    return { schema_version: 1, outputs: [{}], copyright: { value: "", mode: "fill_missing" } };
   if (templates[template]) return JSON.parse(templates[template]);
   return { schema_version: 1, outputs: [{}] };
 }
@@ -137,6 +134,7 @@ export function createRecipeEditor(
   const copyrightValue = byId<HTMLTextAreaElement>("editor-copyright-value");
   const copyrightMode = byId<HTMLSelectElement>("editor-copyright-mode");
   const recipeSelect = byId<HTMLSelectElement>("recipe");
+  const recipeDescription = byId("recipe-description");
   const otherDrafts = document.createElement("optgroup");
   otherDrafts.label = "Weitere ungespeicherte Entwürfe";
   const sourceFormatLabels = new Map(Array.from(byId<HTMLSelectElement>("source-format").options,
@@ -286,9 +284,22 @@ export function createRecipeEditor(
     section.querySelector(".variant-summary")!.textContent = variantSummary(variant, inheritedFormat);
   }
 
+  function showRecipeDescription() {
+    const option = recipeSelect.selectedOptions[0];
+    let description = option.dataset.description ?? "";
+    if (option.value === "original" && selectedFormats.has("psd")) {
+      description = selectedFormats.size === 1
+        ? "Exportiert das gespeicherte Photoshop-Gesamtbild als WebP. Breite und Höhe bleiben gleich."
+        : "Optimiert im Quellformat und exportiert Photoshop-Dateien als WebP. Breite und Höhe bleiben gleich.";
+    }
+    recipeDescription.textContent = description;
+    recipeDescription.hidden = !description;
+  }
+
   function setSelectedFormats(formats: Set<string>) {
     if (formats.size === selectedFormats.size && Array.from(formats).every(format => selectedFormats.has(format))) return;
     selectedFormats = formats;
+    showRecipeDescription();
     draft.outputs.forEach((variant, index) => showFormat(variants.children[index], variant));
   }
 
@@ -561,6 +572,7 @@ export function createRecipeEditor(
   }
 
   function render() {
+    showRecipeDescription();
     name.value = draft.name ?? "";
     batchTitle.value = draft.batch_title ?? "";
     showBatchTitle();
@@ -598,6 +610,7 @@ export function createRecipeEditor(
     rememberDraft();
     templateId = "editor";
     selectOwnDraft();
+    showRecipeDescription();
   }
 
   function selectTemplate(id: string) {

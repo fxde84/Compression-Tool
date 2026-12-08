@@ -19,7 +19,7 @@ Erster Planungsstand aus der [Übergabe](../uebergabe-bildkompression.md), 27. N
 | Funktionsreferenz | Geplanter Umfang | Abnahme |
 | --- | --- | --- |
 | Caesium · Komprimieren und Konvertieren | Originalgröße und verlustfreie Optimierung als Standard. Opt-in für Qualität und Ziel-Dateigröße. Vorschau und Ergebnis je Ausgabe. | Einen 4000 × 4000-PNG-Export optimieren, Originalmaße und Kanäle vergleichen. Bei unerreichbarem Byte-Ziel das beste erreichte Ergebnis melden. Abmessungen nur bei erlaubter Änderung anpassen. |
-| PNGGauntlet · vertiefte PNG-Optimierung | Schnell, gründlich und „Kleinste pixelgleiche PNG“ in CLI und Desktop. Die Suche vergleicht geprüfte Kodierungen je Ausgabegröße. RGBA-Master können den Farbtyp fest vorgeben. | Grenzfälle mit 256 und 257 RGBA-Werten, unsichtbare Farben, 16 Bit, Metadaten, mehrere Zielgrößen und unveränderte Originalkopien prüfen. [CLI-Vertrag](cli.md#kleinste-pixelgleiche-png) · [Abnahmetest](../tests/integration/png_pixel_exact_cli.py) |
+| PNGGauntlet · vertiefte PNG-Optimierung | Schnelle und gründliche PNG-Komprimierung sowie die Suche nach der kleinsten geprüften Datei. Bei der Suche bleiben Pixelmaße, Farbwerte und Transparenz der jeweiligen Ausgabe erhalten. RGBA-Master können den Farbtyp fest vorgeben. | Grenzfälle mit 256 und 257 RGBA-Werten, unsichtbare Farben, 16 Bit, Metadaten, mehrere Zielgrößen und unveränderte Originalkopien prüfen. [CLI-Vertrag](cli.md#kleinste-pixelgleiche-png) · [Abnahmetest](../tests/integration/png_pixel_exact_cli.py) |
 | XnConvert · Stapel und Rezepte | Reihenfolge, mehrere Ausgaben, freie Maße, Namensmuster, Unterordner, Metadaten und Ausnahmen je Quelle. | Einen rechteckigen Fotoordner mit mehreren Zielgrößen und Formaten aus den jeweiligen Originalen ausgeben. In einem gemischten Auftrag Überschreibungen je Quelle, Konflikte und Teilfehler prüfen. |
 | XnConvert · Ausbau der Aktionen | Weitere Transformationen wie Drehen, Spiegeln und freies Zuschneiden, außerdem Farbkorrekturen, Filter und Wasserzeichen. | Pro Aktion Ein- und Ausgabe, Reihenfolge und Wechselwirkung mit Transparenz anhand von Referenzen belegen. |
 
@@ -124,7 +124,7 @@ Die Abnahme verwendet echte PNGs mit je 1.000 Byte. Eine Ausgabe von 750 Byte er
 
 ### Copyright für Fotostapel
 
-In der Windows-App lassen sich einzelne Fotos, ein Ordner oder ein ZIP mit dem Rezept „Copyright in Fotos eintragen“ bearbeiten. Der Anwender gibt den Vermerk einmal ein. Beim Export in Originalgröße bleiben Bilddaten, individuelle Bildtitel und Aufnahmezeiten erhalten. Die CLI unterstützt dieselbe Einstellung im JSON-Rezept.
+Im Rezepteditor lässt sich ein Copyright-Vermerk für einzelne Fotos, einen Ordner oder ein ZIP festlegen. Dazu unter **Weitere Rezeptoptionen** die Einstellung **Copyright-Vermerk bearbeiten** aktivieren. Bei einem reinen Metadatenexport bleiben Bilddaten, individuelle Bildtitel und Aufnahmezeiten erhalten. Die CLI unterstützt dieselbe Einstellung im JSON-Rezept.
 
 Standardmäßig ergänzt der Export nur fehlende Vermerke. Wer vorhandene Vermerke ersetzen möchte, wählt dies ausdrücklich aus. Die Vorschau zeigt je Foto den bisherigen und den geplanten Wert sowie die Aktion.
 

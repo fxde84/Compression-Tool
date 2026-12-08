@@ -148,7 +148,6 @@ fn load_recipe(selection: &str, file: Option<&Path>, draft: Option<Value>) -> Re
         "smallest_pixel_exact" => {
             include_str!("../../../../examples/kleinste-pixelgleiche-png.json")
         }
-        "sizes" => include_str!("../../../../examples/mehrgroessen.json"),
         "edges" => include_str!("../../../../examples/fotokanten.json"),
         "editor" => return crate::editor::parse_draft(draft.context("Rezeptentwurf fehlt")?),
         "custom" => {

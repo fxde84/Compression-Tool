@@ -95,16 +95,19 @@
           <div class="recipe-scroll">
             <fieldset id="job-settings" aria-labelledby="recipe-title">
               <label for="recipe">Rezept</label>
-              <select id="recipe">
-                <option value="original">Originalgröße optimieren</option>
-                <option value="webp">WebP in Originalgröße</option>
-                <option value="smallest_pixel_exact">Kleinste pixelgleiche PNG</option>
-                <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
-                <option value="edges">Fotokanten · 1200 px</option>
-                <option value="copyright">Copyright in Fotos eintragen</option>
-                <option value="editor">Eigener Entwurf</option>
-                <option value="custom">JSON-Datei verknüpfen</option>
+              <select id="recipe" aria-describedby="recipe-description">
+                <optgroup label="Mitgelieferte Rezepte">
+                  <option value="original" data-description="Versucht die Datei im Quellformat zu verkleinern. Breite und Höhe bleiben gleich.">Dateigröße optimieren · Auflösung behalten</option>
+                  <option value="webp" data-description="Speichert das Bild ohne zusätzlichen Qualitätsverlust als WebP. Breite und Höhe bleiben gleich.">In WebP umwandeln · Auflösung behalten</option>
+                  <option value="smallest_pixel_exact" data-description="Vergleicht verlustfreie Kodierungen statischer PNGs und übernimmt die kleinste geprüfte Datei. Pixelwerte und Auflösung bleiben gleich.">PNG-Dateigröße verlustfrei optimieren</option>
+                  <option value="edges" data-description="Eine Variante begrenzt die kurze Kante auf 1200 px, die andere die lange. Beide behalten das Seitenverhältnis bei.">Zwei PNGs mit 1200 px Zielkante</option>
+                </optgroup>
+                <optgroup label="Eigene Rezepte">
+                  <option value="editor">Eigener Entwurf</option>
+                  <option value="custom" data-description="Liest die gewählte Rezeptdatei beim Erstellen der Vorschau erneut ein.">JSON-Datei verknüpfen</option>
+                </optgroup>
               </select>
+              <p id="recipe-description" class="hint" hidden></p>
               <div id="custom" class="input-group" hidden>
                 <input
                   id="file"

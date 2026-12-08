@@ -283,15 +283,15 @@ def copyright_editor(page, app, cli, root, test_clipboard=False):
         settings = root / (mode + ".json")
         page.locator("#source").fill(str(source))
         page.locator("#output").fill(str(dest))
-        if mode == "fill_missing":
-            page.locator("#recipe").select_option("copyright")
-            expect(page.locator("#editor-copyright-enabled")).to_be_checked()
-            expect(page.locator("#preview")).to_be_disabled()
-        else:
-            page.locator("#recipe").select_option("editor")
-            new_recipe(page)
-            page.locator(".variant-format").select_option("")  # Keep the source format.
-            page.locator("#editor-copyright-enabled").check()
+        page.locator("#recipe").select_option("original")
+        advanced = page.locator("#editor-advanced")
+        if advanced.get_attribute("open") is None:
+            advanced.locator("summary").click()
+        enabled = page.locator("#editor-copyright-enabled")
+        expect(enabled).not_to_be_checked()
+        enabled.check()
+        expect(page.locator("#recipe")).to_have_value("editor")
+        expect(page.locator("#preview")).to_be_disabled()
         page.locator("#editor-copyright-value").fill(copyright_cli.VALUE)
         page.locator("#editor-copyright-mode").select_option(mode)
         editor_dialog(page, app, "editor-save", settings)
@@ -365,7 +365,7 @@ def add_variant(page):
     expand_recipe_fields(page)
 
 
-def editor_dialog(page, app, button_id, path=None):
+def editor_dialog(page, app, button_id, path=None, *, expand=True):
     button = page.locator("#" + button_id)
     button.click()
     options = ["-Save"] if button_id == "editor-save" else []
@@ -373,7 +373,7 @@ def editor_dialog(page, app, button_id, path=None):
     expect(button).to_be_enabled(timeout=15000)
     if path is not None:
         expect(page.locator("#editor-file-status")).to_contain_text(path.name, timeout=15000)
-        if button_id == "editor-open":
+        if button_id == "editor-open" and expand:
             expand_recipe_fields(page)
 
 
@@ -556,7 +556,13 @@ def recipe_editor(page, app, cli, root):
     dest = root / "Ordnerexport"
     page.locator("#source").fill(str(album))
     page.locator("#output").fill(str(dest))
-    page.locator("#recipe").select_option("sizes")
+    selector = page.locator("#recipe")
+    personal = root / "Meine Rezepte" / "Vier Breiten.json"
+    personal.parent.mkdir()
+    original_recipe = (PROJECT / "examples/mehrgroessen.json").read_bytes()
+    personal.write_bytes(original_recipe)
+    editor_dialog(page, app, "editor-open", personal, expand=False)
+    expect(selector).to_have_value("editor")
     expect(page.locator("#recipe-editor")).to_be_visible()
     variants = page.locator(".editor-variant")
     expect(variants).to_have_count(4)
@@ -566,20 +572,33 @@ def recipe_editor(page, app, cli, root):
         expect(variants.nth(i).locator(".variant-title")).to_have_text(f"Variante {i + 1}")
         expect(variants.nth(i).locator(".variant-summary")).to_contain_text(f"{width} px")
     assert [v.locator(".variant-width").input_value() for v in variants.all()] == ["256", "128", "64", "32"]
-    # Moving from an edited size template to a second edited template must keep both drafts.
-    selector = page.locator("#recipe")
+    # Switching between an imported recipe and an edited preset keeps both drafts.
     variants.first.locator(".variant-width").fill("384")
-    selector.select_option("copyright")
-    page.locator("#editor-copyright-value").fill("Studio Nord")
-    widths_draft = selector.locator("optgroup option").filter(has_text="Vier Breiten")
+    selector.select_option("webp")
+    webp_title = selector.locator("option:checked").inner_text()
+    description = page.locator("#recipe-description")
+    expect(description).to_contain_text("Breite und Höhe")
+    webp_description = description.inner_text()
+    variants.first.locator(".variant-mode").select_option("width")
+    expect(selector).to_have_value("editor")
+    assert not description.is_visible() or description.inner_text() != webp_description
+    variants.first.locator(".variant-width").fill("200")
+    retained = selector.locator('option[value^="draft-"]')
+    widths_draft = retained.filter(has_text=personal.name)
     selector.select_option(widths_draft.get_attribute("value"))
     expect(variants.first.locator(".variant-width")).to_have_value("384")
-    copyright_draft = selector.locator("optgroup option").filter(has_text="Copyright")
-    selector.select_option(copyright_draft.get_attribute("value"))
-    expect(page.locator("#editor-copyright-value")).to_have_value("Studio Nord")
-    selector.select_option("sizes")
+    personal_copy = personal.with_name("Vier Breiten bearbeitet.json")
+    editor_dialog(page, app, "editor-save", personal_copy)
+    assert [v["resize"]["size"]["width"] for v in json.loads(personal_copy.read_bytes())["outputs"]] == [384, 128, 64, 32]
+    assert personal.read_bytes() == original_recipe
+    webp_draft = retained.filter(has_text=webp_title)
+    selector.select_option(webp_draft.get_attribute("value"))
+    expect(variants.first.locator(".variant-width")).to_have_value("200")
+    editor_dialog(page, app, "editor-open", personal_copy)
+    expect(variants.first.locator(".variant-width")).to_have_value("384")
+    editor_dialog(page, app, "editor-open", personal)
     expect(variants.first.locator(".variant-width")).to_have_value("256")
-    # Compose two outputs from the example. Edits detach from the template.
+    # Compose two outputs from the personal recipe.
     for _ in range(2):
         variants.last.locator(".variant-remove").click()
     expect(page.locator("#recipe")).to_have_value("editor")
@@ -632,7 +651,10 @@ def recipe_editor(page, app, cli, root):
 
     # Generate a second recipe only after returning to an empty editor and
     # reopening the previously saved file through the native file chooser.
+    selector.select_option("webp")
     new_recipe(page)
+    expect(selector).to_have_value("editor")
+    assert not description.is_visible() or description.inner_text() != webp_description
     expect(variants).to_have_count(1)
     editor_dialog(page, app, "editor-open", saved)
     expect(name).to_have_value(template)
@@ -744,7 +766,7 @@ def pixel_exact_png(page, app, cli, root):
     raster.save(source, compress_level=0, dpi=(96, 96))
     original = source.read_bytes()
     exact, rgba, fast = "smallest_pixel_exact", "smallest_pixel_exact_rgba", "fast_rgba"
-    labels = {exact: "Kleinste pixelgleiche PNG", rgba: "Kleinste pixelgleiche PNG · RGBA beibehalten",
+    labels = {exact: "Kleinste Dateigröße · pixelgenau", rgba: "Kleinste Dateigröße · pixelgenau, RGBA beibehalten",
               fast: "Schnell · RGBA beibehalten", "adaptive": "Adaptiv · verlustfreies PNG"}
 
     def compare(settings, dest, modes, container=album):
@@ -779,7 +801,12 @@ def pixel_exact_png(page, app, cli, root):
     page.locator("#source").fill(str(album))
     page.locator("#output").fill(str(direct))
     page.locator("#recipe").select_option(exact)
+    explanation = page.locator("#recipe-description")
+    expect(explanation).to_be_visible()
+    for term in ("kleinste geprüfte Datei", "Pixelwerte", "Auflösung"):
+        expect(explanation).to_contain_text(term)
     compare(PROJECT / "examples/kleinste-pixelgleiche-png.json", direct, [exact])
+    assert (direct / source.name).stat().st_size < len(original)
 
     page.locator("#recipe").select_option("editor")
     new_recipe(page)
@@ -1282,12 +1309,24 @@ def source_format_labels(page, root):
                 assert image.format == file_format
                 image.load()
 
+    selector = page.locator("#recipe")
+    factory = selector.locator('optgroup[label="Mitgelieferte Rezepte"] option')
+    expect(factory).to_have_text([
+        "Dateigröße optimieren · Auflösung behalten", "In WebP umwandeln · Auflösung behalten",
+        "PNG-Dateigröße verlustfrei optimieren", "Zwei PNGs mit 1200 px Zielkante",
+    ])
+    own = selector.locator('optgroup[label="Eigene Rezepte"] option')
+    assert [option.get_attribute("value") for option in own.all()] == ["editor", "custom"]
+    expect(selector.locator('option[value="sizes"], option[value="copyright"]')).to_have_count(0)
+    description = page.locator("#recipe-description")
     source = page.locator("#source")
     format_filter = page.locator("#source-format")
     labels("Quellformat", "Wie Quelle")
     source.fill(str(png_dir))
     source_rows(page, [png_dir / name for name in pngs])
     labels("PNG", "Wie Quelle (PNG)")
+    expect(description).to_contain_text("Quellformat")
+    expect(description).not_to_contain_text("Photoshop")
     export(pngs, root / "PNG-Ausgabe", "PNG")
 
     source.fill(str(album))
@@ -1300,13 +1339,22 @@ def source_format_labels(page, root):
     labels("Quellformat", "Wie Quelle")
     format_filter.select_option("psd")
     labels("WebP (aus PSD)", "Wie Quelle (PSD → WebP)")
+    expect(description).to_contain_text("Photoshop")
+    expect(description).to_contain_text("WebP")
     export(["Motiv.webp"], root / "PSD-Ausgabe", "WEBP")
 
     source.fill(str(png_dir))
     source_rows(page, [png_dir / name for name in pngs])
-    page.locator("#recipe").select_option("webp")
+    selector.select_option("webp")
+    expect(description).to_be_visible()
+    expect(description).to_contain_text("WebP")
+    expect(description).to_contain_text("Breite und Höhe")
     labels("WEBP", "WebP")
-    export([Path(name).with_suffix(".webp").name for name in pngs], root / "WebP-Ausgabe", "WEBP")
+    output = root / "WebP-Ausgabe"
+    export([Path(name).with_suffix(".webp").name for name in pngs], output, "WEBP")
+    for name in pngs:
+        with Image.open(png_dir / name) as original, Image.open(output / Path(name).with_suffix(".webp")) as webp:
+            assert webp.size == original.size and webp.convert("RGBA").tobytes() == original.convert("RGBA").tobytes()
     page.locator("#reset").click()
 
 
@@ -1337,7 +1385,7 @@ def psd_export(page, app, root, screenshot):
 
     page.locator("#source-format").select_option("psd")
     source_rows(page, [source])
-    page.locator("#recipe").select_option(label="WebP in Originalgröße")
+    page.locator("#recipe").select_option("webp")
     expect(page.locator(".variant-format")).to_have_value("webp")
     preview(page)
     expect(page.locator("#rows .dest")).to_have_text(webp.name)
@@ -1905,7 +1953,8 @@ def check_live_log(page, log_file, root):
     density = struct.pack(">IIB", 3779, 3779, 1)
     photo.write_bytes(raw[:33] + chunk(b"pHYs", density[:-1] + bytes([9])) + raw[33:])
     page.locator("#source").fill(str(root))
-    page.locator("#recipe").select_option("sizes")
+    page.locator("#recipe").select_option("custom")
+    page.locator("#file").fill(str(PROJECT / "examples/mehrgroessen.json"))
     page.locator("#preview").click()
     expect(page.locator("#notice")).to_contain_text("4 blockierten Ausgaben")
     expect(page.locator("#run")).to_be_disabled()
@@ -2215,6 +2264,7 @@ def main():
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
     parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
+    parser.add_argument("--recipes-only", action="store_true", help="Check factory recipes, custom sizes, metadata and saved drafts.")
     parser.add_argument("--png-only", action="store_true", help="Only test PNG preset selection, recipe round trips and export.")
     parser.add_argument("--large-png-only", action="store_true", help="Run the opt-in large PNG preview and export check.")
     parser.add_argument("--series-crop-only", action="store_true", help="Test shared series cropping for folder and ZIP.")
@@ -2269,6 +2319,12 @@ def main():
             if args.large_png_only:
                 large_png(page, process, root / "Großes PNG")
                 comparison.large_transformed(page, args.cli.resolve(), root / "Große Variante", configure=configure)
+                return
+            if args.recipes_only:
+                recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
+                copyright_editor(page, process, args.cli.resolve(), root / "Copyright")
+                source_format_labels(page, root / "Quellformat")
+                pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
                 return
             if args.png_only:
                 pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
