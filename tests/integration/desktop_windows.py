@@ -79,18 +79,28 @@ def wait_for_app_page(browser):
 
 
 def check_workspace_layout(page):
-    cards = page.locator(".workspace > section")
-    expect(cards.locator("h2")).to_have_text(["Auftrag", "Rezeptauswahl", "Exportvorschau"])
-    bounds = [card.bounding_box() for card in cards.all()]
-    assert all(bounds), bounds
-    for left, right in zip(bounds, bounds[1:]):
-        assert abs(right["y"] - left["y"]) <= 1, bounds
-        assert left["x"] + left["width"] < right["x"], bounds
-    expect(cards.nth(0).locator(".drop-empty")).to_be_visible()
-    expect(cards.nth(1).locator("#recipe-editor .variant-mode")).to_be_visible()
-    expect(cards.nth(1).locator("#preview")).to_be_visible()
-    expect(cards.nth(2).locator("#run")).to_be_disabled()
-    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    tabs = page.get_by_role("tab")
+    expect(tabs).to_have_text(["Bilder", "Video", "Audio"])
+    page.locator("#tab-images").focus()
+    for key, kind in (("ArrowRight", "video"), ("End", "audio"), ("Home", "images")):
+        page.keyboard.press(key)
+        tab = page.locator("#tab-" + kind)
+        expect(tab).to_be_focused()
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(page.get_by_role("tabpanel")).to_have_count(1)
+        expect(page.locator("#panel-" + kind)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+    image_panel = page.locator("#panel-images")
+    source, recipe, results = [image_panel.locator(selector).bounding_box()
+                               for selector in ("#dropzone", "#recipe-card", ".results")]
+    assert source and recipe and results
+    assert abs(source["y"] - recipe["y"]) <= 1 and source["x"] + source["width"] < recipe["x"], (source, recipe)
+    assert results["y"] >= max(source["y"] + source["height"], recipe["y"] + recipe["height"]) - 1
+    expect(image_panel.locator(".drop-empty")).to_be_visible()
+    expect(image_panel.locator("#recipe-editor .variant-mode")).to_be_visible()
+    expect(image_panel.locator("#preview")).to_be_visible()
+    expect(image_panel.locator("#run")).to_be_disabled()
 
 
 def check_context_help(page):
@@ -2194,6 +2204,7 @@ def main():
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
     parser.add_argument("--source-format-only", action="store_true", help="Check recipe format labels, preview and export for PNG and PSD sources.")
     parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
+    parser.add_argument("--media-tabs-only", action="store_true", help="Exercise independent image, video and audio jobs across tab switches.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--audio-only", action="store_true", help="Run the local single-file and batch audio export checks.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
@@ -2250,6 +2261,10 @@ def main():
                 return
             if args.psd_only:
                 psd_export(page, process, root / "Photoshop", args.screenshot)
+                return
+            if args.media_tabs_only:
+                from desktop_media_tabs import exercise
+                exercise(page, process, root / "Medienreiter", native_files)
                 return
             if args.obs_video_only:
                 from desktop_obs_video import exercise

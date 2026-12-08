@@ -12,11 +12,24 @@
       <div class="brand"><img src="/src-tauri/icons/icon.png" alt="" />Compression Tool</div>
       <button id="reset" class="reset" disabled>Neuer Auftrag</button>
     </header>
+    <nav class="media-tabs" role="tablist" aria-label="Medienbereiche">
+      <button id="tab-images" type="button" role="tab" aria-controls="panel-images" aria-selected="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/></svg>Bilder
+      </button>
+      <button id="tab-video" type="button" role="tab" aria-controls="panel-video" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5l-2 4m8-4-2 4m8-4-2 4"/></svg>Video
+      </button>
+      <button id="tab-audio" type="button" role="tab" aria-controls="panel-audio" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg>Audio
+      </button>
+    </nav>
     <main>
-      <div class="title"><h1>Stapelverarbeitung</h1></div>
+      <p class="media-notice" id="media-activity" role="status" hidden></p>
+      <div id="panel-images" role="tabpanel" aria-labelledby="tab-images">
+      <div class="title"><h1>Bildexport</h1></div>
       <div class="workspace">
         <section class="card source-card" id="dropzone" aria-labelledby="settings-title">
-          <div class="card-heading"><h2 id="settings-title">Auftrag</h2></div>
+          <div class="card-heading"><h2 id="settings-title">Quelldateien</h2></div>
           <fieldset id="settings" aria-labelledby="settings-title">
             <div class="choose">
               <button id="add-files">Dateien oder ZIP öffnen</button>
@@ -31,7 +44,7 @@
           </fieldset>
           <div class="drop-empty">
             <span class="folder" aria-hidden="true"></span>
-            <strong>Bilder, Audiodateien, Videos, Ordner oder ZIP hier ablegen</strong>
+            <strong>Bilder, Ordner oder ZIP hier ablegen</strong>
             <p>Im Explorer kopierte Dateien mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
           </div>
           <section id="source-list" aria-label="Quelldateien" hidden>
@@ -68,10 +81,10 @@
           </section>
         </section>
         <section class="card recipe-card" id="recipe-card" aria-labelledby="recipe-title">
-          <div class="card-heading"><h2 id="recipe-title">Rezeptauswahl</h2></div>
+          <div class="card-heading"><h2 id="recipe-title">Bildeinstellungen</h2></div>
           <div class="recipe-scroll">
             <fieldset id="job-settings" aria-labelledby="recipe-title">
-              <label for="recipe">Vorlage</label>
+              <label for="recipe">Rezept</label>
               <select id="recipe">
                 <option value="original">Originalgröße optimieren</option>
                 <option value="webp">WebP in Originalgröße</option>
@@ -158,23 +171,6 @@
                 </select>
                 <p id="completion-end-hint" class="hint" hidden></p>
               </details>
-            </fieldset>
-          </div>
-          <div class="recipe-footer">
-            <fieldset id="destination-settings" aria-label="Exportziel">
-              <label for="output">Zielordner</label>
-              <div class="input-group">
-                <input
-                  id="output"
-                  placeholder="Automatisch"
-                  spellcheck="false"
-                  aria-describedby="output-hint"
-                />
-                <button id="browse-output" aria-label="Zielordner wählen">Wählen</button>
-              </div>
-              <p class="hint" id="output-hint">
-                Standardziel ist „Export“ bei der Quelle.
-              </p>
               <details id="delivery-options">
                 <summary>Lieferprüfung</summary>
                 <label class="completion-check"><input id="delivery-save" type="checkbox" />Prüfliste beim Export speichern</label>
@@ -194,9 +190,26 @@
                 </div>
               </details>
             </fieldset>
-            <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
           </div>
         </section>
+        <div class="recipe-footer">
+          <fieldset id="destination-settings" aria-label="Exportziel">
+            <label for="output">Zielordner</label>
+            <div class="input-group">
+              <input
+                id="output"
+                placeholder="Automatisch"
+                spellcheck="false"
+                aria-describedby="output-hint"
+              />
+              <button id="browse-output" aria-label="Zielordner wählen">Wählen</button>
+            </div>
+            <p class="hint" id="output-hint">
+              Standardziel ist „Export“ bei der Quelle.
+            </p>
+          </fieldset>
+          <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
+        </div>
         <section class="card results" aria-labelledby="view-title">
           <div class="result-head">
             <h2 id="view-title">Exportvorschau</h2>
@@ -229,7 +242,6 @@
               </dl>
             </section>
             <div id="empty">
-              <div class="sheets" aria-hidden="true"><i></i><b></b></div>
               <h3>Keine Vorschau erstellt</h3>
               <p>Hier erscheinen die Ausgaben mit Dateinamen, Zielordnern und Bildmaßen.</p>
             </div>
@@ -264,6 +276,7 @@
             ><button id="run" class="primary" disabled>Export starten</button>
           </footer>
         </section>
+      </div>
       </div>
       <template id="variant-template">
         <section class="editor-variant">
@@ -342,136 +355,176 @@
           </div>
         </section>
       </template>
+      <section id="panel-video" role="tabpanel" aria-labelledby="tab-video" hidden>
+        <div class="title media-heading">
+          <h1>Videoexport</h1>
+          <button type="button" id="video-add-files">Aufnahmen hinzufügen</button>
+        </div>
+        <p id="video-input-notice" class="media-notice" role="status" hidden></p>
+        <div id="video-empty" class="media-empty">
+          <div class="drop-empty"><span class="folder" aria-hidden="true"></span>
+            <strong>Aufnahmen hier ablegen</strong>
+            <p>MP4- oder MKV-Dateien für den Export als MP4 oder WebM auswählen.</p>
+          </div>
+        </div>
+        <section id="video-export" class="media-editor" aria-labelledby="video-title" hidden>
+          <div class="media-columns">
+            <section class="card media-card">
+              <h2>Quelldatei</h2>
+              <h3 id="video-name"></h3>
+              <p id="video-info" class="video-note"></p>
+              <dl id="video-sizes" hidden>
+                <div><dt>Original</dt><dd id="video-before"></dd></div>
+                <div><dt id="video-output-label">MP4-Export</dt><dd id="video-after"></dd></div>
+                <div><dt>Differenz</dt><dd id="video-difference"></dd></div>
+              </dl>
+            </section>
+            <section class="card media-card">
+              <h2 id="video-title">Videoeinstellungen</h2>
+              <fieldset id="video-settings" hidden>
+                <label for="video-profile">Ausgabeprofil</label>
+                <select id="video-profile">
+                  <option value="mp4">MP4 für Web und Social Media</option>
+                  <option value="webm">WebM für die Website</option>
+                </select>
+                <label for="video-track">Tonspur für den Export</label>
+                <select id="video-track"></select>
+                <p id="video-omitted" class="video-note" hidden></p>
+                <label for="video-max-mb">Uploadlimit in MB (optional)</label>
+                <input id="video-max-mb" type="text" inputmode="decimal" autocomplete="off"
+                  placeholder="Ohne Limit" aria-describedby="video-limit-hint" />
+                <p class="video-note" id="video-limit-hint">1 MB entspricht 1.000.000 Byte. Mit Limit kann der Export mehrere Durchläufe brauchen.</p>
+                <p class="video-note" id="video-format"></p>
+              </fieldset>
+            </section>
+          </div>
+          <footer class="media-footer">
+            <fieldset id="video-destination-settings">
+              <label id="video-destination-label" for="video-destination">MP4-Zieldatei</label>
+              <div class="input-group">
+                <input id="video-destination" spellcheck="false" autocomplete="off" />
+                <button id="video-browse-output">Wählen …</button>
+              </div>
+            </fieldset>
+            <div class="media-actions">
+              <button id="video-cancel" hidden>Abbrechen</button>
+              <button id="video-action" class="primary" disabled>Export prüfen</button>
+            </div>
+            <p id="video-status" role="status"></p>
+            <progress id="video-progress" aria-label="Video wird verarbeitet" hidden></progress>
+          </footer>
+        </section>
+        <section id="video-batch" class="media-editor" aria-labelledby="video-batch-title" hidden>
+          <fieldset id="video-batch-settings" class="media-columns" aria-label="Stapeleinstellungen">
+            <section class="card media-card">
+              <h2>Quelldateien</h2>
+              <ul id="video-batch-rows" aria-label="Aufnahmen und Exportergebnisse"></ul>
+            </section>
+            <section class="card media-card">
+              <h2 id="video-batch-title">Videoeinstellungen</h2>
+              <label>Ausgabeprofil
+                <select id="video-batch-profile">
+                  <option value="mp4">MP4 · H.264 / AAC</option>
+                  <option value="webm">WebM · VP9 / Opus</option>
+                </select>
+              </label>
+              <label for="video-batch-edit-row">Aufnahme bearbeiten</label>
+              <select id="video-batch-edit-row"></select>
+              <div id="video-batch-editor"></div>
+              <details class="common-limit">
+                <summary>Gemeinsames Uploadlimit</summary>
+                <label for="video-batch-limit">Uploadlimit für alle Aufnahmen in MB</label>
+                <div class="input-group batch-limit-all">
+                  <input id="video-batch-limit" aria-describedby="video-batch-limit-hint video-batch-limit-error" inputmode="decimal" placeholder="Ohne Limit" autocomplete="off" />
+                  <button id="video-batch-apply-limit">Für alle übernehmen</button>
+                </div>
+                <p id="video-batch-limit-error" class="batch-result" data-error hidden>Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.</p>
+                <p id="video-batch-limit-hint" class="video-note">1 MB entspricht 1.000.000 Byte. Du kannst das Limit pro Aufnahme ändern.</p>
+              </details>
+            </section>
+          </fieldset>
+          <footer class="media-footer">
+            <fieldset id="video-batch-destination-settings">
+              <label for="video-batch-output">Gemeinsamer Zielordner</label>
+              <div class="input-group">
+                <input id="video-batch-output" spellcheck="false" autocomplete="off" />
+                <button id="video-batch-browse">Wählen …</button>
+              </div>
+            </fieldset>
+            <div class="media-actions">
+              <button id="video-batch-cancel" hidden>Abbrechen</button>
+              <button id="video-batch-action" class="primary" disabled>Stapel prüfen</button>
+            </div>
+            <p id="video-batch-status" role="status"></p>
+            <progress id="video-batch-progress" aria-label="Fortschritt im Stapel" hidden></progress>
+          </footer>
+        </section>
+      </section>
+      <section id="panel-audio" role="tabpanel" aria-labelledby="tab-audio" hidden>
+        <div class="title media-heading">
+          <h1>Audioexport</h1>
+          <button type="button" id="audio-add-files">Audiodateien hinzufügen</button>
+        </div>
+        <p id="audio-input-notice" class="media-notice" role="status" hidden></p>
+        <div id="audio-empty" class="media-empty">
+          <div class="drop-empty"><span class="folder" aria-hidden="true"></span>
+            <strong>Audiodateien hier ablegen</strong>
+            <p>WAV, FLAC, MP3, M4A, Opus oder Ogg auswählen.</p>
+          </div>
+        </div>
+        <section id="audio-export" class="media-editor" aria-labelledby="audio-title" hidden>
+          <fieldset id="audio-settings" class="media-columns" aria-label="Audioauftrag">
+            <section class="card media-card">
+              <h2>Quelldateien</h2>
+              <ul id="audio-rows" aria-label="Audiodateien und Ergebnisse"></ul>
+            </section>
+            <section class="card media-card">
+              <h2 id="audio-title">Audioeinstellungen</h2>
+              <label for="audio-profile">Ausgabeformat</label>
+              <select id="audio-profile">
+                <option value="" disabled>Format wählen …</option>
+                <option value="flac">FLAC · verlustfrei komprimieren</option>
+                <option value="mp3">MP3 · verlustbehaftet</option>
+                <option value="m4a">M4A (AAC) · verlustbehaftet</option>
+                <option value="opus">Opus · verlustbehaftet</option>
+                <option value="wav">WAV (PCM) · unkomprimiert</option>
+              </select>
+              <div id="audio-bitrate-field" hidden>
+                <label for="audio-bitrate">Zielbitrate</label>
+                <select id="audio-bitrate">
+                  <option value="64">64 kbit/s</option>
+                  <option value="96">96 kbit/s</option>
+                  <option value="128" selected>128 kbit/s</option>
+                  <option value="192">192 kbit/s</option>
+                  <option value="256">256 kbit/s</option>
+                </select>
+              </div>
+              <p id="audio-format" class="video-note"></p>
+            </section>
+          </fieldset>
+          <footer class="media-footer">
+            <fieldset id="audio-destination-settings">
+              <label id="audio-destination-label" for="audio-destination">Zieldatei</label>
+              <div class="input-group">
+                <input id="audio-destination" spellcheck="false" autocomplete="off" />
+                <button id="audio-browse-output">Wählen …</button>
+              </div>
+            </fieldset>
+            <div class="media-actions">
+              <button id="audio-cancel" hidden>Abbrechen</button>
+              <button id="audio-action" class="primary" disabled>Export prüfen</button>
+            </div>
+            <p id="audio-status" role="status"></p>
+            <progress id="audio-progress" aria-label="Audio wird verarbeitet" hidden></progress>
+          </footer>
+        </section>
+      </section>
       <details class="diagnostics">
         <summary>Protokoll</summary>
         <p id="log-path" aria-live="polite">Protokollpfad wird geladen …</p>
         <button id="open-log" disabled>Protokollordner öffnen</button>
       </details>
     </main>
-    <dialog id="audio-export" aria-labelledby="audio-title">
-      <header class="compare-heading">
-        <h2 id="audio-title">Audio exportieren</h2>
-        <button id="audio-close" autofocus>Schließen</button>
-      </header>
-      <div class="video-body">
-        <fieldset id="audio-settings">
-          <label for="audio-profile">Ausgabeformat</label>
-          <select id="audio-profile">
-            <option value="" disabled>Format wählen …</option>
-            <option value="flac">FLAC · verlustfrei komprimieren</option>
-            <option value="mp3">MP3 · verlustbehaftet</option>
-            <option value="m4a">M4A (AAC) · verlustbehaftet</option>
-            <option value="opus">Opus · verlustbehaftet</option>
-            <option value="wav">WAV (PCM) · unkomprimiert</option>
-          </select>
-          <div id="audio-bitrate-field" hidden>
-            <label for="audio-bitrate">Zielbitrate</label>
-            <select id="audio-bitrate">
-              <option value="64">64 kbit/s</option>
-              <option value="96">96 kbit/s</option>
-              <option value="128" selected>128 kbit/s</option>
-              <option value="192">192 kbit/s</option>
-              <option value="256">256 kbit/s</option>
-            </select>
-          </div>
-          <p id="audio-format" class="video-note"></p>
-          <label id="audio-destination-label" for="audio-destination">Zieldatei</label>
-          <div class="input-group">
-            <input id="audio-destination" spellcheck="false" autocomplete="off" />
-            <button id="audio-browse-output">Wählen …</button>
-          </div>
-        </fieldset>
-        <ul id="audio-rows" aria-label="Audiodateien und Ergebnisse"></ul>
-        <p id="audio-status" role="status"></p>
-      </div>
-      <footer>
-        <progress id="audio-progress" aria-label="Audio wird verarbeitet" hidden></progress>
-        <button id="audio-cancel" hidden>Abbrechen</button>
-        <button id="audio-action" class="primary">Export prüfen</button>
-      </footer>
-    </dialog>
-    <dialog id="video-export" aria-labelledby="video-title">
-      <header class="compare-heading">
-        <h2 id="video-title">Video für das Web exportieren</h2>
-        <button id="video-close" autofocus>Schließen</button>
-      </header>
-      <div class="video-body">
-        <h3 id="video-name"></h3>
-        <p id="video-info"></p>
-        <fieldset id="video-settings" hidden>
-          <label for="video-profile">Ausgabeprofil</label>
-          <select id="video-profile">
-            <option value="mp4">MP4 für Web und Social Media</option>
-            <option value="webm">WebM für die Website</option>
-          </select>
-          <label for="video-track">Tonspur für den Export</label>
-          <select id="video-track"></select>
-          <p id="video-omitted" class="video-note" hidden></p>
-          <label for="video-max-mb">Uploadlimit in MB (optional)</label>
-          <input id="video-max-mb" type="text" inputmode="decimal" autocomplete="off"
-            placeholder="Ohne Limit" aria-describedby="video-limit-hint" />
-          <p class="video-note" id="video-limit-hint">1 MB entspricht 1.000.000 Byte. Mit Limit kann der Export mehrere Durchläufe brauchen.</p>
-          <label id="video-destination-label" for="video-destination">MP4-Zieldatei</label>
-          <div class="input-group">
-            <input id="video-destination" spellcheck="false" autocomplete="off" />
-            <button id="video-browse-output">Wählen …</button>
-          </div>
-          <p class="video-note" id="video-format"></p>
-        </fieldset>
-        <p id="video-status" role="status"></p>
-        <dl id="video-sizes" hidden>
-          <div><dt>Original</dt><dd id="video-before"></dd></div>
-          <div><dt id="video-output-label">MP4-Export</dt><dd id="video-after"></dd></div>
-          <div><dt>Differenz</dt><dd id="video-difference"></dd></div>
-        </dl>
-      </div>
-      <footer>
-        <progress id="video-progress" aria-label="Video wird verarbeitet" hidden></progress>
-        <button id="video-cancel" hidden>Abbrechen</button>
-        <button id="video-action" class="primary" disabled>Export prüfen</button>
-      </footer>
-    </dialog>
-    <dialog id="video-batch" aria-labelledby="video-batch-title">
-      <header class="compare-heading">
-        <h2 id="video-batch-title">Video-Stapelexport</h2>
-        <button id="video-batch-close" autofocus>Schließen</button>
-      </header>
-      <div class="video-body">
-        <fieldset id="video-batch-settings" aria-label="Stapeleinstellungen">
-          <div class="batch-options">
-            <label>Ausgabeprofil
-              <select id="video-batch-profile">
-                <option value="mp4">MP4 · H.264 / AAC</option>
-                <option value="webm">WebM · VP9 / Opus</option>
-              </select>
-            </label>
-            <div>
-              <label for="video-batch-output">Gemeinsamer Zielordner</label>
-              <div class="input-group">
-                <input id="video-batch-output" spellcheck="false" autocomplete="off" />
-                <button id="video-batch-browse">Wählen …</button>
-              </div>
-            </div>
-          </div>
-          <label for="video-batch-limit">Uploadlimit für alle Aufnahmen in MB</label>
-          <div class="input-group batch-limit-all">
-            <input id="video-batch-limit" aria-describedby="video-batch-limit-hint video-batch-limit-error" inputmode="decimal" placeholder="Ohne Limit" autocomplete="off" />
-            <button id="video-batch-apply-limit">Für alle übernehmen</button>
-          </div>
-          <p id="video-batch-limit-error" class="batch-result" data-error hidden>Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.</p>
-          <p id="video-batch-limit-hint" class="video-note">1 MB entspricht 1.000.000 Byte. Du kannst das Limit pro Aufnahme ändern.</p>
-          <ul id="video-batch-rows" aria-label="Aufnahmen und Exportergebnisse"></ul>
-        </fieldset>
-      </div>
-      <footer>
-        <div class="batch-progress">
-          <p id="video-batch-status" role="status"></p>
-          <progress id="video-batch-progress" aria-label="Fortschritt im Stapel" hidden></progress>
-        </div>
-        <button id="video-batch-cancel" hidden>Abbrechen</button>
-        <button id="video-batch-action" class="primary" disabled>Stapel prüfen</button>
-      </footer>
-    </dialog>
     <template id="video-batch-row">
       <li>
         <label class="batch-heading"><input type="checkbox" class="batch-include" checked /><strong class="batch-name"></strong></label>

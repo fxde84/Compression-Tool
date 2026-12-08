@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { sep } from "@tauri-apps/api/path";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { additionalMediaPaths, mediaFolder } from "./media-paths";
 import { bytes, sizeDifference } from "./file-size";
 
 interface PreviewRow {
@@ -24,7 +25,7 @@ interface ExportRow {
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
-const filename = (path: string) => path.slice(path.lastIndexOf(sep()) + 1);
+const filename = (path: string) => path.slice(mediaFolder(path).length);
 const profileNotes: Record<string, string> = {
   flac: "Für WAV, FLAC und ALAC mit ganzzahligen Samples bis 24 Bit.",
   mp3: "Für Mono und Stereo. Eine niedrigere Bitrate verringert Dateigröße und Klangqualität.",
@@ -33,19 +34,20 @@ const profileNotes: Record<string, string> = {
   wav: "WAV speichert die dekodierten Samples als PCM und kann deutlich größer werden.",
 };
 
-export function createAudioExport() {
-  const dialog = byId<HTMLDialogElement>("audio-export");
+export function createAudioExport(onStateChange: () => void) {
+  const panel = byId("audio-export");
   const settings = byId<HTMLFieldSetElement>("audio-settings");
   const profile = byId<HTMLSelectElement>("audio-profile");
   const bitrate = byId<HTMLSelectElement>("audio-bitrate");
   const destination = byId<HTMLInputElement>("audio-destination");
   const browse = byId<HTMLButtonElement>("audio-browse-output");
-  const close = byId<HTMLButtonElement>("audio-close");
   const action = byId<HTMLButtonElement>("audio-action");
   const cancel = byId<HTMLButtonElement>("audio-cancel");
   const status = byId("audio-status");
   const list = byId("audio-rows");
-  let paths: string[] = [];
+  const paths: string[] = [];
+  const excluded = new Set<string>();
+  const selected = () => paths.filter(path => !excluded.has(path));
   let rows: PreviewRow[] = [];
   let planId: number | undefined;
   let phase: "idle" | "browse" | "plan" | "run" = "idle";
@@ -58,29 +60,49 @@ export function createAudioExport() {
   }
   function controls() {
     const working = phase === "plan" || phase === "run";
-    settings.disabled = close.disabled = phase !== "idle";
+    settings.disabled = phase !== "idle";
+    byId<HTMLFieldSetElement>("audio-destination-settings").disabled = settings.disabled;
     browse.disabled = !profile.value;
     cancel.hidden = byId("audio-progress").hidden = !working;
     action.textContent = planId === undefined ? "Export prüfen" : "Export starten";
-    action.disabled = phase !== "idle" || !profile.value || !destination.value.trim() ||
+    action.disabled = phase !== "idle" || excluded.size === paths.length || !profile.value || !destination.value.trim() ||
       (paths.length === 1 && !destination.value.toLowerCase().endsWith("." + profile.value));
+    onStateChange();
   }
   function renderRows(results: ExportRow[] = [], cancelled = false) {
     const exported = new Map(results.map(row => [row.index, row]));
+    let selectedIndex = 0;
     const items = paths.map((path, index) => {
       const item = document.createElement("li");
       const name = document.createElement("strong");
       name.textContent = filename(path);
       name.title = path;
-      item.append(name);
-      const row = rows[index];
-      if (!row) return item;
+      const label = document.createElement("label");
+      label.className = "audio-source-row";
+      const include = document.createElement("input");
+      include.type = "checkbox";
+      include.checked = !excluded.has(path);
+      include.onchange = () => {
+        if (include.checked) excluded.delete(path);
+        else excluded.add(path);
+        settingsChanged();
+        list.querySelectorAll<HTMLInputElement>("input")[index]?.focus();
+      };
+      label.append(include, name);
+      item.append(label);
       const detail = (text: string, error = false) => {
         const line = document.createElement("small");
         line.textContent = text;
         if (error) line.setAttribute("data-error", "");
         item.append(line);
       };
+      if (!include.checked) {
+        detail("Ausgelassen");
+        return item;
+      }
+      const exportIndex = selectedIndex++;
+      const row = rows[exportIndex];
+      if (!row) return item;
       if (row.source) {
         const source = row.source;
         const rate = number.format(source.sample_rate) + " Hz";
@@ -90,7 +112,7 @@ export function createAudioExport() {
           number.format(source.duration_seconds) + " s", bytes(source.input_bytes)].join(" · "));
       }
       detail(row.destination);
-      const result = exported.get(index);
+      const result = exported.get(exportIndex);
       const report = result?.report;
       const error = row.error || result?.error;
       if (error) detail(error, true);
@@ -124,10 +146,6 @@ export function createAudioExport() {
     settingsChanged();
   };
   bitrate.onchange = destination.oninput = settingsChanged;
-  close.onclick = () => dialog.close();
-  dialog.addEventListener("cancel", event => {
-    if (phase !== "idle") event.preventDefault();
-  });
   browse.onclick = async () => {
     phase = "browse";
     controls();
@@ -150,7 +168,8 @@ export function createAudioExport() {
     catch (error) { message(String(error), true); cancel.disabled = false; }
   };
   action.onclick = async () => {
-    if (phase !== "idle") return;
+    if (action.disabled || phase !== "idle") return;
+    const active = selected();
     cancel.disabled = false;
     const id = planId;
     planId = undefined;
@@ -159,17 +178,21 @@ export function createAudioExport() {
     try {
       if (id === undefined) {
         message("Quellen und Ziele werden geprüft …");
+        // The native single-file API expects a filename, including when only one batch row is checked.
+        const target = paths.length > 1 && active.length === 1
+          ? destination.value.replace(/[\\/]+$/, "") + sep() + filename(active[0]).replace(/\.[^.]+$/, "") + "." + profile.value
+          : destination.value;
         const preview = await invoke<{ id: number; ready: number; rows: PreviewRow[] }>("plan_audio", {
-          paths, destination: destination.value, format: profile.value,
+          paths: active, destination: target, format: profile.value,
           bitrateKbps: lossy() ? Number(bitrate.value) : null,
         });
         rows = preview.rows;
         renderRows();
         if (preview.ready) planId = preview.id;
-        message(preview.ready + " von " + paths.length + " für den Export bereit.", preview.ready === 0);
+        message(preview.ready + " von " + active.length + " für den Export bereit.", preview.ready === 0);
       } else {
         const progress = new Channel<number>();
-        progress.onmessage = index => message("Wird exportiert · " + filename(paths[index]));
+        progress.onmessage = index => message("Wird exportiert · " + filename(active[index]));
         const result = await invoke<{ rows: ExportRow[]; cancelled: boolean }>("export_audio", { id, progress });
         renderRows(result.rows, result.cancelled);
         const written = result.rows.filter(row => row.report?.status === "written").length;
@@ -184,19 +207,38 @@ export function createAudioExport() {
   };
 
   return {
-    get visible() { return dialog.open; },
-    open(selection: string[]) {
-      paths = [...new Set(selection)];
-      const single = paths.length === 1;
-      profile.value = paths.every(path => /\.(flac|wav)$/i.test(path)) ? "flac" : "";
+    get busy() { return phase !== "idle"; },
+    get hasSources() { return paths.length > 0; },
+    reset() {
+      if (phase !== "idle") return;
+      panel.hidden = true;
+      paths.length = 0;
+      excluded.clear();
+      profile.value = "";
       bitrate.value = "128";
-      const first = paths[0];
-      destination.value = single
-        ? first.replace(/\.[^.]+$/, "") + "-export" + (profile.value ? "." + profile.value : "")
-        : first.slice(0, first.lastIndexOf(sep()) + 1) + "Export";
-      byId("audio-destination-label").textContent = single ? "Zieldatei" : "Zielordner";
+      destination.value = "";
       settingsChanged();
-      dialog.showModal();
+    },
+    open(selection: string[]) {
+      if (phase !== "idle") return;
+      const added = additionalMediaPaths(paths, selection);
+      if (!added.length) return;
+      const previousCount = paths.length;
+      paths.push(...added);
+      const single = paths.length === 1;
+      if (!previousCount) {
+        profile.value = paths.every(path => /\.(flac|wav)$/i.test(path)) ? "flac" : "";
+        bitrate.value = "128";
+        const first = paths[0];
+        destination.value = single
+          ? first.replace(/\.[^.]+$/, "") + "-export" + (profile.value ? "." + profile.value : "")
+          : mediaFolder(first) + "Export";
+      } else if (previousCount === 1) {
+        destination.value = mediaFolder(destination.value);
+      }
+      byId("audio-destination-label").textContent = single ? "Zieldatei" : "Zielordner";
+      panel.hidden = false;
+      settingsChanged();
     },
   };
 }

@@ -39,7 +39,7 @@ pub(super) async fn plan_video(
     if !destination.is_absolute() {
         return Err("Bitte für die Video-Zieldatei einen vollständigen Pfad wählen.".into());
     }
-    let cancel = state.lock().unwrap().begin_media_check()?;
+    let cancel = state.lock().unwrap().begin_video_plan()?;
     let worker_cancel = cancel.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let plan = video::plan_cancellable_with_limit(
@@ -167,7 +167,7 @@ pub(super) async fn plan_video_batch(
     if !output_root.is_absolute() {
         return Err("Bitte einen vollständigen Pfad für den Zielordner wählen.".into());
     }
-    let cancel = state.lock().unwrap().begin_media_check()?;
+    let cancel = state.lock().unwrap().begin_video_plan()?;
     let worker_cancel = cancel.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let request = batch::Request {

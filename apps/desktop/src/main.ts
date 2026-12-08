@@ -149,9 +149,12 @@ const table = el<HTMLTableSectionElement>("rows");
 const reviewDelivery = createDeliveryReview();
 const comparison = createImageComparison();
 const proof = createProofSheet();
-const video = createVideoExport();
-const videoBatch = createVideoBatch();
-const audio = createAudioExport();
+type MediaTab = "images" | "video" | "audio";
+const mediaTabs: MediaTab[] = ["images", "video", "audio"];
+let activeTab: MediaTab = "images";
+const video = createVideoExport(controls);
+const videoBatch = createVideoBatch(controls);
+const audio = createAudioExport(controls);
 const meter = el<HTMLProgressElement>("progress");
 const pngColorNames: Record<string, string> = {
   Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
@@ -302,10 +305,49 @@ function controls() {
   button("run").disabled = busy || !reviewed;
   button("estimate").disabled = busy || !reviewed;
   for (const trial of table.querySelectorAll<HTMLButtonElement>(".trial-open")) trial.disabled = busy || !reviewed;
-  button("reset").disabled =
-    busy || !(input("delivery-save").checked || selectedFiles.size || input("source").value || input("output").value || input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
-      el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length);
+  const imageJob = input("delivery-save").checked || selectedFiles.size || input("source").value || input("output").value ||
+    input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
+    el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length;
+  const workingTab = phase !== "idle" ? "images" : video.busy || videoBatch.busy ? "video" : audio.busy ? "audio" : undefined;
+  const occupied = Boolean(workingTab) || picking;
+  const hasJob = activeTab === "images" ? imageJob : activeTab === "audio" ? audio.hasSources : video.hasSources || videoBatch.hasSources;
+  button("reset").disabled = occupied || !hasJob;
+  button("video-add-files").disabled = button("audio-add-files").disabled = occupied;
+  for (const tab of mediaTabs) el("panel-" + tab).inert = workingTab ? workingTab !== tab : picking;
+  const activity = el("media-activity");
+  activity.hidden = !workingTab || workingTab === activeTab;
+  if (!activity.hidden) activity.textContent = "Ein Auftrag im Bereich „" + el("tab-" + workingTab).textContent!.trim() + "“ läuft.";
   button("cancel").hidden = phase === "idle" || phase === "delivery";
+}
+
+function showTab(next: MediaTab) {
+  activeTab = next;
+  for (const tab of mediaTabs) {
+    const selected = tab === next;
+    const control = button("tab-" + tab);
+    control.setAttribute("aria-selected", String(selected));
+    control.tabIndex = selected ? 0 : -1;
+    el("panel-" + tab).hidden = !selected;
+  }
+  controls();
+}
+
+for (const [index, tab] of mediaTabs.entries()) {
+  const control = button("tab-" + tab);
+  control.onclick = () => showTab(tab);
+  control.onkeydown = event => {
+    let next: MediaTab;
+    switch (event.key) {
+      case "ArrowLeft": next = mediaTabs[(index + mediaTabs.length - 1) % mediaTabs.length]; break;
+      case "ArrowRight": next = mediaTabs[(index + 1) % mediaTabs.length]; break;
+      case "Home": next = mediaTabs[0]; break;
+      case "End": next = mediaTabs[mediaTabs.length - 1]; break;
+      default: return;
+    }
+    event.preventDefault();
+    showTab(next);
+    button("tab-" + next).focus();
+  };
 }
 
 function notice(message = "") {
@@ -364,19 +406,33 @@ async function selectPaths(paths: string[], allowContainer: boolean) {
   if (!paths.length) return;
   const images = await invoke<Pick<SourceRow, "selection_key" | "input_bytes">[] | "container" | "video" | "audio">("classify_sources", { paths });
   if (images === "audio") {
+    showTab("audio");
+    el("audio-input-notice").hidden = true;
     audio.open(paths);
     return;
   }
   if (images === "video") {
-    if (paths.length === 1) await video.open(paths[0]);
+    showTab("video");
+    el("video-input-notice").hidden = true;
+    if (videoBatch.hasSources) await videoBatch.open(paths);
+    else if (video.hasSources) {
+      const additions = paths.filter(path => !video.matches(path));
+      if (additions.length) {
+        const inspection = videoBatch.open(additions, video.selection);
+        if (videoBatch.hasSources) video.reset();
+        await inspection;
+      } else await video.open(paths[0]);
+    } else if (paths.length === 1) await video.open(paths[0]);
     else await videoBatch.open(paths);
     return;
   }
   if (images === "container") {
-    if (allowContainer) setSource(paths[0]);
-    else notice("Bitte im Explorer einzelne Dateien kopieren.");
+    if (!allowContainer) throw new Error("Bitte im Explorer einzelne Dateien kopieren.");
+    showTab("images");
+    setSource(paths[0]);
     return;
   }
+  showTab("images");
   const count = selectedFiles.size;
   if (!count) resetSourceSelection();
   for (const [i, { selection_key, input_bytes }] of images.entries()) {
@@ -392,28 +448,38 @@ async function selectPaths(paths: string[], allowContainer: boolean) {
   if (replaced) notice("Die Bildauswahl ersetzt den bisherigen Ordner- oder ZIP-Auftrag.");
 }
 async function pick(action: () => Promise<void>) {
-  if (phase !== "idle" || picking) return;
+  if (phase !== "idle" || picking || video.busy || videoBatch.busy || audio.busy) return;
   picking = true;
   controls();
   try {
     await action();
   } catch (error) {
-    showError(error);
+    inputError(error);
   } finally {
     picking = false;
     controls();
   }
 }
-function browse(kind: "folder" | "file" | "output" | "images") {
+function inputError(error: unknown) {
+  if (activeTab === "images") { showError(error); return; }
+  const notice = el(activeTab + "-input-notice");
+  notice.textContent = (error as Partial<Failure> | null)?.message ?? String(error);
+  notice.hidden = false;
+}
+
+const fileFilters = {
+  images: { name: "Bilder und ZIP-Archive", extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "psd", "zip"] },
+  video: { name: "Videoaufnahmen", extensions: ["mp4", "mkv"] },
+  audio: { name: "Audiodateien", extensions: ["wav", "flac", "mp3", "m4a", "opus", "ogg"] },
+};
+function browse(kind: "folder" | "file" | "output" | MediaTab) {
   return pick(async () => {
-    if (kind === "images") {
+    if (kind === "images" || kind === "video" || kind === "audio") {
+      const filter = fileFilters[kind];
       const paths = await open({
-        title: "Bilder, Audiodateien, Videos oder ein ZIP-Archiv wählen",
+        title: filter.name + " wählen",
         multiple: true,
-        filters: [{
-          name: "Bilder, Audio, Videos und ZIP-Archive",
-          extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "psd", "zip", "mp4", "mkv", "wav", "flac", "mp3", "m4a", "opus", "ogg"],
-        }],
+        filters: [filter],
       });
       if (paths) await selectPaths(paths, true);
       return;
@@ -1178,8 +1244,18 @@ for (const kind of ["folder", "file", "output"] as const) {
   button(kind === "file" || kind === "output" ? "browse-" + kind : kind).onclick = () => browse(kind);
 }
 button("add-files").onclick = () => browse("images");
+button("video-add-files").onclick = () => browse("video");
+button("audio-add-files").onclick = () => browse("audio");
 button("clear-files").onclick = () => setSource("");
 button("reset").onclick = () => {
+  if (activeTab !== "images") {
+    if (activeTab === "audio") audio.reset();
+    else { video.reset(); videoBatch.reset(); }
+    el(activeTab + "-input-notice").hidden = true;
+    controls();
+    button(activeTab + "-add-files").focus();
+    return;
+  }
   input("delivery-save").checked = false;
   resetCompletionSelection();
   selectedFiles.clear();
@@ -1193,14 +1269,17 @@ button("reset").onclick = () => {
   resetView();
   input("source").focus();
 };
+function canImportFiles() {
+  return phase === "idle" && !picking && !video.busy && !videoBatch.busy && !audio.busy && !document.querySelector("dialog[open]");
+}
 async function pasteFiles() {
-  if (phase !== "idle" || picking || readingClipboard || comparison.visible || proof.visible || video.visible || videoBatch.visible || audio.visible) return;
+  if (readingClipboard || !canImportFiles()) return;
   readingClipboard = true;
   try {
     const paths = await invoke<string[]>("clipboard_files");
     if (paths.length) await pick(() => selectPaths(paths, false));
   } catch (error) {
-    showError(error);
+    inputError(error);
   } finally {
     readingClipboard = false;
   }
@@ -1243,11 +1322,14 @@ button("cancel").onclick = async () => {
 };
 getCurrentWebview()
   .onDragDropEvent(({ payload }) => {
-    if (phase !== "idle" || picking || comparison.visible || proof.visible || video.visible || videoBatch.visible || audio.visible) return;
-    el("dropzone").classList.toggle("over", payload.type === "enter" || payload.type === "over");
+    const over = canImportFiles() && (payload.type === "enter" || payload.type === "over");
+    for (const tab of mediaTabs) {
+      el(tab === "images" ? "dropzone" : "panel-" + tab).classList.toggle("over", tab === activeTab && over);
+    }
+    if (!canImportFiles()) return;
     if (payload.type !== "drop") return;
     void pick(() => selectPaths(payload.paths, true));
   })
   .catch(showError);
 resetCompletionSelection();
-controls();
+showTab("images");

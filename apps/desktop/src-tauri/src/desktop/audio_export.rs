@@ -96,7 +96,12 @@ pub(super) async fn plan_audio(
     bitrate_kbps: Option<u32>,
     state: State<'_, SharedSession>,
 ) -> Result<Value, String> {
-    let cancel = state.lock().unwrap().begin_media_check()?;
+    let cancel = {
+        let mut session = state.lock().unwrap();
+        let cancel = session.begin_media_check()?;
+        session.audio_plans.clear();
+        cancel
+    };
     let worker_cancel = cancel.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         prepare(&paths, &destination, &format, bitrate_kbps, &worker_cancel)

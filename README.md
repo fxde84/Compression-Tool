@@ -14,7 +14,7 @@ Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen 
 
 ## Audiodateien umwandeln oder verkleinern
 
-1. Eine oder mehrere Audiodateien in das Fenster ziehen oder über die Dateiauswahl öffnen. Unterstützte Quellen sind WAV, FLAC, MP3, M4A und Ogg mit Opus oder Vorbis.
+1. Im Reiter **Audio** auf **Audiodateien hinzufügen** klicken oder die Dateien ins Fenster ziehen. Unterstützte Quellen sind WAV, FLAC, MP3, M4A und Ogg mit Opus oder Vorbis.
 2. Für eine verlustfrei komprimierte Kopie einer geeigneten Aufnahme **FLAC** wählen. Für kleinere Dateien **MP3**, **M4A (AAC)** oder **Opus** und die gewünschte Bitrate wählen. Bei gleicher Spieldauer ergibt eine niedrigere Bitrate üblicherweise eine kleinere Datei. **WAV** erzeugt unkomprimiertes PCM zur Weiterbearbeitung und kann deutlich größer ausfallen.
 3. Für eine Einzeldatei den Zielpfad wählen, für mehrere Dateien den Zielordner. **Export prüfen** zeigt die geplanten Ausgaben. Mit **Export starten** beginnt die Verarbeitung. Im Ergebnis stehen die tatsächlichen Größen einschließlich Ersparnis oder Zuwachs.
 
@@ -22,7 +22,7 @@ FFmpeg und FFprobe müssen im Suchpfad verfügbar sein. Der Export übernimmt di
 
 ## Eine OBS-Aufnahme als MP4 oder WebM exportieren
 
-1. Eine einzelne **MP4** (auch regulär beendete OBS-Hybrid-MP4) oder **MKV** in das App-Fenster ziehen oder über die Dateiauswahl öffnen. Der Videodialog zeigt Dauer, Auflösung, Bildrate und Originalgröße.
+1. Eine einzelne **MP4** (auch regulär beendete OBS-Hybrid-MP4) oder **MKV** in das App-Fenster ziehen oder im Reiter **Video** über **Aufnahmen hinzufügen** öffnen. Bei der Quelle stehen Dauer, Auflösung, Bildrate und Originalgröße.
 2. **WebM** für einen Export mit VP9 und Opus wählen. **MP4** verwendet H.264 und AAC mit Faststart für frühe Browserwiedergabe. Beide Profile kodieren verlustbehaftet und behalten die Bildmaße bei.
 3. Bei mehreren Tonspuren die gewünschte Mischung oder Einzelspur wählen, beispielsweise „Spiel“ oder „Mikrofon“. Eine einzelne unterstützte Tonspur wird vorausgewählt. Stumme Aufnahmen ergeben eine stumme Ausgabe.
 4. Wenn eine Plattform die Dateigröße begrenzt, trage das **Uploadlimit in MB** ein. Für 25 MB gib `25` ein, für 1,5 MB `1,5`. Ein MB entspricht 1.000.000 Byte. Passt der erste Export nicht, senkt die App bei weiteren Versuchen die Datenrate für Bild und Ton. Bleibt die Datei zu groß, zeigt sie die kleinste getestete Größe an. Ein leeres Feld verwendet das Standardprofil.
@@ -32,7 +32,7 @@ Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtas
 
 ## Mehrere OBS-Aufnahmen auf einmal exportieren
 
-1. Mehrere MP4- oder MKV-Aufnahmen gemeinsam ins Fenster ziehen oder in der Dateiauswahl markieren. Im Stapeldialog **MP4** oder **WebM** und den gemeinsamen Zielordner wählen.
+1. Mehrere MP4- oder MKV-Aufnahmen gemeinsam ins Fenster ziehen oder im Reiter **Video** nacheinander hinzufügen. Für den Stapel **MP4** oder **WebM** und den gemeinsamen Zielordner wählen.
 2. Pro Aufnahme die gewünschte Tonspur und bei Bedarf das **Uploadlimit in MB** wählen. Für dasselbe Limit bei mehreren Dateien lässt sich ein Wert auf alle Zeilen übertragen und anschließend einzeln anpassen. Ein leeres Limit verwendet das Standardprofil.
 3. **Stapel prüfen** anklicken. Die Vorschau zeigt für jede Aufnahme den Zielnamen, beispielsweise `Stream-web.mp4`. Bereits belegte Ziele werden übersprungen. Würden zwei Aufnahmen denselben Namen erhalten, meldet die Vorschau den Konflikt für beide.
 4. **MP4 exportieren** bzw. **WebM exportieren** startet die Verarbeitung. Jede fertige Aufnahme erhält einen eigenen Größenvergleich. Fehler und verfehlte Limits werden bei der betroffenen Aufnahme angezeigt. Ein Abbruch beendet die weitere Verarbeitung und erhält die bereits fertig exportierten Dateien.
@@ -47,7 +47,9 @@ Grundlage ist das in der PSD gespeicherte Gesamtbild mit sichtbaren Ebenen, Effe
 
 Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpacken und `compression-desktop.exe` starten. Die Oberfläche benötigt die Microsoft Edge WebView2 Runtime. [Windows-Voraussetzungen](https://v2.tauri.app/start/prerequisites/#webview2)
 
-1. Links unter **Auftrag** Bilder per Drag-and-drop, mit Strg+V aus dem Explorer oder über **Dateien oder ZIP öffnen** sammeln. Derselbe Dialog öffnet auch ein einzelnes ZIP. Über **Ordner wählen** oder per Drag-and-drop lässt sich ein kompletter Ordner öffnen. Ein Ordner oder ein Archiv ersetzt die bisherige Quelle.
+Die Reiter **Bilder**, **Video** und **Audio** behalten während der Sitzung jeweils ihre Dateiauswahl, Einstellungen und geprüften Exportpläne. **Neuer Auftrag** leert nur den aktuellen Bereich. Beim Ablegen oder Einfügen einer Dateiauswahl öffnet die App den passenden Reiter.
+
+1. Im Reiter **Bilder** unter **Quelldateien** Bilder per Drag-and-drop, mit Strg+V aus dem Explorer oder über **Dateien oder ZIP öffnen** sammeln. Derselbe Dialog öffnet auch ein einzelnes ZIP. Über **Ordner wählen** oder per Drag-and-drop lässt sich ein kompletter Ordner öffnen. Ein Ordner oder ein Archiv ersetzt die bisherige Quelle.
 2. Die Karte listet die Bilder sofort auf. Ein Klick auf **Dateiname**, **Pfad** oder **Größe** sortiert die Anzeige, ein weiterer kehrt die Reihenfolge um. Bei einem ZIP beziehen sich die Größen auf die einzelnen Bilddateien im Archiv. Die Sortierung ändert die Reihenfolge der Verarbeitung nicht.
    Alle Bilder sind zunächst angehakt. Entferne den Haken bei einzelnen Bildern oder wähle unter „Dateiformat“ beispielsweise PNG. Vorschau und Export verwenden die angehakten Bilder des angezeigten Formats. Bei „Alle Formate“ erscheinen auch die übrigen Bilder wieder, mit ihren bisherigen Häkchen. Der Formatfilter richtet sich nach der Dateiendung. JPG und JPEG gehören zur selben Auswahl.
 3. In der Mitte unter **Rezeptauswahl** mit einer Vorlage beginnen oder ein gespeichertes JSON-Rezept öffnen. Hier lassen sich Ausgabevarianten, Zielordner und die Grenzen für Threads und Arbeitsspeicher einstellen. Ohne Zielauswahl legt die App `Export` neben dem ersten ausgewählten Bild, im Quellordner oder neben dem ZIP an. Rezepte mit `use_input_folder` verwenden den Quellordner unmittelbar. Liegen die ausgewählten Bilder dafür in verschiedenen Ordnern, einen gemeinsamen Zielordner wählen.
@@ -187,7 +189,7 @@ python -m pip install Pillow==13.0.0 playwright==1.58.0
 python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
 ```
 
-Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft Einzel- und Stapelexport mit beiden Formaten, Tonspurwahl, Dateilimits und Größenvergleich.
+Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft Einzel- und Stapelexport mit beiden Formaten, Tonspurwahl, Dateilimits und Größenvergleich. `--media-tabs-only` prüft mit FFmpeg und FFprobe, dass der Wechsel zwischen Bilder, Video und Audio alle drei vorbereiteten Aufträge ausführbar hält.
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 

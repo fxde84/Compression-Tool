@@ -51,7 +51,7 @@ def check_upload_limit(page, root, clip, original_sizes, screenshot):
         expect(page.locator("#video-after")).to_have_text(byte_label(actual))
         expect(page.locator("#video-difference")).to_have_text(change_label(clip.stat().st_size, actual))
         if screenshot:
-            page.locator("#video-close").focus()
+            page.locator("#tab-video").focus()
             page.locator("#video-export").screenshot(path=str(screenshot.with_stem(screenshot.stem + "-limit-" + fmt)))
 
         blocked = root / ("Zu klein." + fmt)
@@ -79,15 +79,16 @@ def exercise(page, app, root, native_files, screenshot):
     native_files("windows_drop.ps1", app.pid, image)
     expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
 
-    page.locator("#add-files").click()
+    page.locator("#tab-video").click()
+    page.locator("#video-add-files").click()
     native_files("windows_choose_files.ps1", app.pid, clip)
-    dialog = page.locator("#video-export")
+    panel = page.locator("#video-export")
     profile = page.locator("#video-profile")
     track = page.locator("#video-track")
     destination = page.locator("#video-destination")
     action = page.locator("#video-action")
     status = page.locator("#video-status")
-    expect(dialog).to_be_visible()
+    expect(panel).to_be_visible()
     expect(profile).to_have_value("mp4")
     expect(page.locator("#video-info")).to_contain_text("160 × 90 px")
     expect(page.locator("#video-info")).to_contain_text("15 fps")
@@ -137,8 +138,8 @@ def exercise(page, app, root, native_files, screenshot):
     expect(page.locator("#video-difference")).to_have_text(change_label(before, after))
     assert hashlib.sha256(clip.read_bytes()).digest() == original
     if screenshot:
-        page.locator("#video-close").focus()
-        dialog.screenshot(path=str(screenshot))
+        page.locator("#tab-video").focus()
+        panel.screenshot(path=str(screenshot))
 
     profile.select_option("webm")
     expect(page.locator("#video-sizes")).to_be_hidden()
@@ -158,12 +159,14 @@ def exercise(page, app, root, native_files, screenshot):
     expect(page.locator("#video-difference")).to_have_text(change_label(before, webm_bytes))
     assert hashlib.sha256(clip.read_bytes()).digest() == original
     if screenshot:
-        page.locator("#video-close").focus()
-        dialog.screenshot(path=str(screenshot.with_stem(screenshot.stem + "-webm")))
+        page.locator("#tab-video").focus()
+        panel.screenshot(path=str(screenshot.with_stem(screenshot.stem + "-webm")))
     check_upload_limit(page, root, clip, {"mp4": after, "webm": webm_bytes}, screenshot)
     assert hashlib.sha256(clip.read_bytes()).digest() == original
-    page.locator("#video-close").click()
+    page.locator("#reset").click()
+    page.locator("#tab-images").click()
     expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
+    page.locator("#tab-video").click()
 
     silent = root / "Stumme Aufnahme.mkv"
     subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", clip, "-map", "0:v:0",
@@ -188,7 +191,7 @@ def exercise(page, app, root, native_files, screenshot):
     action.click()
     expect(page.locator("#video-sizes")).to_be_visible(timeout=60000)
     check_webm(silent_out.with_suffix(".webm"), None)
-    page.locator("#video-close").click()
+    page.locator("#reset").click()
 
     compact = root / "Kompakte Aufnahme.mkv"
     subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", clip, "-map", "0:v:0",
@@ -203,7 +206,8 @@ def exercise(page, app, root, native_files, screenshot):
     compact_output = root / "Kompakte Aufnahme-web.mp4"
     compact_size, exported_size = compact.stat().st_size, compact_output.stat().st_size
     expect(page.locator("#video-difference")).to_have_text(change_label(compact_size, exported_size))
-    page.locator("#video-close").click()
+    page.locator("#reset").click()
+    page.locator("#tab-images").click()
     print(f"Windows: Hybrid-MP4 mit Tonspur 2 (880 Hz), {before} → {after} Byte als MP4 "
           f"und {webm_bytes} Byte als WebM; "
           f"einzelne Tonspur {compact_size} → {exported_size} Byte, stummes MKV per "

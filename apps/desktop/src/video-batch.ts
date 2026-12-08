@@ -1,9 +1,13 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { additionalMediaPaths, mediaFolder, mediaPathKey } from "./media-paths";
+import type { SingleVideoSelection } from "./video-export";
 import { bytes, sizeDifference } from "./file-size";
 import { fillAudioTracks, profiles, uploadBytes, type VideoReport, type VideoSource } from "./video-settings";
 
 interface Row {
+  path: string;
+  controls: HTMLElement;
   source?: VideoSource;
   cancelled: boolean;
   issue?: string;
@@ -67,8 +71,10 @@ function showOutcome(row: Row, outcome: Outcome) {
   }
 }
 
-export function createVideoBatch() {
-  const dialog = byId<HTMLDialogElement>("video-batch");
+export function createVideoBatch(onStateChange: () => void) {
+  const editRow = byId<HTMLSelectElement>("video-batch-edit-row");
+  const editor = byId("video-batch-editor");
+  const panel = byId("video-batch");
   const template = byId<HTMLTemplateElement>("video-batch-row");
   const list = byId("video-batch-rows");
   const settings = byId<HTMLFieldSetElement>("video-batch-settings");
@@ -78,7 +84,6 @@ export function createVideoBatch() {
   const applyLimit = byId<HTMLButtonElement>("video-batch-apply-limit");
   const status = byId("video-batch-status");
   const action = byId<HTMLButtonElement>("video-batch-action");
-  const close = byId<HTMLButtonElement>("video-batch-close");
   const cancel = byId<HTMLButtonElement>("video-batch-cancel");
   const progress = byId<HTMLProgressElement>("video-batch-progress");
   const rows: Row[] = [];
@@ -97,7 +102,14 @@ export function createVideoBatch() {
   function controls() {
     const busy = phase !== "idle";
     settings.disabled = busy;
-    close.disabled = busy;
+    byId<HTMLFieldSetElement>("video-batch-destination-settings").disabled = busy;
+    editRow.disabled = busy || !rows.length;
+    for (const row of rows) {
+      const editable = !busy && !!row.source && !row.issue;
+      row.include.disabled = !editable;
+      row.track.disabled = !editable || !row.include.checked || !row.source!.audio_tracks.length;
+      row.limit.disabled = !editable || !row.include.checked;
+    }
     cancel.hidden = !busy || phase === "browse";
     cancel.disabled = stopped;
     progress.hidden = cancel.hidden;
@@ -109,6 +121,7 @@ export function createVideoBatch() {
     applyLimit.disabled = uploadBytes(commonLimit.value) === undefined;
     commonLimit.setAttribute("aria-invalid", String(applyLimit.disabled));
     byId("video-batch-limit-error").hidden = !applyLimit.disabled;
+    onStateChange();
   }
 
   function settingsChanged() {
@@ -118,9 +131,6 @@ export function createVideoBatch() {
     for (const row of rows) {
       const eligible = !!row.source && !row.issue;
       const enabled = eligible && row.include.checked;
-      row.include.disabled = !eligible;
-      row.track.disabled = !enabled || !row.source!.audio_tracks.length;
-      row.limit.disabled = !enabled;
       row.destination.textContent = "";
       const invalid = uploadBytes(row.limit.value) === undefined;
       row.limit.setAttribute("aria-invalid", String(enabled && invalid));
@@ -136,9 +146,17 @@ export function createVideoBatch() {
     controls();
   }
 
+  function showEditor() {
+    const row = rows[editRow.selectedIndex];
+    editor.replaceChildren(...(row ? [row.controls] : []));
+  }
+  editRow.onchange = showEditor;
+
   function addRow(path: string) {
     const li = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
     const row: Row = {
+      path,
+      controls: li.querySelector(".batch-controls")!,
       cancelled: false,
       include: li.querySelector(".batch-include")!,
       track: li.querySelector(".batch-track")!,
@@ -148,13 +166,16 @@ export function createVideoBatch() {
     };
     const name = li.querySelector<HTMLElement>(".batch-name")!;
     name.id = "batch-name-" + rows.length;
-    li.querySelector(".batch-controls")!.setAttribute("aria-labelledby", name.id);
+    row.controls.setAttribute("aria-labelledby", name.id);
+    row.controls.remove();
     name.textContent = path.split(/[\\/]/).pop() || path;
     li.querySelector(".batch-source")!.textContent = path;
     row.include.onchange = row.track.onchange = row.limit.oninput = settingsChanged;
     rowResult(row, "Wartet auf Prüfung");
+    editRow.add(new Option(name.textContent, String(rows.length)));
     list.append(li);
     rows.push(row);
+    return row;
   }
 
   profile.onchange = output.oninput = settingsChanged;
@@ -180,16 +201,16 @@ export function createVideoBatch() {
     }
   };
 
-  close.onclick = () => dialog.close();
-  dialog.addEventListener("cancel", event => {
-    if (phase !== "idle") event.preventDefault();
-  });
   cancel.onclick = async () => {
     stopped = true;
     controls();
     message("Stapel wird abgebrochen …");
     try { await invoke("cancel"); }
-    catch (error) { message(String(error), true); }
+    catch (error) {
+      stopped = false;
+      controls();
+      message(String(error), true);
+    }
   };
 
   async function prepare() {
@@ -277,40 +298,75 @@ export function createVideoBatch() {
   };
 
   return {
-    get visible() { return dialog.open; },
-    async open(paths: string[]) {
+    get busy() { return phase !== "idle"; },
+    get hasSources() { return rows.length > 0; },
+    reset() {
+      if (phase !== "idle") return;
+      panel.hidden = true;
       rows.length = 0;
       list.replaceChildren();
+      editRow.replaceChildren();
+      editor.replaceChildren();
       profile.value = "mp4";
-      output.value = paths[0].replace(/[^\\/]+$/, "");
-      commonLimit.value = "";
+      output.value = commonLimit.value = "";
+      stopped = finished = false;
+      plan = undefined;
+      message("");
+      controls();
+    },
+    async open(picked: string[], previous?: SingleVideoSelection) {
+      if (phase !== "idle") return;
+      // Picking a failed or cancelled file again retries that row without discarding the other recordings.
+      const retryRows = new Map(rows.filter(row => row.issue || row.cancelled).map(row => [mediaPathKey(row.path), row]));
+      const retained = rows.filter(row => !row.issue && !row.cancelled).map(row => row.path);
+      const paths = additionalMediaPaths(retained, previous ? [previous.path, ...picked] : picked);
+      if (!paths.length) return;
+      panel.hidden = false;
+      if (!rows.length) {
+        profile.value = previous?.profile ?? "mp4";
+        output.value = mediaFolder(previous?.destination || paths[0]);
+      }
       phase = "inspect";
       stopped = finished = false;
       plan = undefined;
-      paths.forEach(addRow);
-      progress.max = rows.length;
+      const inspecting = paths.map(path => {
+        const row = retryRows.get(mediaPathKey(path));
+        if (!row) return addRow(path);
+        row.source = undefined;
+        row.issue = undefined;
+        row.cancelled = false;
+        row.include.checked = true;
+        rowResult(row, "Wartet auf Prüfung");
+        return row;
+      });
+      showEditor();
+      progress.max = inspecting.length;
       progress.value = 0;
       controls();
-      dialog.showModal();
       message("Aufnahmen werden untersucht …");
       const onProgress = new Channel<number>();
       onProgress.onmessage = index => {
         if (phase !== "inspect" || stopped) return;
         progress.value = index;
-        if (index > 0) rowResult(rows[index - 1], "Prüfung beendet");
-        rowResult(rows[index], "Wird untersucht …");
-        message("Aufnahme " + (index + 1) + " von " + rows.length + " wird untersucht.");
+        if (index > 0) rowResult(inspecting[index - 1], "Prüfung beendet");
+        rowResult(inspecting[index], "Wird untersucht …");
+        message("Aufnahme " + (index + 1) + " von " + inspecting.length + " wird untersucht.");
       };
       let failure: string | undefined;
       try {
         const inspected = await invoke<Inspection[]>("inspect_video_batch", { paths, onProgress });
         for (const [index, item] of inspected.entries()) {
-          const row = rows[index];
+          const row = inspecting[index];
           row.cancelled = item.cancelled;
           if (!item.cancelled) {
             if (item.source) {
               row.source = item.source;
               fillAudioTracks(row.track, item.source);
+              if (previous && mediaPathKey(row.path) === mediaPathKey(previous.path)) {
+                if (Array.from(row.track.options).some(option => option.value === previous.track && !option.disabled))
+                  row.track.value = previous.track;
+                row.limit.value = previous.limit;
+              }
               if (item.source.audio_tracks.length && !item.source.audio_tracks.some(track => track.codec === "aac")) {
                 row.issue = "Die Aufnahme enthält keine unterstützte AAC-Tonspur.";
               }
@@ -321,17 +377,17 @@ export function createVideoBatch() {
         }
       } catch (error) {
         failure = stopped ? undefined : String(error);
-        for (const row of rows) {
+        for (const row of inspecting) {
           row.cancelled = stopped;
           row.issue = failure;
         }
       } finally {
-        for (const row of rows) if (row.cancelled || row.issue) row.include.checked = false;
+        for (const row of inspecting) if (row.cancelled || row.issue) row.include.checked = false;
         phase = "idle";
         settingsChanged();
       }
       if (failure) message(failure, true);
-      else if (stopped || rows.some(row => row.cancelled)) {
+      else if (stopped || inspecting.some(row => row.cancelled)) {
         message("Prüfung abgebrochen. " + selected().length + " von " + rows.length + " Aufnahmen auswählbar.");
       }
     },

@@ -50,10 +50,14 @@ impl Session {
             return Err("Ein Auftrag läuft bereits.".into());
         }
         let cancel = Arc::new(AtomicBool::new(false));
+        self.active = Some(cancel.clone());
+        Ok(cancel)
+    }
+
+    fn begin_video_plan(&mut self) -> Result<Arc<AtomicBool>, String> {
+        let cancel = self.begin_media_check()?;
         self.video_plan = None;
         self.video_batch_plan = None;
-        self.audio_plans.clear();
-        self.active = Some(cancel.clone());
         Ok(cancel)
     }
 

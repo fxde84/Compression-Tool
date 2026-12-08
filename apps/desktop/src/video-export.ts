@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
+import { mediaPathKey } from "./media-paths";
 import { bytes, compactBytes, sizeDifference } from "./file-size";
 import { durationLabel, fillAudioTracks, profiles, trackName, uploadBytes, type VideoReport, type VideoSource } from "./video-settings";
 
@@ -11,8 +12,16 @@ function withExtension(path: string, extension: string) {
   return path.replace(/\.(mp4|webm)$/i, "") + "." + extension;
 }
 
-export function createVideoExport() {
-  const dialog = byId<HTMLDialogElement>("video-export");
+export interface SingleVideoSelection {
+  path: string;
+  profile: string;
+  track: string;
+  limit: string;
+  destination: string;
+}
+
+export function createVideoExport(onStateChange: () => void) {
+  const panel = byId("video-export");
   const settings = byId<HTMLFieldSetElement>("video-settings");
   const profile = byId<HTMLSelectElement>("video-profile");
   const selectedProfile = () => profiles[profile.value as keyof typeof profiles];
@@ -20,9 +29,9 @@ export function createVideoExport() {
   const limit = byId<HTMLInputElement>("video-max-mb");
   const destination = byId<HTMLInputElement>("video-destination");
   const action = byId<HTMLButtonElement>("video-action");
-  const close = byId<HTMLButtonElement>("video-close");
   const cancel = byId<HTMLButtonElement>("video-cancel");
   const status = byId("video-status");
+  let path = "";
   let source: VideoSource | undefined;
   let planId: number | undefined;
   let maxBytes: number | null | undefined;
@@ -37,13 +46,14 @@ export function createVideoExport() {
   function controls() {
     const busy = phase !== "idle";
     settings.disabled = busy;
-    close.disabled = busy;
+    byId<HTMLFieldSetElement>("video-destination-settings").disabled = busy || !source;
     cancel.hidden = !["inspect", "plan", "run"].includes(phase);
     byId("video-progress").hidden = !["inspect", "plan", "run"].includes(phase);
     const { name } = selectedProfile();
     action.textContent = written ? name + " exportiert" : planId === undefined ? "Export prüfen" : name + " exportieren";
     action.disabled = busy || !source || written || maxBytes === undefined || !destination.value.toLowerCase().endsWith("." + profile.value) ||
       (source.audio_tracks.length > 0 && !track.value);
+    onStateChange();
   }
   function settingsChanged() {
     planId = undefined;
@@ -81,10 +91,6 @@ export function createVideoExport() {
   track.addEventListener("change", settingsChanged);
   destination.addEventListener("input", settingsChanged);
   limit.addEventListener("input", settingsChanged);
-  close.onclick = () => dialog.close();
-  dialog.addEventListener("cancel", event => {
-    if (phase !== "idle") event.preventDefault();
-  });
   byId<HTMLButtonElement>("video-browse-output").onclick = async () => {
     phase = "browse";
     controls();
@@ -166,9 +172,32 @@ export function createVideoExport() {
     }
   };
   return {
-    get visible() { return dialog.open; },
-    async open(path: string) {
+    get busy() { return phase !== "idle"; },
+    get hasSources() { return Boolean(path); },
+    get selection(): SingleVideoSelection | undefined {
+      return path ? { path, profile: profile.value, track: track.value, limit: limit.value, destination: destination.value } : undefined;
+    },
+    matches(other: string) { return Boolean(path) && mediaPathKey(path) === mediaPathKey(other); },
+    reset() {
+      if (phase !== "idle") return;
+      panel.hidden = true;
+      path = "";
       source = undefined;
+      profile.value = "mp4";
+      track.replaceChildren();
+      limit.value = destination.value = "";
+      settings.hidden = true;
+      byId("video-name").textContent = "";
+      byId("video-info").textContent = "";
+      settingsChanged();
+    },
+    async open(picked: string) {
+      if (phase !== "idle" || (source && mediaPathKey(picked) === mediaPathKey(path))) return;
+      panel.hidden = false;
+      path = picked;
+      source = undefined;
+      track.replaceChildren();
+      destination.value = "";
       profile.value = "mp4";
       limit.value = "";
       phase = "inspect";
@@ -178,7 +207,6 @@ export function createVideoExport() {
       byId("video-info").textContent = "";
       settingsChanged();
       message("Aufnahme wird untersucht …");
-      dialog.showModal();
       try {
         source = await invoke<VideoSource>("inspect_video", { path });
         const [numerator, denominator = "1"] = source.frame_rate.split("/");

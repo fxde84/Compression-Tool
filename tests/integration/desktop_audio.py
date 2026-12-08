@@ -13,15 +13,16 @@ def exercise(page, process, root, native_files):
     clip = root / "Aufnahme.wav"
     original_pcm = recording(clip)
     original_file = clip.read_bytes()
-    page.locator("#add-files").click()
+    page.locator("#tab-audio").click()
+    page.locator("#audio-add-files").click()
     native_files("windows_choose_files.ps1", process.pid, clip)
-    dialog = page.locator("#audio-export")
-    profile = dialog.locator("#audio-profile")
-    bitrate = dialog.locator("#audio-bitrate")
-    action = dialog.locator("#audio-action")
-    rows = dialog.locator("#audio-rows")
-    dest = dialog.locator("#audio-destination")
-    expect(dialog).to_be_visible()
+    panel = page.locator("#panel-audio")
+    profile = panel.locator("#audio-profile")
+    bitrate = panel.locator("#audio-bitrate")
+    action = panel.locator("#audio-action")
+    rows = panel.locator("#audio-rows")
+    dest = panel.locator("#audio-destination")
+    expect(panel).to_be_visible()
     expect(profile).to_have_value("flac")
     expect(bitrate).to_be_hidden()
     flac = root / "Archiv.flac"
@@ -36,7 +37,7 @@ def exercise(page, process, root, native_files):
     expect(rows).to_contain_text(byte_label(before))
     expect(rows).to_contain_text(byte_label(after))
     expect(rows).to_contain_text(change_label(before, after))
-    dialog.locator("#audio-close").click()
+    page.locator("#reset").click()
 
     second = root / "Musik.wav"
     shutil.copyfile(clip, second)
@@ -63,7 +64,7 @@ def exercise(page, process, root, native_files):
     check_audio(output / "Aufnahme.mp3", "mp3")
     assert occupied.read_bytes() == b"keep"
     assert clip.read_bytes() == second.read_bytes() == original_file
-    dialog.locator("#audio-close").click()
+    page.locator("#reset").click()
 
     subfolder = root / "Anderes Album"
     subfolder.mkdir()
@@ -78,8 +79,8 @@ def exercise(page, process, root, native_files):
     expect(rows.locator("li").filter(has_text="denselben Zielnamen")).to_have_count(2)
     expect(action).to_have_text("Export starten")
     action.click()
-    expect(dialog.locator("#audio-status")).to_contain_text("1 exportiert", timeout=60000)
-    expect(dialog.locator("#audio-status")).to_contain_text("3 fehlgeschlagen")
+    expect(panel.locator("#audio-status")).to_contain_text("1 exportiert", timeout=60000)
+    expect(panel.locator("#audio-status")).to_contain_text("3 fehlgeschlagen")
     assert [file.name for file in new_output.iterdir()] == ["Musik.flac"]
     assert decode(new_output / "Musik.flac", "s24le") == original_pcm
-    dialog.locator("#audio-close").click()
+    page.locator("#reset").click()
