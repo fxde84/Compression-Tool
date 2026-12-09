@@ -53,7 +53,7 @@ Die drei Spalten nutzen die verfügbare Fensterhöhe. Lange Listen und geöffnet
 
 Beim Reiterwechsel bleiben Dateiauswahl, Einstellungen und geprüfte Exportpläne während der Sitzung erhalten. **Neuer Auftrag** leert nur den aktuellen Bereich. Beim Ablegen oder Einfügen einer Dateiauswahl öffnet die App den passenden Reiter.
 
-Oben rechts unter **Darstellung** kannst du **Hell** oder **Dunkel** wählen. Die App merkt sich die Auswahl für den nächsten Start. Mit der Voreinstellung **System** folgt sie dem Windows-Farbschema.
+Unter **Darstellung** folgt **System** dem Windows-Farbschema auch bei laufender App. **Hell** und **Dunkel** legen das Farbschema unabhängig davon fest. Die App merkt sich die Auswahl für den nächsten Start. Die Medienbereiche, Dialoge, das FX-Monogramm und die Windows-Titelleiste wechseln gemeinsam. Ab Windows 11 übernimmt die native Titelleiste die exakten Graphit-Farben. Unter Windows 10 verwendet sie die native Hell- oder Dunkeldarstellung. Iris kennzeichnet primäre Aktionen, die aktive Auswahl und den Tastaturfokus.
 
 1. Im Reiter **Bilder** unter **Quelldateien** Bilder per Drag-and-drop, mit Strg+V aus dem Explorer oder über **Dateien oder ZIP öffnen** sammeln. Derselbe Dialog öffnet auch ein einzelnes ZIP. Über **Ordner wählen** oder per Drag-and-drop lässt sich ein kompletter Ordner öffnen. Ein Ordner oder ein Archiv ersetzt die bisherige Quelle.
 2. Die Karte listet die Bilder sofort auf. Ein Klick auf **Dateiname**, **Pfad** oder **Größe** sortiert die Anzeige, ein weiterer kehrt die Reihenfolge um. Bei einem ZIP beziehen sich die Größen auf die einzelnen Bilddateien im Archiv. Die Sortierung ändert die Reihenfolge der Verarbeitung nicht.
@@ -203,7 +203,7 @@ Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditio
 
 `--preview-loading-only` prüft die Ladeanzeige bei laufender Vorschau, Abschluss, Fehler und Abbruch sowie mit reduzierter Bewegung.
 
-`--appearance-only` prüft die gespeicherte Darstellungswahl, den Wechsel des Systemfarbschemas und die Lesbarkeit im Dunkelmodus. Mit `--screenshot dunkelmodus.png` speichert der Test die Ansicht mit einer vorbereiteten Bildvorschau.
+`--appearance-only` prüft die gespeicherte Darstellungswahl, simulierte Systemwechsel im laufenden Fenster, beide Monogramme, die Farben der drei Medienbereiche, die Kontexthilfe und den Dialog für die Bildvorschau. Mit `--screenshot dunkelmodus.png` speichert der Test die Ansicht mit einer vorbereiteten Bildvorschau.
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 

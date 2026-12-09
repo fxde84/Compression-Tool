@@ -362,6 +362,44 @@ fn log_status(log: State<'_, Log>) -> Value {
 }
 
 #[tauri::command]
+fn set_window_appearance(
+    window: tauri::Window,
+    theme: Option<tauri::Theme>,
+    background: [u8; 3],
+    text: [u8; 3],
+) -> Result<(), String> {
+    use windows_sys::Win32::{
+        Foundation::E_INVALIDARG,
+        Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute},
+    };
+
+    window.set_theme(theme).map_err(|error| error.to_string())?;
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    for (attribute, [r, g, b]) in [(DWMWA_CAPTION_COLOR, background), (DWMWA_TEXT_COLOR, text)] {
+        let color = u32::from_le_bytes([r, g, b, 0]);
+        // DWM copies this COLORREF during the call on the window's UI thread.
+        let result = unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0,
+                attribute as u32,
+                (&raw const color).cast(),
+                size_of_val(&color) as u32,
+            )
+        };
+        if result == E_INVALIDARG {
+            // Earlier Windows versions use the native light/dark theme set above.
+            return Ok(());
+        }
+        if result < 0 {
+            return Err(format!(
+                "Windows-Titelleiste einfärben: Fehler {result:#010x}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn open_log_folder(log: State<'_, Log>) -> Result<(), String> {
     log.open_folder().map_err(|error| error.to_string())
 }
@@ -750,7 +788,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::measure_preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::inspect_video_batch, video_export::plan_video, video_export::export_video, video_export::plan_video_batch, video_export::export_video_batch, audio_export::plan_audio, audio_export::export_audio, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::measure_preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::inspect_video_batch, video_export::plan_video, video_export::export_video, video_export::plan_video_batch, video_export::export_video_batch, audio_export::plan_audio, audio_export::export_audio, cancel, log_status, open_log_folder, log_ui_error, set_window_appearance, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
         .expect("Windows-Oberfläche starten");
 }

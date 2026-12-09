@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { bytes, sizeDifference } from "./file-size";
+import { bytes, sizeDifferenceLabel } from "./file-size";
 
 type Side = "before" | "after";
 type Selection = { id: number; index: number } | { id: number; inputIndex: number; outputIndex: number };
@@ -278,8 +278,8 @@ export function createImageComparison() {
     const before = measured?.before_bytes ?? inputBytes;
     byId("compare-before-bytes").textContent = bytes(before);
     byId("compare-after-bytes").textContent = bytes(after);
-    difference.textContent = after === before ? "Gleiche Dateigröße"
-      : sizeDifference({ delta_bytes: after - before, delta_percent: before ? 100 * (after - before) / before : null });
+    difference.replaceChildren(after === before ? "Gleiche Dateigröße"
+      : sizeDifferenceLabel({ delta_bytes: after - before, delta_percent: before ? 100 * (after - before) / before : null }));
     showLimit(measured?.byte_limit);
     setStatus("ready");
     showImages();
