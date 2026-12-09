@@ -1,0 +1,22 @@
+FX Compress & Convert für Windows x64
+
+1. Entpacke das vollständige ZIP in einen beschreibbaren Ordner auf dem PC oder USB-Stick.
+2. Öffne compression-desktop.exe im entpackten Ordner.
+3. Wähle Bilder, Video oder Audio und lege deine Dateien in das Fenster.
+
+Für die Oberfläche verwendet das Programm die auf Windows installierte Microsoft
+Edge WebView2 Runtime. Falls sie fehlt, zeigt das Programm beim Start einen
+Hinweis an. Den Evergreen-Installer bekommst du von Microsoft:
+https://developer.microsoft.com/microsoft-edge/webview2/
+
+Die Programme FFmpeg und FFprobe sowie ihre DLLs liegen in tools/ffmpeg. Lasse
+diesen Ordner und die Datei portable.flag neben der Anwendung. Die Anwendung
+verwendet diese Medienwerkzeuge auch, wenn auf dem PC kein FFmpeg installiert ist.
+
+Die Darstellung und das lokale WebView2-Profil liegen unter Daten/WebView2,
+die Anwendungsprotokolle unter Daten/Logs. Beende die Anwendung, bevor du den
+Ordner verschiebst, kopierst oder den USB-Stick auswirfst. Exportierte Bilder,
+Video- und Audiodateien findest du im jeweils gewählten Ausgabeordner.
+
+Unter licenses liegen die Lizenzhinweise der verwendeten Komponenten. Herkunft,
+Build-Konfiguration und Lizenztexte der Medienwerkzeuge stehen unter licenses/FFmpeg.

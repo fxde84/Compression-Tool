@@ -68,6 +68,22 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
+/// The portable Windows package keeps its tools and user data next to the executable.
+#[cfg(windows)]
+pub fn portable_app_dir() -> std::io::Result<Option<PathBuf>> {
+    let mut directory = std::env::current_exe()?;
+    directory.pop();
+    match fs::metadata(directory.join("portable.flag")) {
+        Ok(marker) if marker.is_file() => Ok(Some(directory)),
+        Ok(_) => Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            "portable.flag muss eine Datei sein. Bitte das portable ZIP vollständig entpacken.",
+        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Keep structured planning and metadata diagnostics identical across local clients.
 pub fn error_report(cause: &anyhow::Error) -> serde_json::Value {
     use serde_json::json;

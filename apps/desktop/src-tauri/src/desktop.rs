@@ -756,20 +756,36 @@ fn cancel(app: AppHandle, state: State<'_, SharedSession>) {
     }
 }
 
-pub fn run() {
+pub fn run(portable: Option<crate::startup::PortableData>) -> tauri::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SharedSession::default())
         .manage(tauri::async_runtime::Mutex::new(()))
-        .setup(|app| {
-            let directory = match std::env::var_os("COMPRESSION_TOOL_LOG_DIR") {
-                Some(path) => Ok(PathBuf::from(path)),
+        .setup(move |app| {
+            let log_dir = std::env::var_os("COMPRESSION_TOOL_LOG_DIR").map(PathBuf::from)
+                .or_else(|| portable.as_ref().map(|data| data.logs.clone()));
+            let directory = match log_dir {
+                Some(path) => Ok(path),
                 None => app.path().app_local_data_dir().map(|p| p.join("logs")).map_err(Into::into),
             };
             let log = Log::start(directory);
             log.record(app.handle(), None, "session.start", "info",
                 json!({"version":app.package_info().version.to_string(),"pid":std::process::id(),"exe":std::env::current_exe().ok()}));
             app.manage(log);
+            // Configure the profile before WebView2 creates the first window.
+            let config = &app.config().app.windows[0];
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), config)
+                .and_then(|builder| {
+                    let builder = match portable {
+                        Some(data) => builder.data_directory(data.profile),
+                        None => builder,
+                    };
+                    builder.build()
+                });
+            if let Err(error) = window {
+                crate::startup::show_error(&format!("Das Programmfenster konnte nicht geöffnet werden.\n\nPrüfe die Microsoft Edge WebView2 Runtime und die Schreibrechte des Datenordners.\n\n{error}"));
+                app.handle().exit(1);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -790,7 +806,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::measure_preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::inspect_video_batch, video_export::plan_video, video_export::export_video, video_export::plan_video_batch, video_export::export_video_batch, audio_export::plan_audio, audio_export::export_audio, cancel, log_status, open_log_folder, log_ui_error, set_window_appearance, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
-        .expect("Windows-Oberfläche starten");
 }
 
 #[cfg(test)]

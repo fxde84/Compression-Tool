@@ -14,7 +14,10 @@ mod diagnostics;
 #[cfg(windows)]
 mod editor;
 
-fn main() {
-    #[cfg(windows)]
-    desktop::run();
+#[cfg(windows)]
+mod startup;
+
+#[cfg(windows)]
+fn main() -> std::process::ExitCode {
+    startup::run()
 }
