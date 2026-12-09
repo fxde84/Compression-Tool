@@ -24,6 +24,7 @@ def stage_desktop(release, codec_licenses, dest):
     licenses = dest / "licenses"
     shutil.copytree(codec_licenses, licenses, dirs_exist_ok=True)
     shutil.copy2(release / "compression-desktop.exe", dest)
+    shutil.copyfile(root / "LICENSE", dest / "LICENSE")
 
     meta = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--format-version=1", "--locked", "--features", "compression-desktop/desktop",

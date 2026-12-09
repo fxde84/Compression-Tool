@@ -41,7 +41,7 @@ begin
   if FileExists(Target + 'portable.flag') then
     Result := 'Dieser Ordner enthält die portable Version. Bitte wähle für die Installation einen eigenen Ordner.'
   else if not FileExists(Target + 'installed.flag') and
-          (FileExists(Target + 'compression-desktop.exe') or
+          (FileExists(Target + 'compression-desktop.exe') or FileExists(Target + 'LICENSE') or
            DirExists(Target + 'tools\ffmpeg') or DirExists(Target + 'licenses')) then
-    Result := 'Im Zielordner liegen bereits Programmdateien. Bitte wähle einen eigenen Installationsordner.';
+    Result := 'Das Setup würde vorhandene Dateien im Zielordner überschreiben. Bitte wähle einen eigenen Installationsordner.';
 end;

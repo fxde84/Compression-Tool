@@ -242,6 +242,7 @@ python tests/integration/portable_windows.py target/portable-windows/FX-Compress
 ```
 
 Für das Windows-Setup denselben Desktop-Build, dieselben Codec-Lizenzen und dasselbe FFmpeg-Archiv verwenden. Der Paketierer benötigt den Compiler `ISCC.exe` aus Inno Setup 6 (getestet mit 6.7.4). Liegt der Compiler bereits im Suchpfad, kann `--iscc` entfallen.
+Beide Paketierer kopieren die MIT-Lizenz aus der Datei `LICENSE` im Projektordner direkt neben `compression-desktop.exe`. Die Integrationstests vergleichen diese Kopie nach dem Entpacken beziehungsweise nach der Installation bytegenau mit dem Original.
 
 ```powershell
 python apps/desktop/package_installer.py --ffmpeg-archive "C:\Downloads\ffmpeg-n9.0.2-17-g2a571b6068-win64-lgpl-shared-9.0.zip" --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
