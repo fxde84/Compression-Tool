@@ -484,9 +484,9 @@ export function createRecipeEditor(
       if (variant.preset === "fast_rgba" || variant.preset === "smallest_pixel_exact_rgba")
         notes.push("Das Ausgangsbild oder das skalierte Bild muss als RGBA vorliegen.");
       if (variant.max_bytes != null)
-        notes.push("Das Dateigrößenlimit startet eine verlustbehaftete Qualitätssuche bei den gewählten Bildmaßen.");
+        notes.push("Für das Dateigrößenlimit komprimiert die App das Bild verlustbehaftet. Sie probiert verschiedene Qualitätsstufen aus und behält die Bildmaße bei.");
       else if (isJpeg(variant.format) && !resize)
-        notes.push("JPEG-Originale lassen sich ohne Qualitätswert optimieren. Eine Qualität von 1 bis 100 wählt die Neukodierung bei 100 %.");
+        notes.push("Ohne Qualitätswert optimiert die App das vorhandene JPEG. Bei einer gewählten Qualität von 1 bis 100 kodiert sie es mit denselben Bildmaßen neu.");
       if (variant.max_bytes == null && resize?.size.mode === "percent" && resize.size.percent === 100 && variant.quality != null)
         notes.push("Die gewählte Qualität kodiert das Bild in Originalmaßen neu.");
       if (resize?.metadata && Object.keys(resize.metadata).length)

@@ -1,8 +1,10 @@
 # Große RGBA-Stapel und die 64er-Skalierung
 
+Diese Messung aus dem Icon-Katalog beantwortet zwei Fragen. Wie viel Rechenzeit spart ein schnelles PNG-Rezept? Und welcher Skalierungsfilter kommt den freigegebenen 64-Pixel-Icons am nächsten? „Master“ bezeichnet hier das 512 × 512 Pixel große Ausgangsbild. RGBA8 bedeutet, dass Rot, Grün, Blau und Deckkraft jeweils mit 8 Bit gespeichert sind.
+
 ## Laufzeit und Dateigröße
 
-Am 1. Dezember 2026 wurde der lokale Windows-Release auf einem Ryzen 7 7800X3D mit Kopien freigegebener 512 × 512 RGBA8-Master gemessen. Jede Quelle lieferte drei PNGs in 64, 128 und 256 Pixeln, jeweils direkt aus dem Master mit `smooth`. Die Zeit für den Export läuft von `run_job` bis zum ersten bestätigten Abschluss durch `get_job_status`. Planung, anschließende unabhängige Prüfung und Kopieren der 512er sind getrennt. Das Abfrageintervall von 50 ms fällt bei sehr kurzen Läufen ins Gewicht.
+Am 1. Dezember 2026 wurde der lokale Windows-Release auf einem Ryzen 7 7800X3D mit Kopien freigegebener 512 × 512 RGBA8-Master gemessen. Jede Quelle lieferte drei PNGs in 64, 128 und 256 Pixeln, jeweils direkt aus dem Master mit `smooth`. Die Exportzeit reicht vom Aufruf `run_job` bis zur ersten Statusabfrage (`get_job_status`), die den Abschluss bestätigt. Planung, nachträgliche Prüfung und Kopieren der 512-Pixel-Originale sind in der Exportzeit nicht enthalten. Das Abfrageintervall von 50 ms fällt bei sehr kurzen Läufen ins Gewicht.
 
 | Stichprobe | Preset | Planung | Export | Ausgaben/s | Größe aller Kleinbilder |
 |---|---|---:|---:|---:|---:|
@@ -11,7 +13,7 @@ Am 1. Dezember 2026 wurde der lokale Windows-Release auf einem Ryzen 7 7800X3D m
 | Sechs Vergleichsmaster, 18 Ausgaben | `fast` | 0,040 s | 0,56 s | 32,13 | 415.802 Byte |
 | Dieselben sechs Vergleichsmaster, 18 Ausgaben | `smallest_pixel_exact_rgba` | 0,015 s | 49,48 s | 0,36 | 406.931 Byte |
 
-Die drei schnellen Wiederholungen umfassten je acht Master aus neun Kategorien, verteilt nach Quelldateigröße. Die neue Einstellung `fast_rgba` lieferte für alle 216 Bilder die gleichen Dateibytes wie `fast`. Bei den sechs direkt verglichenen Mastern brauchte die gründliche Suche rund 88-mal so lange und sparte weitere 8.871 Byte (2,13 % der schnellen Ausgabe). Die 18 dekodierten RGBA-Raster stimmten einschließlich der RGB-Werte vollständig transparenter Pixel überein. Alle Ausgaben hatten die erwarteten Maße und den PNG-Farbtyp RGBA mit 8 Bit je Kanal.
+Die drei schnellen Wiederholungen umfassten je acht Master aus neun Kategorien, verteilt nach Quelldateigröße. Die Einstellung `fast_rgba` lieferte für alle 216 Bilder die gleichen Dateibytes wie `fast`. Bei den sechs direkt verglichenen Mastern brauchte die gründliche Suche rund 88-mal so lange und sparte weitere 8.871 Byte (2,13 % der schnellen Ausgabe). Die 18 Bildpaare hatten nach dem Dekodieren dieselben RGBA-Werte, auch bei vollständig transparenten Pixeln. Alle Ausgaben hatten die erwarteten Maße und den PNG-Farbtyp RGBA mit 8 Bit je Kanal.
 
 Linear auf 1.296 gleichartige Master hochgerechnet ergeben die Messungen hier rund 117 Sekunden für `fast_rgba` und 2 Stunden 58 Minuten für `smallest_pixel_exact_rgba`. Die zweite Schätzung beruht auf sechs Mastern. Der vorangegangene vollständige Kataloglauf mit `fast` maß **170 Sekunden zwischen erster und letzter Datei** für 3.888 Ausgaben. Für die erweiterte Suche waren es 151 Sekunden zwischen erster und letzter der 51 geschriebenen Dateien, dann wurde abgebrochen. Für einen anderen Auftrag sind Motivinhalt, Zielgrößen und Rechner ausschlaggebend.
 
@@ -38,9 +40,9 @@ Der Detailkontrast des synthetischen Streifenmusters stieg im Vorversuch mit Lan
 
 ### Lanczos3 in der App
 
-Im Rezepteditor lässt sich **Detailbetont (Lanczos 3)** pro Ausgabegröße wählen. Der Bildkern führt beide Filterdurchgänge mit vorzeichenbehafteten Gleitkommazahlen aus. So bleiben an schrägen Konturen auch Zwischenwerte erhalten, die nach der ersten Filterrichtung außerhalb des darstellbaren Bereichs liegen. Eine unabhängige Rechnung prüft den vollständigen zweidimensionalen Filter. Weitere Referenzen prüfen Teiltransparenz, RGB unter Alpha null, gAMA, 16-Bit-Unterbits sowie ICC-Profile mit Tonwertkurven und Farbtabellen. [Filtertest](../tests/integration/lanczos_cli.py) · [Mischrezept für 64, 128 und 256 Pixel](../examples/icon-katalog-lanczos-64.json)
+Im Rezepteditor lässt sich **Detailbetont (Lanczos 3)** pro Ausgabegröße wählen. Der Bildkern führt beide Filterdurchgänge mit vorzeichenbehafteten Gleitkommazahlen aus. So bleiben an schrägen Konturen auch Zwischenwerte erhalten, die nach der ersten Filterrichtung außerhalb des darstellbaren Bereichs liegen. Eine unabhängige Rechnung prüft den vollständigen zweidimensionalen Filter. Weitere Referenzen prüfen Teiltransparenz, RGB unter Alpha null, gAMA, 16-Bit-Unterbits sowie ICC-Profile mit Tonwertkurven und Farbtabellen. [Filtertest](https://github.com/fxde84/Compression-Tool/blob/v0.1.0/tests/integration/lanczos_cli.py) · [Mischrezept für 64, 128 und 256 Pixel](../examples/icon-katalog-lanczos-64.json)
 
-Am 2. Dezember 2026 wurden alle 1.296 freigegebenen 512er-Master direkt mit der fertigen CLI auf 64 Pixel verkleinert. Die Vergleichsgruppe waren die bereits gelieferten 64er mit `smooth`. Die Prüfsummen ordneten jeder Quelle ihre Lieferung zu. Als Sollbild diente jeweils der tatsächlich freigegebene Pillow-64er. Ein erneuter Lauf mit Pillow 13.0.0 bestätigte dessen RGBA-Raster. Der Vergleich umfasst 5.308.416 Pixel.
+Am 2. Dezember 2026 wurden alle 1.296 freigegebenen Originale (512 × 512 Pixel) mit der fertigen CLI auf 64 × 64 Pixel verkleinert. Die Vergleichsgruppe waren die bereits gelieferten 64er mit `smooth`. Die Prüfsummen ordneten jeder Quelle ihre Lieferung zu. Als Sollbild diente jeweils der tatsächlich freigegebene Pillow-64er. Ein erneuter Lauf mit Pillow 13.0.0 bestätigte dessen RGBA-Raster. Der Vergleich umfasst 5.308.416 Pixel (1.296 Bilder mit je 64 × 64 Pixeln).
 
 | Vergleich mit den freigegebenen Pillow-64ern | `smooth` | `lanczos3` |
 |---|---:|---:|
@@ -55,15 +57,15 @@ Der mittlere RGB-Abstand sank um 41 %. Alle finalen Lanczos-64er hatten gegenüb
 
 ## Windows-Freigaben
 
-Ein frischer Codex-Prozess im vertrauenswürdigen Katalogprojekt hat die Produktionskonfiguration von der Festplatte geladen. `get_capabilities` meldete die erwarteten Quell- und Zielwurzeln. `check_images` las einen echten 512er-Master mit unabhängig bestätigter Datei-SHA-256. Der Produktionszielordner war leer und lesbar. Den Schreibtest führten zwei neu gestartete Clients jeweils mit eigenen temporären Quell- und Zielordnern durch, einschließlich Exportbericht und erneutem Einlesen der Ausgabe.
+Ein frischer Codex-Prozess im vertrauenswürdigen Katalogprojekt hat die für den Katalog gespeicherte Konfiguration geladen. `get_capabilities` meldete die erwarteten Quell- und Zielwurzeln. `check_images` las einen echten 512er-Master mit unabhängig bestätigter Datei-SHA-256. Der Produktionszielordner war leer und lesbar. Den Schreibtest führten zwei neu gestartete Clients jeweils mit eigenen temporären Quell- und Zielordnern durch, einschließlich Exportbericht und erneutem Einlesen der Ausgabe.
 
-Im separat eingeschränkten Windows-Prozess ließ sich für beide Produktionswurzeln das Auflösen des vollständigen Verzeichnispfads mit Fehler 5 reproduzieren. Die neue Startmeldung nennt das betroffene Argument, den absoluten Ordner, den fehlgeschlagenen Vorgang und die Windows-Ursache. Fehlt bei lesbarem Ziel allein das Schreibrecht, erreicht der Prozess die Vorschau. Der Exportbericht zeigt dann den betroffenen Ausgabepfad und den Fehler. [Prüfschritte unter Windows](mcp.md#windows-freigaben-nach-einem-pfadwechsel-prüfen)
+Im separat eingeschränkten Windows-Prozess ließ sich für beide Produktionswurzeln das Auflösen des vollständigen Verzeichnispfads mit Fehler 5 reproduzieren. Die Startmeldung nennt das betroffene Argument, den absoluten Ordner, den fehlgeschlagenen Vorgang und die Windows-Ursache. Fehlt bei lesbarem Ziel allein das Schreibrecht, erreicht der Prozess die Vorschau. Der Exportbericht zeigt dann den betroffenen Ausgabepfad und den Fehler. [Prüfschritte unter Windows](mcp.md#windows-freigaben-nach-einem-pfadwechsel-prüfen)
 
 ## Messungen wiederholen
 
-Ein Windows-Release der CLI und des MCP-Servers sowie Python 3.12 mit Pillow 13.0.0 genügen für die Durchsatzmessung. Der Test wählt aus einem angegebenen Ordner mit 512er-RGBA8-PNGs, arbeitet auf temporären Kopien und vergleicht Pixel, Farbtyp, Maße, tatsächliche Dateigrößen und Prüfsummen. Eine optionale lokale JSON-Datei enthält auch relative Quellnamen und Quellhashes. Für den Filterversuch benötigt das synthetische Testmuster zusätzlich Rust und die beim lokalen CLI-Build erzeugte Filterbibliothek.
+Führe die Befehle im Stammordner des Repositorys aus und passe den Beispielpfad `D:/Beispiele/Masterbilder` an. Ein Windows-Build der CLI und des MCP-Servers sowie Python 3.12 mit Pillow 13.0.0 genügen für die Durchsatzmessung. Der Test wählt aus einem angegebenen Ordner mit 512er-RGBA8-PNGs, arbeitet auf temporären Kopien und vergleicht Pixel, Farbtyp, Maße, tatsächliche Dateigrößen und Prüfsummen. Eine optionale lokale JSON-Datei enthält auch relative Quellnamen und Quellhashes. Für den Filterversuch benötigt das synthetische Testmuster zusätzlich Rust und die beim lokalen CLI-Build erzeugte Filterbibliothek.
 
 ```powershell
-python tests/benchmarks/mcp_png_throughput.py target/release/compression-mcp.exe PFAD_ZU_DEN_MASTERN
+python tests/benchmarks/mcp_png_throughput.py target/release/compression-mcp.exe "D:/Beispiele/Masterbilder"
 python tests/benchmarks/lanczos64.py target/release/compression-tool.exe
 ```

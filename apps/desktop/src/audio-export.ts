@@ -35,11 +35,11 @@ function addDetail(item: HTMLElement, text: string, error = false) {
   return line;
 }
 const profileNotes: Record<string, string> = {
-  flac: "Für WAV, FLAC und ALAC mit ganzzahligen Samples bis 24 Bit.",
-  mp3: "Für Mono und Stereo. Eine niedrigere Bitrate verringert Dateigröße und Klangqualität.",
-  m4a: "AAC im M4A-Container. Eine niedrigere Bitrate verringert Dateigröße und Klangqualität.",
-  opus: "Opus mit 48 kHz. Eine niedrigere Bitrate verringert Dateigröße und Klangqualität.",
-  wav: "WAV speichert die dekodierten Samples als PCM und kann deutlich größer werden.",
+  flac: "Speichert den Ton verlustfrei. Geeignet für PCM-Aufnahmen (z. B. WAV), FLAC und Apple Lossless (ALAC) mit ganzzahligen Abtastwerten bis 24 Bit.",
+  mp3: "Für Mono und Stereo. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
+  m4a: "Speichert AAC-Ton als M4A-Datei. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
+  opus: "Speichert Opus-Ton mit 48 kHz. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
+  wav: "Speichert den Ton unkomprimiert als PCM. Eine WAV-Datei kann deshalb deutlich größer als die Quelle werden.",
 };
 
 export function createAudioExport(onStateChange: () => void) {

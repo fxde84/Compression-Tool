@@ -1,6 +1,8 @@
 # MCP-Abschlussbericht bei 5.408 Ausgaben
 
-Am 5. Dezember 2026 meldete der Icon Katalog für `comic-look/gesamtstand-r001` erst `completed` und dann beim Abruf des vollständigen Berichts `Transport closed`. Laut Lieferprüfung waren alle 5.408 PNGs vorhanden und geprüft. Für die damalige Verbindung fehlen die tatsächliche Antwortgröße, Server-Stderr und Prozess-Exitcode. Der anschließend gemeldete Windows-Fehler 5 betraf das Öffnen der Quellfreigabe durch einen neu gestarteten Prozess.
+Am 5. Dezember 2026 meldete der Icon-Katalog für `comic-look/gesamtstand-r001` einen abgeschlossenen Export (`completed`). Beim anschließenden Abruf des vollständigen Berichts brach die Verbindung mit `Transport closed` ab. Laut Lieferprüfung waren alle 5.408 PNGs vorhanden und geprüft.
+
+Von der ursprünglichen Verbindung liegen weder die tatsächliche Antwortgröße noch die Standardfehlerausgabe oder der Exitcode des Servers vor. Der später gemeldete Windows-Fehler 5 trat beim Start eines neuen Prozesses auf, als dieser den freigegebenen Quellordner öffnen wollte.
 
 ## Messung über STDIO unter Windows
 
@@ -16,24 +18,24 @@ Der Vergleich verwendete zuerst die im Katalog konfigurierte EXE und dann die ak
 | Server-Stderr | 0 Byte | 0 Byte |
 | Prozess-Exitcode nach Schließen der Standardeingabe | 0 | 0 |
 
-Die alte EXE lieferte den vollständigen Bericht in einer Nachricht. Der verwendete Client konnte diese Nachricht empfangen. Die Messung bestätigt die Größenordnung der im Katalogbericht genannten Schätzung. Die Ursache des damaligen Verbindungsabbruchs bleibt offen. Ein weiterer großer Einzelabruf ist `plan_job`. Sein vollständiger Plan umfasste mit der aktualisierten EXE im selben Versuch 7.142.489 Byte.
+Die damalige EXE lieferte den vollständigen Bericht in einer Nachricht. Der verwendete Client konnte diese Nachricht empfangen. Die Messung bestätigt die Größenordnung der im Katalogbericht genannten Schätzung. Die Ursache des damaligen Verbindungsabbruchs bleibt offen. Ein weiterer großer Einzelabruf ist `plan_job`. Sein vollständiger Plan umfasste mit der aktualisierten EXE im selben Versuch 7.142.489 Byte.
 
 ## Dauerhafte Datei und seitenweiser Abruf
 
-Die aktualisierte EXE speicherte den nativen Bericht vor der abschließenden Statusmeldung in der Ausgabefreigabe. Die Datei umfasste 5.450.318 Byte. Die unabhängig ausgelesene SHA-256 stimmte mit dem vom Server gemeldeten Wert `49e0b42bdc58f179633d0356cd62b149b44749acf7fb3c360065a2a26b2416ef` überein. Die 5.408 per MCP gelesenen Zeilen stimmten in Inhalt und Reihenfolge mit der Datei überein. Bei einem Limit von 100 Zeilen waren das 55 Seiten. Die größte Antwort belegte einschließlich MCP-Verpackung 218.420 Byte. Der anschließende Statusabruf meldete erneut `completed`.
+Die aktualisierte EXE speicherte den nativen Bericht vor der abschließenden Statusmeldung in der Ausgabefreigabe. Die Datei umfasste 5.450.318 Byte. Die unabhängig berechnete SHA-256-Prüfsumme stimmte mit dem vom Server gemeldeten Wert `49e0b42bdc58f179633d0356cd62b149b44749acf7fb3c360065a2a26b2416ef` überein. Die 5.408 per MCP gelesenen Zeilen stimmten in Inhalt und Reihenfolge mit der Datei überein. Bei einem Limit von 100 Zeilen waren das 55 Seiten. Die größte Antwort belegte einschließlich MCP-Verpackung 218.420 Byte. Der anschließende Statusabruf meldete erneut `completed`.
 
-Ein eigener Regressionstest verwendete ein ZIP mit 1.352 Quellen und 13 belegten Zielpfaden. Der Server meldete 5.395 geschriebene und 13 übersprungene Ausgaben. Auch nach zwei absichtlich ungültigen Seitenabrufen waren Status und Bericht in derselben Verbindung weiter lesbar. Die gespeicherte Datei ließ sich nach einem Serverneustart anhand ihrer SHA-256 prüfen. Kann der Server das Berichtsverzeichnis nicht anlegen, liefert er bei laufender Verbindung den Speicherfehler und ermöglicht weiterhin den Seitenabruf. [Abruf im Icon Katalog](mcp.md#große-abschlussberichte-abrufen)
+Ein eigener Regressionstest verwendete ein ZIP mit 1.352 Quellen und 13 belegten Zielpfaden. Der Server meldete 5.395 geschriebene und 13 übersprungene Ausgaben. Der Test fragte absichtlich zwei ungültige Seiten ab. Anschließend konnte derselbe Client Status und Bericht über die bestehende Verbindung erneut lesen. Die gespeicherte Datei ließ sich nach einem Serverneustart anhand ihrer SHA-256 prüfen. Kann der Server das Berichtsverzeichnis nicht anlegen, liefert er bei laufender Verbindung den Speicherfehler und ermöglicht weiterhin den Seitenabruf. [Abruf im Icon Katalog](mcp.md#große-abschlussberichte-abrufen)
 
 ## Versuch wiederholen
 
-Die beiden Aufrufe benötigen Python ab 3.11 mit Pillow. Die Messung erzeugt eigene Bilder und räumt ihre temporären Verzeichnisse nach dem Lauf auf. Der Linux- und Windows-Integrationstest verwendet zusätzlich das ZIP und prüft die Fehlerfälle. [Messskript](../tests/benchmarks/mcp_report_transport.py) · [Regressionstest](../tests/integration/mcp_large_report.py)
+Führe die beiden Befehle im Stammordner des Repositorys aus. Sie benötigen Python ab 3.11 mit Pillow. Ersetze die Beispielpfade durch die Pfade zu den beiden MCP-Servern, die du vergleichen möchtest. Die Messung erzeugt eigene Bilder und räumt ihre temporären Verzeichnisse nach dem Lauf auf. Der Linux- und Windows-Integrationstest verwendet zusätzlich das ZIP und prüft die Fehlerfälle. [Messskript](https://github.com/fxde84/Compression-Tool/blob/v0.1.0/tests/benchmarks/mcp_report_transport.py) · [Regressionstest](https://github.com/fxde84/Compression-Tool/blob/v0.1.0/tests/integration/mcp_large_report.py)
 
 ```powershell
-python tests/benchmarks/mcp_report_transport.py PFAD-ZUR-ALTEN-EXE --json vorher.json
-python tests/benchmarks/mcp_report_transport.py PFAD-ZUR-NEUEN-EXE --json nachher.json
+python tests/benchmarks/mcp_report_transport.py "D:/Vergleich/vorher/compression-mcp.exe" --json vorher.json
+python tests/benchmarks/mcp_report_transport.py "D:/Vergleich/nachher/compression-mcp.exe" --json nachher.json
 ```
 
-Die geprüften Windows-Binärdateien lassen sich über ihre SHA-256 zuordnen. Neu gebaute EXE-Dateien, andere Pfadlängen und neue Job-IDs können abweichende Prüfsummen oder Nachrichtengrößen ergeben.
+Die folgenden SHA-256-Prüfsummen identifizieren die Windows-Binärdateien dieser Messung. Neu gebaute EXE-Dateien, andere Pfadlängen und neue Job-IDs können abweichende Prüfsummen oder Nachrichtengrößen ergeben.
 
 | EXE | SHA-256 |
 |---|---|
