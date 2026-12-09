@@ -8,6 +8,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "FX Compress & Convert",
         "width": 1180,
         "height": 780,

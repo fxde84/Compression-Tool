@@ -25,17 +25,29 @@ pub(super) fn check_cancel(cancel: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
+fn media_executable(filename: &str) -> Result<PathBuf> {
+    #[cfg(windows)]
+    if let Some(directory) = crate::portable_app_dir()? {
+        let path = directory.join("tools").join("ffmpeg").join(filename);
+        ensure!(
+            path.is_file(),
+            "Im portablen Paket fehlt {}. Bitte das ZIP erneut vollständig entpacken.",
+            path.display()
+        );
+        return Ok(path);
+    }
+
+    let search = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&search)
+        .filter(|entry| entry.is_absolute())
+        .map(|entry| entry.join(filename))
+        .find(|path| path.is_file())
+        .with_context(|| format!("{filename} fehlt. FFmpeg und FFprobe im Suchpfad bereitstellen."))
+}
+
 pub(super) fn command(name: &str) -> Result<Command> {
     let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let search = std::env::var_os("PATH").unwrap_or_default();
-    let executable = std::env::split_paths(&search)
-        .filter(|entry| entry.is_absolute())
-        .map(|entry| entry.join(&filename))
-        .find(|path| path.is_file())
-        .with_context(|| {
-            format!("{filename} fehlt. FFmpeg und FFprobe im Suchpfad bereitstellen.")
-        })?;
-    let mut command = Command::new(executable);
+    let mut command = Command::new(media_executable(&filename)?);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
