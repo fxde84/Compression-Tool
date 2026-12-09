@@ -16,6 +16,12 @@
         <span>Compress &amp; Convert</span>
       </div>
       <div class="appbar-actions">
+        <label id="language-field" for="language">Sprache
+          <select id="language" aria-describedby="language-status">
+            <option value="de" lang="de">Deutsch</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </label>
         <label id="appearance-field" for="appearance">Darstellung
           <select id="appearance">
             <option value="system">System</option>
@@ -38,6 +44,7 @@
       </button>
     </nav>
     <main>
+      <p class="media-notice" id="language-status" role="status" hidden></p>
       <p class="media-notice" id="media-activity" role="status" hidden></p>
       <div id="panel-images" role="tabpanel" aria-labelledby="tab-images">
       <div class="title"><h1>Bildexport</h1></div>

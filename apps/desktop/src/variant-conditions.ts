@@ -1,3 +1,4 @@
+import { t, uiLocale } from "./i18n";
 export interface VariantConditions {
   source_formats?: string[];
   transparency?: "transparent" | "opaque";
@@ -31,8 +32,8 @@ export function bindVariantConditions(
     const parts = [
       labels.join(" / "),
       when?.transparency && transparency.selectedOptions[0].text,
-      when?.min_width && "Breite ab " + when.min_width.toLocaleString("de-DE") + " px",
-      when?.min_height && "Höhe ab " + when.min_height.toLocaleString("de-DE") + " px",
+      when?.min_width && t("Breite ab ") + when.min_width.toLocaleString(uiLocale) + " px",
+      when?.min_height && t("Höhe ab ") + when.min_height.toLocaleString(uiLocale) + " px",
     ].filter(Boolean);
     summary.textContent = parts.length ? " · " + parts.join(" · ") : "";
   }

@@ -25,6 +25,8 @@ Beim Wechsel zwischen den Reitern bleiben Dateiauswahl, Einstellungen und geprü
 
 Unter **Darstellung** folgt **System** dem Windows-Farbschema, auch wenn du es bei laufender App änderst. Mit **Hell** oder **Dunkel** legst du die Darstellung selbst fest. Die App merkt sich deine Wahl. Über das **i** neben einer Einstellung kannst du eine Erklärung öffnen. Mit der Tastatur erreichst du das Symbol über Tab, öffnest es mit der Eingabetaste und schließt es mit Esc.
 
+Mit **Sprache / Language** wechselst du zwischen **Deutsch** und **English**. Die Auswahl wird gespeichert und gilt beim nächsten Start der App. So kannst du den aktuellen Auftrag vor dem Neustart fertigstellen.
+
 ### Bilder auswählen, prüfen und exportieren
 
 1. **Bilder hinzufügen.** Ziehe einzelne Bilder ins Fenster, füge sie mit Strg+V aus dem Explorer ein oder klicke auf **Dateien oder ZIP öffnen**. Für einen ganzen Ordner wähle **Ordner wählen**. Ein Ordner oder ein einzelnes ZIP ersetzt die bisherige Bildauswahl.
@@ -270,6 +272,8 @@ Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditio
 `--preview-loading-only` prüft die Ladeanzeige bei laufender Vorschau, Abschluss, Fehler und Abbruch sowie mit reduzierter Bewegung.
 
 `--appearance-only` prüft die gespeicherte Darstellungswahl, simulierte Systemwechsel im laufenden Fenster, beide Monogramme, die Farben der drei Medienbereiche, die Kontexthilfe und den Dialog für die Bildvorschau. Mit `--screenshot dunkelmodus.png` speichert der Test die Ansicht mit einer vorbereiteten Bildvorschau.
+
+`--language-only` prüft den Wechsel zwischen Deutsch und Englisch, den Rezeptdialog, Bildvorschau, Prüfbogen und Lieferprüfung sowie je einen Bild-, Audio- und Videoexport auf Englisch.
 
 Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
 

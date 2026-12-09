@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 interface AudioTrack {
   index: number;
   codec: string;
@@ -42,7 +43,7 @@ export function uploadBytes(input: string): number | null | undefined {
 
 export function trackName(track: AudioTrack, position: number) {
   return [
-    "Tonspur " + (position + 1), track.title,
+    t("Tonspur ") + (position + 1), track.title,
     track.language === "und" ? null : track.language, track.codec.toUpperCase(),
   ].filter(Boolean).join(" · ");
 }
@@ -62,9 +63,9 @@ export function fillAudioTracks(track: HTMLSelectElement, source: VideoSource) {
     option.disabled = item.codec !== "aac";
     track.add(option);
   }
-  if (!source.audio_tracks.length) track.add(new Option("Ohne Ton", ""));
+  if (!source.audio_tracks.length) track.add(new Option(t("Ohne Ton"), ""));
   else if (source.audio_tracks.length > 1 || track.options[0].disabled) {
-    track.add(new Option("Tonspur wählen …", "", true, true), 0);
+    track.add(new Option(t("Tonspur wählen …"), "", true, true), 0);
   }
   track.disabled = !source.audio_tracks.length;
 }

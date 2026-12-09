@@ -1,3 +1,4 @@
+import { diagnostic, t } from "./i18n";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { additionalMediaPaths, mediaFolder, mediaPathKey } from "./media-paths";
@@ -45,7 +46,7 @@ interface Progress {
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 function rowResult(row: Row, text: string, error = false) {
-  row.result.textContent = text;
+  row.result.textContent = error ? diagnostic(text) : text;
   row.result.toggleAttribute("data-error", error);
 }
 
@@ -54,20 +55,20 @@ function showOutcome(row: Row, outcome: Outcome) {
   switch (outcome.status) {
     case "written":
       if (report && report.output_bytes !== null && report.saved_bytes !== null) {
-        rowResult(row, "Gespeichert · " + bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · ");
+        rowResult(row, t("Gespeichert · ") + bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · ");
         row.result.append(sizeDifferenceLabel({ delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent }));
       }
       break;
     case "byte_limit_unmet": {
       const smallest = report?.smallest_tested_bytes;
       const requested = report?.max_bytes;
-      rowResult(row, "Uploadlimit" + (requested == null ? "" : " von " + bytes(requested)) + " verfehlt." +
-        (smallest == null ? "" : " Kleinste getestete Datei: " + bytes(smallest) + "."), true);
+      rowResult(row, t("Uploadlimit") + (requested == null ? "" : t(" von ") + bytes(requested)) + t(" verfehlt.") +
+        (smallest == null ? "" : t(" Kleinste getestete Datei: ") + bytes(smallest) + "."), true);
       break;
     }
-    case "cancelled": rowResult(row, "Abgebrochen"); break;
-    case "skipped_existing": rowResult(row, "Übersprungen · Zieldatei bereits belegt."); break;
-    case "failed": rowResult(row, outcome.error ?? "Export fehlgeschlagen.", true); break;
+    case "cancelled": rowResult(row, t("Abgebrochen")); break;
+    case "skipped_existing": rowResult(row, t("Übersprungen · Zieldatei bereits belegt.")); break;
+    case "failed": rowResult(row, outcome.error ?? t("Export fehlgeschlagen."), true); break;
   }
 }
 
@@ -95,7 +96,7 @@ export function createVideoBatch(onStateChange: () => void) {
   let plan: { id: number; rows: Row[] } | undefined;
 
   function message(value: string, error = false) {
-    status.textContent = value;
+    status.textContent = error ? diagnostic(value) : value;
     status.toggleAttribute("data-error", error);
   }
   function selected() {
@@ -118,7 +119,7 @@ export function createVideoBatch(onStateChange: () => void) {
     progress.hidden = phase !== "inspect" && phase !== "run";
     const active = selected();
     const name = profiles[profile.value as keyof typeof profiles].name;
-    action.textContent = plan ? name + " exportieren" : finished ? "Erneut prüfen" : "Stapel prüfen";
+    action.textContent = plan ? t("{0} exportieren", name) : finished ? t("Erneut prüfen") : t("Stapel prüfen");
     action.disabled = busy || !output.value.trim() || !active.length ||
       active.some(row => uploadBytes(row.limit.value) === undefined || (row.source!.audio_tracks.length && !row.track.value));
     applyLimit.disabled = uploadBytes(commonLimit.value) === undefined;
@@ -138,14 +139,14 @@ export function createVideoBatch(onStateChange: () => void) {
       const invalid = uploadBytes(row.limit.value) === undefined;
       row.limit.setAttribute("aria-invalid", String(enabled && invalid));
       if (enabled) chosen++;
-      if (row.cancelled) rowResult(row, "Prüfung abgebrochen.");
+      if (row.cancelled) rowResult(row, t("Prüfung abgebrochen."));
       else if (row.issue) rowResult(row, row.issue, true);
-      else if (!row.include.checked) rowResult(row, "Ausgelassen");
-      else if (invalid) rowResult(row, "Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.", true);
-      else if (row.source?.audio_tracks.length && !row.track.value) rowResult(row, "Bitte eine Tonspur wählen.");
+      else if (!row.include.checked) rowResult(row, t("Ausgelassen"));
+      else if (invalid) rowResult(row, t("Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben."), true);
+      else if (row.source?.audio_tracks.length && !row.track.value) rowResult(row, t("Bitte eine Tonspur wählen."));
       else rowResult(row, "");
     }
-    message(chosen + " von " + rows.length + " Aufnahmen ausgewählt.");
+    message(chosen + t(" von ") + rows.length + t(" Aufnahmen ausgewählt."));
     controls();
   }
 
@@ -178,7 +179,7 @@ export function createVideoBatch(onStateChange: () => void) {
     resultName.title = path;
     li.querySelector(".batch-source")!.textContent = path;
     row.include.onchange = row.track.onchange = row.limit.oninput = settingsChanged;
-    rowResult(row, "Wartet auf Prüfung");
+    rowResult(row, t("Wartet auf Prüfung"));
     editRow.add(new Option(name.textContent, String(rows.length)));
     list.append(li);
     results.append(outputRow);
@@ -196,7 +197,7 @@ export function createVideoBatch(onStateChange: () => void) {
     phase = "browse";
     controls();
     try {
-      const path = await open({ directory: true, multiple: false, title: "Zielordner für den Video-Stapel wählen", defaultPath: output.value || undefined });
+      const path = await open({ directory: true, multiple: false, title: t("Zielordner für den Video-Stapel wählen"), defaultPath: output.value || undefined });
       if (path) {
         output.value = path;
         settingsChanged();
@@ -212,7 +213,7 @@ export function createVideoBatch(onStateChange: () => void) {
   cancel.onclick = async () => {
     stopped = true;
     controls();
-    message("Stapel wird abgebrochen …");
+    message(t("Stapel wird abgebrochen …"));
     try { await invoke("cancel"); }
     catch (error) {
       stopped = false;
@@ -225,7 +226,7 @@ export function createVideoBatch(onStateChange: () => void) {
     const active = selected();
     phase = "plan";
     controls();
-    message("Quellen, Tonspuren und Zieldateien werden geprüft …");
+    message(t("Quellen, Tonspuren und Zieldateien werden geprüft …"));
     const preview = await invoke<Preview>("plan_video_batch", {
       outputRoot: output.value.trim(),
       format: profile.value,
@@ -237,17 +238,17 @@ export function createVideoBatch(onStateChange: () => void) {
     let ready = 0;
     for (const [index, item] of preview.items.entries()) {
       const row = active[index];
-      row.destination.textContent = item.destination ? "Ziel · " + item.destination : "";
+      row.destination.textContent = item.destination ? t("Ziel · ") + item.destination : "";
       if (item.status === "ready") {
         ready++;
-        rowResult(row, "Bereit · " + row.track.selectedOptions[0].textContent +
-          (row.limit.value.trim() ? " · Uploadlimit " + bytes(uploadBytes(row.limit.value)!) : ""));
+        rowResult(row, t("Bereit · ") + row.track.selectedOptions[0].textContent +
+          (row.limit.value.trim() ? t(" · Uploadlimit ") + bytes(uploadBytes(row.limit.value)!) : ""));
       } else {
-        rowResult(row, item.error ?? "Zieldatei bereits belegt.", item.status === "error");
+        rowResult(row, item.error ?? t("Zieldatei bereits belegt."), item.status === "error");
       }
     }
     if (ready && !stopped) plan = { id: preview.id, rows: active };
-    message(stopped ? "Prüfung abgebrochen." : ready + " von " + rows.length + " Aufnahmen bereit.");
+    message(stopped ? t("Prüfung abgebrochen.") : ready + t(" von ") + rows.length + t(" Aufnahmen bereit."));
   }
 
   async function run(approved: { id: number; rows: Row[] }) {
@@ -256,15 +257,15 @@ export function createVideoBatch(onStateChange: () => void) {
     progress.value = 0;
     progress.max = approved.rows.length;
     controls();
-    message("Export wird gestartet …");
+    message(t("Export wird gestartet …"));
     const onProgress = new Channel<Progress>();
     onProgress.onmessage = event => {
       if (phase !== "run") return;
       const row = approved.rows[event.index];
       if (!row) return;
       if (event.status === "running") {
-        rowResult(row, "Wird kodiert …");
-        if (!stopped) message("Aufnahme " + (event.index + 1) + " von " + approved.rows.length + " wird exportiert.");
+        rowResult(row, t("Wird kodiert …"));
+        if (!stopped) message(t("Aufnahme ") + (event.index + 1) + t(" von ") + approved.rows.length + t(" wird exportiert."));
       } else {
         progress.value++;
         if (event.report) showOutcome(row, { status: event.report.status, report: event.report, error: event.error ?? null });
@@ -284,8 +285,8 @@ export function createVideoBatch(onStateChange: () => void) {
       else failed++;
     }
     finished = true;
-    const counts = [written + " gespeichert", skipped && skipped + " übersprungen",
-      failed && failed + " fehlgeschlagen", cancelled && cancelled + " abgebrochen"];
+    const counts = [written + t(" gespeichert"), skipped && skipped + t(" übersprungen"),
+      failed && failed + t(" fehlgeschlagen"), cancelled && cancelled + t(" abgebrochen")];
     message(counts.filter(Boolean).join(" · "));
   }
 
@@ -297,7 +298,7 @@ export function createVideoBatch(onStateChange: () => void) {
       else await prepare();
     } catch (error) {
       plan = undefined;
-      message(stopped ? "Stapel abgebrochen." : String(error), !stopped);
+      message(stopped ? t("Stapel abgebrochen.") : String(error), !stopped);
     } finally {
       phase = "idle";
       controls();
@@ -344,21 +345,21 @@ export function createVideoBatch(onStateChange: () => void) {
         row.issue = undefined;
         row.cancelled = false;
         row.include.checked = true;
-        rowResult(row, "Wartet auf Prüfung");
+        rowResult(row, t("Wartet auf Prüfung"));
         return row;
       });
       showEditor();
       progress.max = inspecting.length;
       progress.value = 0;
       controls();
-      message("Aufnahmen werden untersucht …");
+      message(t("Aufnahmen werden untersucht …"));
       const onProgress = new Channel<number>();
       onProgress.onmessage = index => {
         if (phase !== "inspect" || stopped) return;
         progress.value = index;
-        if (index > 0) rowResult(inspecting[index - 1], "Prüfung beendet");
-        rowResult(inspecting[index], "Wird untersucht …");
-        message("Aufnahme " + (index + 1) + " von " + inspecting.length + " wird untersucht.");
+        if (index > 0) rowResult(inspecting[index - 1], t("Prüfung beendet"));
+        rowResult(inspecting[index], t("Wird untersucht …"));
+        message(t("Aufnahme ") + (index + 1) + t(" von ") + inspecting.length + t(" wird untersucht."));
       };
       let failure: string | undefined;
       try {
@@ -376,10 +377,10 @@ export function createVideoBatch(onStateChange: () => void) {
                 row.limit.value = previous.limit;
               }
               if (item.source.audio_tracks.length && !item.source.audio_tracks.some(track => track.codec === "aac")) {
-                row.issue = "Die Aufnahme enthält keine unterstützte AAC-Tonspur.";
+                row.issue = t("Die Aufnahme enthält keine unterstützte AAC-Tonspur.");
               }
             } else {
-              row.issue = item.error ?? "Die Aufnahme konnte nicht untersucht werden.";
+              row.issue = item.error ?? t("Die Aufnahme konnte nicht untersucht werden.");
             }
           }
         }
@@ -396,7 +397,7 @@ export function createVideoBatch(onStateChange: () => void) {
       }
       if (failure) message(failure, true);
       else if (stopped || inspecting.some(row => row.cancelled)) {
-        message("Prüfung abgebrochen. " + selected().length + " von " + rows.length + " Aufnahmen auswählbar.");
+        message(t("Prüfung abgebrochen. ") + selected().length + t(" von ") + rows.length + t(" Aufnahmen auswählbar."));
       }
     },
   };

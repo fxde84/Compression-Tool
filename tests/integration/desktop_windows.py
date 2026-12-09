@@ -2303,6 +2303,7 @@ def main():
     parser.add_argument("--workspace-only", action="store_true", help="Check restored, compact and maximized windows with image, video and audio jobs.")
     parser.add_argument("--preview-loading-only", action="store_true", help="Test preview activity, errors and cancellation.")
     parser.add_argument("--appearance-only", action="store_true", help="Check system, light and dark appearance, saved preference and preview.")
+    parser.add_argument("--language-only", action="store_true", help="Check the desktop language preference and English media workflows.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--audio-only", action="store_true", help="Run the local single-file and batch audio export checks.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
@@ -2342,6 +2343,10 @@ def main():
                 return
             if args.appearance_only:
                 appearance.exercise(page, root / "Darstellung", check_workspace_columns, args.screenshot)
+                return
+            if args.language_only:
+                from desktop_language import exercise
+                exercise(page, process, root / "Language", native_files, args.screenshot)
                 return
             if args.large_png_only:
                 large_png(page, process, root / "Großes PNG")

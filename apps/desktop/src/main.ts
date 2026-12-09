@@ -14,6 +14,9 @@ import { bytes, compactBytes, mib, sizeDifferenceLabel, type SizeChange } from "
 import "./style.css";
 import "./media-settings.css";
 import { addAppHelp } from "./help";
+import { diagnostic, initializeLanguage, t, uiLocale } from "./i18n";
+
+initializeLanguage();
 
 const appearance = document.getElementById("appearance") as HTMLSelectElement;
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -191,21 +194,21 @@ const videoBatch = createVideoBatch(controls);
 const audio = createAudioExport(controls);
 const meter = el<HTMLProgressElement>("progress");
 const pngColorNames: Record<string, string> = {
-  Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: "Graustufen", GrayscaleAlpha: "Graustufen mit Alpha",
+  Indexed: "Palette", Rgba: "RGBA", Rgb: "RGB", Grayscale: t("Graustufen"), GrayscaleAlpha: t("Graustufen mit Alpha"),
 };
 const actionNames: Record<OriginalAction, string> = {
-  keep: "Behalten",
-  replace: "Ersetzen",
-  trash: "Papierkorb",
-  delete: "Dauerhaft löschen",
+  keep: t("Behalten"),
+  replace: t("Ersetzen"),
+  trash: t("Papierkorb"),
+  delete: t("Dauerhaft löschen"),
 };
 const reasons: Record<string, string> = {
-  destination_exists: "Ziel bereits belegt.",
-  byte_limit_unmet: "Keine getestete Qualitätsstufe hält das Dateigrößenlimit ein.",
-  larger_than_original: "Ausgabe größer als das Original.",
-  original_retained: "Ersatz verworfen. Original behalten.",
-  incomplete_outputs: "Varianten unvollständig.",
-  cancelled: "Auftrag abgebrochen.",
+  destination_exists: t("Ziel bereits belegt."),
+  byte_limit_unmet: t("Keine getestete Qualitätsstufe hält das Dateigrößenlimit ein."),
+  larger_than_original: t("Ausgabe größer als das Original."),
+  original_retained: t("Ersatz verworfen. Original behalten."),
+  incomplete_outputs: t("Varianten unvollständig."),
+  cancelled: t("Auftrag abgebrochen."),
 };
 let reviewed: Preview | undefined;
 let phase: "idle" | "preview" | "estimate" | "export" | "delivery" = "idle";
@@ -218,7 +221,7 @@ let sourceRows: SourceRow[] = [];
 const uncheckedSources = new Set<string>();
 let sourceMessage: string | undefined;
 let sortOrder: { column: SortColumn; ascending: boolean } | undefined;
-const collator = new Intl.Collator("de", { numeric: true });
+const collator = new Intl.Collator(uiLocale, { numeric: true });
 let listRequest = Date.now();
 let activeListRequest: number | undefined;
 let listTimer: number | undefined;
@@ -227,7 +230,7 @@ interface LogStatus { path: string | null; error: string | null }
 function showLog(status: LogStatus) {
   logAvailable = !!status.path && !status.error;
   button("open-log").disabled = !status.path;
-  el("log-path").textContent = [status.path, status.error && "Protokollierung fehlgeschlagen: " + status.error].filter(Boolean).join(" · ");
+  el("log-path").textContent = [status.path, status.error && t("Protokollierung fehlgeschlagen: ") + diagnostic(status.error)].filter(Boolean).join(" · ");
   if (status.error) document.querySelector("details.diagnostics")?.setAttribute("open", "");
 }
 function logUiError(error: unknown) {
@@ -247,7 +250,7 @@ async function connectLog() {
 void connectLog();
 button("open-log").onclick = async () => {
   try { await invoke("open_log_folder"); }
-  catch (error) { logUiError(error); notice(String(error)); }
+  catch (error) { logUiError(error); notice(diagnostic(error)); }
 };
 
 let linkedRecipeRequest = 0;
@@ -277,7 +280,7 @@ function refreshLinkedRecipe(delay = 0) {
   const request = linkedRecipeRequest;
   const status = el("custom-status");
   status.hidden = false;
-  status.textContent = "Rezept wird gelesen …";
+  status.textContent = t("Rezept wird gelesen …");
   const load = async () => {
     try {
       const loaded = await readEditorRecipe(path);
@@ -288,7 +291,7 @@ function refreshLinkedRecipe(delay = 0) {
       status.hidden = true;
       recipeSettingsChanged();
     } catch (error) {
-      if (request === linkedRecipeRequest) status.textContent = String(error);
+      if (request === linkedRecipeRequest) status.textContent = diagnostic(error);
     }
   };
   if (delay) linkedRecipeTimer = window.setTimeout(load, delay);
@@ -304,21 +307,21 @@ function selectedCompletion(): CompletionActions {
 }
 function completionLabels(actions: CompletionActions) {
   const labels = [];
-  if (actions.sound) labels.push("Ton");
-  if (actions.open_folder) labels.push("Ordner öffnen");
-  if (actions.clear_list) labels.push("Liste leeren");
-  if (actions.end === "quit") labels.push("App beenden");
-  if (actions.end === "shutdown") labels.push("PC herunterfahren");
+  if (actions.sound) labels.push(t("Ton"));
+  if (actions.open_folder) labels.push(t("Ordner öffnen"));
+  if (actions.clear_list) labels.push(t("Liste leeren"));
+  if (actions.end === "quit") labels.push(t("App beenden"));
+  if (actions.end === "shutdown") labels.push(t("PC herunterfahren"));
   return labels;
 }
 function showCompletionSelection() {
   const actions = selectedCompletion();
-  el("completion-selection").textContent = completionLabels(actions).join(" · ") || "Keine Aktion";
+  el("completion-selection").textContent = completionLabels(actions).join(" · ") || t("Keine Aktion");
   const hint = el("completion-end-hint");
   hint.hidden = actions.end === "none";
   hint.textContent = actions.end === "shutdown"
-    ? "Nach dem Speichern des Abschlussberichts fordert die App Windows zum Herunterfahren auf."
-    : actions.end === "quit" ? "Die App schließt sich nach dem Speichern des Abschlussberichts." : "";
+    ? t("Nach dem Speichern des Abschlussberichts fordert die App Windows zum Herunterfahren auf.")
+    : actions.end === "quit" ? t("Die App schließt sich nach dem Speichern des Abschlussberichts.") : "";
 }
 function resetCompletionSelection() {
   for (const id of ["completion-sound", "completion-open-folder", "completion-clear-list"]) input(id).checked = false;
@@ -353,7 +356,7 @@ function controls() {
   for (const tab of mediaTabs) el("panel-" + tab).inert = workingTab ? workingTab !== tab : picking;
   const activity = el("media-activity");
   activity.hidden = !workingTab || workingTab === activeTab;
-  if (!activity.hidden) activity.textContent = "Ein Auftrag im Bereich „" + el("tab-" + workingTab).textContent!.trim() + "“ läuft.";
+  if (!activity.hidden) activity.textContent = t("Ein Auftrag im Bereich „{0}“ läuft.", el("tab-" + workingTab).textContent!.trim());
   button("cancel").hidden = phase === "idle" || phase === "delivery";
 }
 
@@ -394,12 +397,12 @@ function notice(message = "") {
 function showError(error: unknown) {
   const detail = error as Partial<Failure> | null;
   if (!detail?.message || error instanceof Error) logUiError(error);
-  const blocked = detail?.blocked?.map((row) => row.message);
+  const blocked = detail?.blocked?.map((row) => diagnostic(row.message));
   if (logAvailable && blocked && blocked.length > 3) {
-    notice([detail?.message, blocked[0], `Alle ${blocked.length} blockierten Ausgaben stehen im Protokoll.`].join("\n"));
+    notice([diagnostic(error), blocked[0], t("Alle {0} blockierten Ausgaben stehen im Protokoll.", blocked.length)].join("\n"));
     return;
   }
-  notice([detail?.message ?? String(error), ...(blocked ?? [])].join("\n"));
+  notice([diagnostic(error), ...(blocked ?? [])].join("\n"));
 }
 function resetView() {
   comparison.close();
@@ -409,8 +412,8 @@ function resetView() {
   el("estimate-result").textContent = "";
   table.replaceChildren();
   showOmissions([]);
-  el("view-title").textContent = "Exportvorschau";
-  el("summary").textContent = "Vorschau ausstehend";
+  el("view-title").textContent = t("Exportvorschau");
+  el("summary").textContent = t("Vorschau ausstehend");
   el("count").textContent = "";
   for (const id of ["content", "actions", "base", "performance-preview", "series-crop-preview", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
   el("delivery-saved").hidden = true;
@@ -425,8 +428,8 @@ function showSources() {
   input("source").hidden = count > 0;
   el("file-selection").hidden = count === 0;
   el("output-hint").textContent = count > 0
-    ? "Standardziel ist „Export“ neben dem ersten Bild, sofern das Rezept kein anderes Ziel vorgibt."
-    : "Standardziel ist „Export“ bei der Quelle, sofern das Rezept kein anderes Ziel vorgibt.";
+    ? t("Standardziel ist „Export“ neben dem ersten Bild, sofern das Rezept kein anderes Ziel vorgibt.")
+    : t("Standardziel ist „Export“ bei der Quelle, sofern das Rezept kein anderes Ziel vorgibt.");
   refreshSourceList();
 }
 function setSource(path: string) {
@@ -436,7 +439,7 @@ function setSource(path: string) {
   input("source").value = path;
   showSources();
   resetView();
-  if (replaced && path) notice("Die neue Quelle ersetzt die bisherige Bildauswahl.");
+  if (replaced && path) notice(t("Die neue Quelle ersetzt die bisherige Bildauswahl."));
 }
 async function selectPaths(paths: string[], allowContainer: boolean) {
   if (!paths.length) return;
@@ -463,7 +466,7 @@ async function selectPaths(paths: string[], allowContainer: boolean) {
     return;
   }
   if (images === "container") {
-    if (!allowContainer) throw new Error("Bitte im Explorer einzelne Dateien kopieren.");
+    if (!allowContainer) throw new Error(t("Bitte im Explorer einzelne Dateien kopieren."));
     showTab("images");
     setSource(paths[0]);
     return;
@@ -481,7 +484,7 @@ async function selectPaths(paths: string[], allowContainer: boolean) {
   input("source").value = "";
   showSources();
   resetView();
-  if (replaced) notice("Die Bildauswahl ersetzt den bisherigen Ordner- oder ZIP-Auftrag.");
+  if (replaced) notice(t("Die Bildauswahl ersetzt den bisherigen Ordner- oder ZIP-Auftrag."));
 }
 async function pick(action: () => Promise<void>) {
   if (phase !== "idle" || picking || video.busy || videoBatch.busy || audio.busy) return;
@@ -499,21 +502,21 @@ async function pick(action: () => Promise<void>) {
 function inputError(error: unknown) {
   if (activeTab === "images") { showError(error); return; }
   const notice = el(activeTab + "-input-notice");
-  notice.textContent = (error as Partial<Failure> | null)?.message ?? String(error);
+  notice.textContent = diagnostic(error);
   notice.hidden = false;
 }
 
 const fileFilters = {
-  images: { name: "Bilder und ZIP-Archive", extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "psd", "zip"] },
-  video: { name: "Videoaufnahmen", extensions: ["mp4", "mkv"] },
-  audio: { name: "Audiodateien", extensions: ["wav", "flac", "mp3", "m4a", "opus", "ogg"] },
+  images: { name: t("Bilder und ZIP-Archive"), extensions: ["png", "jpg", "jpeg", "jpe", "webp", "tif", "tiff", "heic", "heif", "jxl", "gif", "psd", "zip"] },
+  video: { name: t("Videoaufnahmen"), extensions: ["mp4", "mkv"] },
+  audio: { name: t("Audiodateien"), extensions: ["wav", "flac", "mp3", "m4a", "opus", "ogg"] },
 };
 function browse(kind: "folder" | "file" | "output" | MediaTab) {
   return pick(async () => {
     if (kind === "images" || kind === "video" || kind === "audio") {
       const filter = fileFilters[kind];
       const paths = await open({
-        title: filter.name + " wählen",
+        title: t("{0} wählen", filter.name),
         multiple: true,
         filters: [filter],
       });
@@ -525,11 +528,11 @@ function browse(kind: "folder" | "file" | "output" | MediaTab) {
       directory,
       multiple: false,
       title: {
-        folder: "Quellordner wählen",
-        file: "Rezeptdatei wählen",
-        output: "Zielordner wählen",
+        folder: t("Quellordner wählen"),
+        file: t("Rezeptdatei wählen"),
+        output: t("Zielordner wählen"),
       }[kind],
-      filters: directory ? undefined : [{ name: "JSON-Rezept", extensions: ["json"] }],
+      filters: directory ? undefined : [{ name: t("JSON-Rezept"), extensions: ["json"] }],
     });
     if (path) {
       if (kind === "folder") setSource(path);
@@ -589,15 +592,15 @@ function updateSourceCounts() {
     }
   }
   editor.setSelectedFormats(formats);
-  const count = included + " von " + total + (total === 1 ? " Quelle" : " Quellen") + " ausgewählt";
+  const count = included + t(" von ") + total + (total === 1 ? t(" Quelle") : t(" Quellen")) + t(" ausgewählt");
   el("source-status").textContent = sourceMessage ?? (total
-    ? count + (sourceFormat.value ? " · " + visible + " sichtbar" : "")
-    : "Keine Bilddateien gefunden.");
+    ? count + (sourceFormat.value ? " · " + visible + t(" sichtbar") : "")
+    : t("Keine Bilddateien gefunden."));
   el("source-table").hidden = !visible;
   if (selectedFiles.size) {
     el("selected-files").textContent = included === total
-      ? included + (included === 1 ? " Bild ausgewählt" : " Bilder ausgewählt")
-      : included + " von " + total + (total === 1 ? " Bild" : " Bildern") + " ausgewählt";
+      ? included + (included === 1 ? t(" Bild ausgewählt") : t(" Bilder ausgewählt"))
+      : included + t(" von ") + total + (total === 1 ? t(" Bild") : t(" Bildern")) + t(" ausgewählt");
   }
 }
 
@@ -695,7 +698,7 @@ function refreshSourceList(delay = 0) {
     setSourceRows(Array.from(selectedFiles.values()));
     return;
   }
-  setSourceRows([], "Quellen werden gelesen …");
+  setSourceRows([], t("Quellen werden gelesen …"));
   const load = async () => {
     activeListRequest = request;
     try {
@@ -705,8 +708,8 @@ function refreshSourceList(delay = 0) {
       }
     } catch (error) {
       if (request === listRequest) {
-        const cause = (error as Partial<Failure> | null)?.message ?? String(error);
-        setSourceRows([], "Quellen konnten nicht gelesen werden. " + cause, true);
+        const cause = diagnostic(error);
+        setSourceRows([], t("Quellen konnten nicht gelesen werden. ") + cause, true);
       }
     } finally {
       if (activeListRequest === request) activeListRequest = undefined;
@@ -737,18 +740,18 @@ function showCopyright(cell: HTMLElement, change: CopyrightChange | undefined, s
     return;
   }
   const verbs = stage === "written"
-    ? { added: "ergänzt", replaced: "ersetzt", unchanged: "beibehalten" }
-    : { added: "ergänzen", replaced: "ersetzen", unchanged: "beibehalten" };
+    ? { added: t("ergänzt"), replaced: t("ersetzt"), unchanged: t("beibehalten") }
+    : { added: t("ergänzen"), replaced: t("ersetzen"), unchanged: t("beibehalten") };
   const block = part("div", "", "copyright-change");
   block.dataset.action = change.action;
   block.dataset.stage = stage;
-  if (stage === "unwritten") block.append("Nur geplant · ");
+  if (stage === "unwritten") block.append(t("Nur geplant · "));
   block.append(part("span", "Copyright " + verbs[change.action], "copyright-action"));
   const values = part("div", "", "copyright-values");
   if (change.action === "unchanged" && change.before === change.after) {
-    values.append("Vorhanden · ", part("span", change.after, "copyright-before copyright-after"));
+    values.append(t("Vorhanden · "), part("span", change.after, "copyright-before copyright-after"));
   } else {
-    values.append(part("span", change.before ?? "Leer", "copyright-before"), " → ", part("span", change.after, "copyright-after"));
+    values.append(part("span", change.before ?? t("Leer"), "copyright-before"), " → ", part("span", change.after, "copyright-after"));
   }
   block.append(values);
   if (previous) previous.replaceWith(block);
@@ -779,7 +782,7 @@ function showOmissions(omissions: OmittedVariant[]) {
   const panel = el<HTMLDetailsElement>("omitted-variants");
   panel.hidden = !omissions.length;
   panel.querySelector("summary")!.textContent = omissions.length === 1
-    ? "1 Variante entfällt" : omissions.length + " Varianten entfallen";
+    ? t("1 Variante entfällt") : omissions.length + t(" Varianten entfallen");
   const rows = document.createDocumentFragment();
   for (const omitted of omissions) {
     const row = document.createElement("li");
@@ -787,8 +790,8 @@ function showOmissions(omissions: OmittedVariant[]) {
       ? displayPath(omitted.source) : relative(omitted.source, input("source").value));
     const source = part("small", path, "omitted-source");
     source.title = [displayPath(omitted.source), omitted.archive_member].filter(Boolean).join("\n");
-    row.append(source, part("strong", omitted.label || "Variante " + (omitted.variant_index + 1), "omitted-variant"),
-      part("span", omitted.reasons.join(" "), "omitted-reasons"));
+    row.append(source, part("strong", omitted.label || t("Variante ") + (omitted.variant_index + 1), "omitted-variant"),
+      part("span", omitted.reasons.map(diagnostic).join(" "), "omitted-reasons"));
     rows.append(row);
   }
   el("omitted-rows").replaceChildren(rows);
@@ -817,13 +820,14 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   const hasOutputs = view.plan.inputs.length > 0;
   el("size-estimate").hidden = !hasOutputs;
   const base = view.plan.output_root;
-  el("base").textContent = "Zielordner · " + displayPath(base);
+  el("base").textContent = t("Zielordner · ") + displayPath(base);
   el("base").hidden = false;
   const limits = view.plan.performance;
   const concurrency = limits.estimated_parallel_inputs;
   const performance = el("performance-preview");
-  performance.textContent = `Geschätzt bis zu ${concurrency} ${concurrency === 1 ? "Bild" : "Bilder"} gleichzeitig · Threadlimit ${limits.max_threads} · RAM-Budget ${mib(limits.ram_budget_bytes)}`;
-  performance.title = `${limits.logical_cpus} logische Prozessoren · ${mib(limits.available_memory_bytes)} verfügbar von ${mib(limits.total_memory_bytes)} RAM`;
+  const concurrentImages = t(concurrency === 1 ? "{0} Bild" : "{0} Bilder", concurrency);
+  performance.textContent = t("Geschätzt bis zu {0} gleichzeitig · Threadlimit {1} · RAM-Budget {2}", concurrentImages, limits.max_threads, mib(limits.ram_budget_bytes));
+  performance.title = t("{0} logische Prozessoren · {1} verfügbar von {2} RAM", limits.logical_cpus, mib(limits.available_memory_bytes), mib(limits.total_memory_bytes));
   performance.hidden = !hasOutputs;
   el("content").hidden = false;
   table.closest("table")!.hidden = !hasOutputs;
@@ -842,44 +846,44 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
         part("span", relative(p.destination, base), "dest"),
       );
       names.title = [p.source, p.archive_member, p.destination].filter(Boolean).join("\n");
-      if (p.operation === "copy_original") names.append(part("small", "Bytegleiche Originalkopie", "original-copy"));
+      if (p.operation === "copy_original") names.append(part("small", t("Bytegleiche Originalkopie"), "original-copy"));
       const presetLabel = pngPresets.get(p.preset);
       if (presetLabel) names.append(part("small", presetLabel, "png-preset"));
       if (p.max_bytes != null) {
         const range = p.min_quality === p.quality ? String(p.quality) : p.min_quality + "–" + p.quality;
-        names.append(part("small", "Limit " + bytes(p.max_bytes) + " · Qualität " + range, "byte-limit-plan"));
+        names.append(part("small", "Limit " + bytes(p.max_bytes) + t(" · Qualität ") + range, "byte-limit-plan"));
       }
-      if (p === first) names.append(part("small", "Geschätzter RAM je Quelle · " + mib(group.estimated_ram_bytes), "estimated-ram"));
+      if (p === first) names.append(part("small", t("Geschätzter RAM je Quelle · ") + mib(group.estimated_ram_bytes), "estimated-ram"));
       const crop = p.resize?.series_crop;
       if (crop && cropInfo.hidden) {
         const width = crop.width + 2 * crop.padding, height = crop.height + 2 * crop.padding;
-        cropInfo.textContent = `Gemeinsamer Zuschnitt · Motivrahmen ${crop.width} × ${crop.height} px ab x=${crop.x}, y=${crop.y} · ${crop.padding} px Rand je Seite · ${width} × ${height} px vor dem Skalieren`;
+        cropInfo.textContent = t("Gemeinsamer Zuschnitt · Motivrahmen {0} × {1} px ab x={2}, y={3} · {4} px Rand je Seite · {5} × {6} px vor dem Skalieren", crop.width, crop.height, crop.x, crop.y, crop.padding, width, height);
         cropInfo.hidden = false;
       }
-      if (crop?.empty) names.append(part("small", "Vollständig transparente Quelle · gleicher Serienrahmen", "series-crop-empty"));
+      if (crop?.empty) names.append(part("small", t("Vollständig transparente Quelle · gleicher Serienrahmen"), "series-crop-empty"));
       if (p.resize) {
         const filter = resamplingFilters.get(p.resize.settings.resampling);
-        if (filter) names.append(part("small", "Skalierungsfilter · " + filter, "resize-filter"));
+        if (filter) names.append(part("small", t("Skalierungsfilter · ") + filter, "resize-filter"));
       }
       showCopyright(names, p.copyright, "preview");
       const reason = view.visual_preview_reasons[index][outputIndex];
-      if (reason) names.append(part("small", reason, "trial-unavailable"));
+      if (reason) names.append(part("small", diagnostic(reason), "trial-unavailable"));
       else {
-        const trial = compareButton("trial-open", "Bildvorschau", () => {
+        const trial = compareButton("trial-open", t("Bildvorschau"), () => {
           if (reviewed?.id !== view.id || phase !== "idle" || picking) return;
           void comparison.open(comparisonTarget(p), { id: view.id, inputIndex: index, outputIndex });
         });
-        trial.title = "Original, Variante und tatsächliche Dateigröße vor dem Export vergleichen";
+        trial.title = t("Original, Variante und tatsächliche Dateigröße vor dem Export vergleichen");
         names.append(trial);
       }
       tr.insertCell().textContent =
         (p.resize?.output_width ?? p.width) + " × " + (p.resize?.output_height ?? p.height);
       const status = tr.insertCell();
       if (group.original_action === "replace" && p.destination === p.source)
-        flag(status, "Ersetzt Original", "warn");
-      else if (p.destination_exists) flag(status, "Ziel belegt", "warn");
-      else flag(status, "Geplant");
-      if (p.skip_if_larger && p.operation !== "copy_original") status.append(part("span", "Größere Ausgabe überspringen", "detail size-rule"));
+        flag(status, t("Ersetzt Original"), "warn");
+      else if (p.destination_exists) flag(status, t("Ziel belegt"), "warn");
+      else flag(status, t("Geplant"));
+      if (p.skip_if_larger && p.operation !== "copy_original") status.append(part("span", t("Größere Ausgabe überspringen"), "detail size-rule"));
       rows.append(tr);
     }
   }
@@ -896,15 +900,15 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   const sources = view.source_rows?.length ?? sourceRows.filter(isIncluded).length;
   el("count").textContent =
     sources +
-    (sources === 1 ? " Quelle" : " Quellen") +
+    (sources === 1 ? t(" Quelle") : t(" Quellen")) +
     " · " +
     table.rows.length +
-    (table.rows.length === 1 ? " Ausgabe" : " Ausgaben") +
-    (omissions.length ? (omissions.length === 1 ? " · 1 entfällt" : " · " + omissions.length + " entfallen") : "");
-  el("summary").textContent = hasOutputs ? "Originaldateien · " + [...actions].join(", ")
-    : "Keine Variante erfüllt die Bedingungen für die ausgewählten Bilder.";
+    (table.rows.length === 1 ? t(" Ausgabe") : t(" Ausgaben")) +
+    (omissions.length ? (omissions.length === 1 ? t(" · 1 entfällt") : " · " + omissions.length + t(" entfallen")) : "");
+  el("summary").textContent = hasOutputs ? t("Originaldateien · ") + [...actions].join(", ")
+    : t("Keine Variante erfüllt die Bedingungen für die ausgewählten Bilder.");
   if ([...actions].some((a) => a !== actionNames.keep))
-    notice("Beim Export gilt für die Originaldateien die Rezeptaktion „" + [...actions].join(", ") + "“.");
+    notice(t("Beim Export gilt für die Originaldateien die Rezeptaktion „{0}“.", [...actions].join(", ")));
 }
 
 async function preview() {
@@ -934,7 +938,7 @@ async function preview() {
       ]);
       cancelRecipeRead = undefined;
       if (loaded === null) {
-        el("summary").textContent = "Vorschau abgebrochen";
+        el("summary").textContent = t("Vorschau abgebrochen");
         return;
       }
       editor.setFile(path, loaded);
@@ -953,7 +957,7 @@ async function preview() {
   } catch (error) {
     showError(error);
     if (restrictedContainer) refreshSourceList();
-    el("summary").textContent = "Keine ausführbare Vorschau";
+    el("summary").textContent = t("Keine ausführbare Vorschau");
   } finally {
     cancelRecipeRead = undefined;
     phase = "idle";
@@ -966,7 +970,7 @@ button("estimate").onclick = async () => {
   phase = "estimate";
   button("cancel").disabled = false;
   const result = el("estimate-result");
-  result.textContent = "Varianten werden zur Größenmessung im Arbeitsspeicher erzeugt …";
+  result.textContent = t("Varianten werden zur Größenmessung im Arbeitsspeicher erzeugt …");
   controls();
   try {
     const estimate = await invoke<{
@@ -975,15 +979,15 @@ button("estimate").onclick = async () => {
     if (reviewed?.id !== id) return;
     const { sampled_sources: measured, total_sources: total, totals } = estimate;
     const label = measured === total
-      ? "Gemessen für " + (total === 1 ? "1 Quelle" : total + " Quellen")
-      : (estimate.sample_only ? "Nur Stichprobe" : "Hochrechnung") + " · " + measured + " von " + total + " Quellen gemessen";
+      ? t("Gemessen für ") + (total === 1 ? t("1 Quelle") : total + t(" Quellen"))
+      : (estimate.sample_only ? t("Nur Stichprobe") : t("Hochrechnung")) + " · " + measured + t(" von ") + total + t(" Quellen gemessen");
     const sizes = totals.input_bytes
       ? bytes(totals.input_bytes) + " → " + bytes(totals.output_bytes)
-      : "Alle gemessenen Varianten würden übersprungen.";
+      : t("Alle gemessenen Varianten würden übersprungen.");
     result.textContent = label + ". " + sizes;
     if (totals.input_bytes) result.append(" · ", sizeDifferenceLabel(totals));
   } catch (error) {
-    if (reviewed?.id === id) result.textContent = String(error);
+    if (reviewed?.id === id) result.textContent = diagnostic(error);
   } finally {
     phase = "idle";
     controls();
@@ -1001,7 +1005,7 @@ function variantChange(row: ResultRow) {
   if (resize) {
     const changes: string[] = [];
     if (resize.dimensions_changed) {
-      changes.push(`Skaliert ${resize.input_width} × ${resize.input_height} → ${resize.output_width} × ${resize.output_height} px`);
+      changes.push(t("Skaliert {0} × {1} → {2} × {3} px", resize.input_width, resize.input_height, resize.output_width, resize.output_height));
     }
     const from = formatName(resize.input_format);
     const to = formatName(resize.output_format);
@@ -1032,20 +1036,20 @@ function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
     if (change) tr.cells[0].append(part("div", change, "variant-change"));
     if (row.png_output) {
       const { color_type, bit_depth } = row.png_output;
-      const depth = bit_depth + (color_type === "Indexed" ? " Bit je Index" : " Bit je Kanal");
+      const depth = bit_depth + (color_type === "Indexed" ? t(" Bit je Index") : t(" Bit je Kanal"));
       tr.cells[0].append(part("div", "PNG · " + (pngColorNames[color_type] ?? color_type) + " · " + depth, "png-output"));
     }
   } else {
-    line.append("Laut Plan ", original);
+    line.append(t("Laut Plan "), original);
     if (row.reason === "larger_than_original" && row.output_bytes != null) {
-      cell.append(part("div", "Verworfen · " + bytes(row.output_bytes), "size-candidate"));
+      cell.append(part("div", t("Verworfen · ") + bytes(row.output_bytes), "size-candidate"));
     }
   }
   const search = row.byte_limit;
   if (search) {
-    const outcome = search.selected_quality != null ? "Gewählte Qualität " + search.selected_quality
-      : "Kleinster Versuch " + bytes(search.smallest_bytes) + " bei Qualität " + search.smallest_quality;
-    const attempts = search.tested === 1 ? "1 Stufe geprüft" : search.tested + " Stufen geprüft";
+    const outcome = search.selected_quality != null ? t("Gewählte Qualität ") + search.selected_quality
+      : t("Kleinster Versuch ") + bytes(search.smallest_bytes) + t(" bei Qualität ") + search.smallest_quality;
+    const attempts = search.tested === 1 ? t("1 Stufe geprüft") : search.tested + t(" Stufen geprüft");
     cell.append(part("div", outcome + " · " + attempts, "byte-limit-result"));
   }
 }
@@ -1055,18 +1059,19 @@ function showSizeTotals(totals: SizeTotals, written: number) {
   el("total-output").textContent = bytes(totals.output_bytes);
   el("total-change").replaceChildren(written ? sizeDifferenceLabel(totals) : "—");
   el("size-count").textContent = written
-    ? (written === 1 ? "1 geschriebene Ausgabe" : written + " geschriebene Ausgaben") + " · jede Quelle einmal"
-    : "Keine Ausgabe geschrieben.";
+    ? (written === 1 ? t("1 geschriebene Ausgabe") : written + t(" geschriebene Ausgaben")) + t(" · jede Quelle einmal")
+    : t("Keine Ausgabe geschrieben.");
   el("size-totals").hidden = false;
 }
 
 function showReport(report: Report, id: number, outputRoot: string) {
-  el("view-title").textContent = "Exportergebnis";
+  el("view-title").textContent = t("Exportergebnis");
   showOmissions(report.omitted_variants ?? []);
   if (report.outputs.length || report.omitted_variants?.length) offerProof(id, outputRoot, report);
   const active = report.performance.peak_active_inputs;
   const performance = el("performance-preview");
-  performance.textContent = `Höchstens ${active} ${active === 1 ? "Bild" : "Bilder"} gleichzeitig verarbeitet · Höchste RAM-Reservierung ${mib(report.performance.peak_reserved_bytes)}`;
+  const activeImages = t(active === 1 ? "{0} Bild" : "{0} Bilder", active);
+  performance.textContent = t("Höchstens {0} gleichzeitig verarbeitet · Höchste RAM-Reservierung {1}", activeImages, mib(report.performance.peak_reserved_bytes));
   performance.removeAttribute("title");
   el("content").classList.add("reported");
   el("size-column").hidden = false;
@@ -1079,20 +1084,20 @@ function showReport(report: Report, id: number, outputRoot: string) {
     const cell = tr.cells[2];
     if (row.status === "skipped") {
       skipped++;
-      flag(cell, "Übersprungen", "warn", reasons[row.reason ?? ""] ?? row.reason);
+      flag(cell, t("Übersprungen"), "warn", reasons[row.reason ?? ""] ?? row.reason);
     } else if (row.status === "error") {
       failed++;
-      flag(cell, "Fehler", "bad", row.message);
+      flag(cell, t("Fehler"), "bad", row.message && diagnostic(row.message));
     } else if (row.status === "cancelled") {
       cancelled++;
-      flag(cell, "Abgebrochen", "warn");
+      flag(cell, t("Abgebrochen"), "warn");
     } else {
       written++;
-      flag(cell, "Geschrieben", "ok");
+      flag(cell, t("Geschrieben"), "ok");
       if (row.status === "original_copied" && row.output_sha256) {
         const checksum = document.createElement("details");
         checksum.className = "detail";
-        checksum.append(part("summary", "SHA-256 geprüft"), part("code", row.output_sha256));
+        checksum.append(part("summary", t("SHA-256 geprüft")), part("code", row.output_sha256));
         cell.append(checksum);
       }
     }
@@ -1100,47 +1105,47 @@ function showReport(report: Report, id: number, outputRoot: string) {
     showCopyright(tr.cells[0], row.plan.copyright, row.size_change ? "written" : "unwritten");
     const reason = report.comparison_reasons[i];
     if (reason === null) {
-      tr.cells[0].append(compareButton("compare-open", "Bilder vergleichen", () => {
+      tr.cells[0].append(compareButton("compare-open", t("Bilder vergleichen"), () => {
         void comparison.open(comparisonTarget(row.plan, row.output_bytes), { id, index: i });
       }));
     } else if (reason && row.size_change) {
-      tr.cells[0].append(part("small", reason, "compare-unavailable"));
+      tr.cells[0].append(part("small", diagnostic(reason), "compare-unavailable"));
     }
   }
   showSizeTotals(report.size_totals, written);
   const titles: Record<string, string> = {
-    completed: "Export abgeschlossen",
-    partial: "Teilweise abgeschlossen",
-    error: "Export fehlgeschlagen",
-    cancelled: "Export abgebrochen",
+    completed: t("Export abgeschlossen"),
+    partial: t("Teilweise abgeschlossen"),
+    error: t("Export fehlgeschlagen"),
+    cancelled: t("Export abgebrochen"),
   };
   el("summary").textContent =
     (titles[report.status] ?? report.status) +
     " · " +
     [
-      written + " geschrieben",
-      skipped && skipped + " übersprungen",
-      failed && failed + " fehlerhaft",
-      cancelled && cancelled + " abgebrochen",
+      written + t(" geschrieben"),
+      skipped && skipped + t(" übersprungen"),
+      failed && failed + t(" fehlerhaft"),
+      cancelled && cancelled + t(" abgebrochen"),
     ]
       .filter(Boolean)
       .join(", ");
   const originals = report.original_actions ?? [];
   originalList(
     originals.length === 0
-      ? ["Behalten · Originaldateien wurden beibehalten."]
+      ? [t("Behalten · Originaldateien wurden beibehalten.")]
       : originals.map((item) => {
           const status =
             item.status === "applied"
               ? {
-                  keep: "Behalten",
-                  replace: "Ersetzt",
-                  trash: "Im Papierkorb",
-                  delete: "Dauerhaft gelöscht",
+                  keep: t("Behalten"),
+                  replace: t("Ersetzt"),
+                  trash: t("Im Papierkorb"),
+                  delete: t("Dauerhaft gelöscht"),
                 }[item.action]
               : item.status === "retained"
-                ? "Original behalten"
-                : "Originalaktion fehlgeschlagen";
+                ? t("Original behalten")
+                : t("Originalaktion fehlgeschlagen");
           return (
             displayPath(item.source) +
             " · " +
@@ -1157,17 +1162,17 @@ function showCompletion(result: CompletionResult, actions: CompletionActions) {
     resetSourceSelection();
     input("source").value = "";
     showSources();
-    messages.push("Eingabeliste geleert.");
+    messages.push(t("Eingabeliste geleert."));
   }
   if (result.error) {
-    messages.push(result.error);
+    messages.push(diagnostic(result.error));
   } else if (result.eligible) {
-    if (actions.sound) messages.push("Abschlusston abgespielt.");
-    if (actions.open_folder) messages.push("Ausgabeordner geöffnet.");
-    if (actions.end === "shutdown") messages.push("Herunterfahren angefordert.");
-    if (actions.end === "quit") messages.push("Beenden der App angefordert.");
+    if (actions.sound) messages.push(t("Abschlusston abgespielt."));
+    if (actions.open_folder) messages.push(t("Ausgabeordner geöffnet."));
+    if (actions.end === "shutdown") messages.push(t("Herunterfahren angefordert."));
+    if (actions.end === "quit") messages.push(t("Beenden der App angefordert."));
   } else if (completionLabels(actions).length) {
-    messages.push("Abschlussaktionen ausgelassen. Die Eingabeliste bleibt erhalten.");
+    messages.push(t("Abschlussaktionen ausgelassen. Die Eingabeliste bleibt erhalten."));
   }
   const status = el("completion-status");
   status.textContent = messages.join(" ");
@@ -1191,24 +1196,24 @@ async function run() {
   meter.value = 0;
   meter.hidden = false;
   notice();
-  el("summary").textContent = "Export läuft …";
+  el("summary").textContent = t("Export läuft …");
   controls();
   const progress = new Channel<Progress>();
   let completed = 0;
   progress.onmessage = (event) => {
     if (phase !== "export") return;
     const row = table.rows[event.index - 1];
-    if (row && event.status === "started") flag(row.cells[2], "In Arbeit");
+    if (row && event.status === "started") flag(row.cells[2], t("In Arbeit"));
     else if (row) {
       const label: Record<string, string> = {
-        error: "Fehler",
-        skipped: "Übersprungen",
-        staged: "Vorbereitet",
+        error: t("Fehler"),
+        skipped: t("Übersprungen"),
+        staged: t("Vorbereitet"),
       };
-      flag(row.cells[2], label[event.status] ?? "Geschrieben");
+      flag(row.cells[2], label[event.status] ?? t("Geschrieben"));
       meter.value = ++completed;
     }
-    el("summary").textContent = completed + " von " + event.total + " Ausgaben abgeschlossen";
+    el("summary").textContent = completed + t(" von ") + event.total + t(" Ausgaben abgeschlossen");
   };
   try {
     const report = await invoke<Report>("export", { id, progress, actions, saveManifest: input("delivery-save").checked });
@@ -1217,13 +1222,13 @@ async function run() {
     const saved = report.delivery_manifest;
     if (saved) {
       const status = el("delivery-saved");
-      status.textContent = "Ok" in saved ? "Prüfliste gespeichert · " + displayPath(saved.Ok) : "Prüfliste konnte nicht gespeichert werden. " + saved.Err;
+      status.textContent = "Ok" in saved ? t("Prüfliste gespeichert · ") + displayPath(saved.Ok) : t("Prüfliste konnte nicht gespeichert werden. ") + diagnostic(saved.Err);
       status.classList.toggle("bad", "Err" in saved);
       status.hidden = false;
     }
   } catch (error) {
     showError(error);
-    el("summary").textContent = "Export fehlgeschlagen";
+    el("summary").textContent = t("Export fehlgeschlagen");
   } finally {
     phase = "idle";
     meter.hidden = true;
