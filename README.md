@@ -1,8 +1,8 @@
 # FX Compress & Convert
 
-Mit FX Compress & Convert bereitest du Bilder, OBS-Aufnahmen und Audiodateien für den Upload vor. Du kannst zum Beispiel einen Ordner mit Photoshop-Grafiken als WebP ausgeben oder aus einer Aufnahme nur die gewünschte Tonspur ins fertige Video übernehmen. Die App verarbeitet deine Dateien lokal auf deinem Windows-PC.
+Mit FX Compress & Convert kannst du Bilder, Videos und Audiodateien auf deinem Windows-PC verkleinern und umwandeln. Exportiere zum Beispiel mehrere Photoshop-Grafiken als WebP oder bereite eine OBS-Aufnahme mit der gewünschten Tonspur für ein Uploadlimit von 25 MB vor.
 
-[Windows-Versionen auf GitHub](https://github.com/fxde84/Compression-Tool/releases) · [Handbuch](docs/handbuch.md)
+**[Für Windows herunterladen](https://github.com/fxde84/Compression-Tool/releases/latest)** · [Handbuch öffnen](docs/handbuch.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vergleich-dunkel.png">
@@ -13,31 +13,31 @@ Beim Beispielbild „Abendlicht“ sinkt die Dateigröße durch den verlustfreie
 
 ## Was möchtest du exportieren?
 
-| Bereich | Was du damit machen kannst | Fenster in voller Größe |
+| Bereich | Was du damit machen kannst | Screenshots |
 | --- | --- | --- |
-| **Bilder** | PNGs verkleinern, das gespeicherte Gesamtbild einer Photoshop-Datei als WebP exportieren oder pro Bild mehrere Größen erzeugen. In der Vorschau kannst du Original und Ausgabe vergleichen. | [Hell](docs/screenshots/bilder-hell.png) · [Dunkel](docs/screenshots/bilder-dunkel.png) |
-| **Video** | OBS-Aufnahmen aus MP4 oder MKV einzeln oder im Stapel als MP4 oder WebM exportieren. Für jede Aufnahme kannst du eine Tonspur wählen und ein Uploadlimit in MB setzen. Nach dem Export siehst du die tatsächliche Dateigröße. | [Hell](docs/screenshots/video-hell.png) · [Dunkel](docs/screenshots/video-dunkel.png) |
-| **Audio** | Sprachaufnahmen als FLAC verlustfrei speichern oder für kleinere Dateien MP3, M4A (AAC) oder Opus wählen. WAV steht für die Weiterbearbeitung zur Verfügung. | [Hell](docs/screenshots/audio-hell.png) · [Dunkel](docs/screenshots/audio-dunkel.png) |
+| **Bilder** | Die Dateigröße eines PNG bei gleicher Auflösung reduzieren, das Gesamtbild einer Photoshop-Datei (PSD) als WebP speichern oder ein Bild in mehreren Größen ausgeben. Die Vorschau zeigt Original und Ausgabe nebeneinander. | [Hell](docs/screenshots/bilder-hell.png) · [Dunkel](docs/screenshots/bilder-dunkel.png) |
+| **Video** | H.264-Aufnahmen aus OBS im MP4- oder MKV-Format einzeln oder gemeinsam als MP4 oder WebM exportieren. Pro Aufnahme kannst du eine Tonspur und eine maximale Dateigröße in MB festlegen. Nach dem Export siehst du, wie groß die fertige Datei ist. | [Hell](docs/screenshots/video-hell.png) · [Dunkel](docs/screenshots/video-dunkel.png) |
+| **Audio** | Eine Sprachaufnahme, etwa eine 16-Bit-WAV-Datei mit PCM-Ton, verlustfrei als FLAC speichern. Für kleinere Dateien stehen MP3, M4A (AAC) und Opus zur Wahl. Für die Weiterbearbeitung kannst du unkomprimiertes WAV ausgeben. | [Hell](docs/screenshots/audio-hell.png) · [Dunkel](docs/screenshots/audio-dunkel.png) |
 
 <p>
   <a href="docs/screenshots/video-dunkel.png"><img src="docs/screenshots/video-dunkel.png" width="49%" alt="Video in Dunkel. Eine OBS-Aufnahme mit Mikrofonspur und einem Limit von 2 MB wurde als WebM exportiert."></a>
   <a href="docs/screenshots/audio-hell.png"><img src="docs/screenshots/audio-hell.png" width="49%" alt="Audio in Hell. Die App zeigt den Größenvergleich für den Export einer WAV-Aufnahme als MP3 mit 128 kbit/s."></a>
 </p>
 
-Links wählst du die Dateien, in der Mitte legst du Format und Ziel fest, rechts prüfst und startest du den Export. Wenn du zwischen den drei Bereichen wechselst, bleiben deine Auswahl und Einstellungen erhalten.
+Du arbeitest von links nach rechts. Wähle zuerst deine Dateien aus. Lege in der Mitte Format und Ziel fest. Rechts prüfst und startest du den Export. Wenn du den Reiter wechselst, bleiben deine Auswahl und Einstellungen erhalten.
 
 ## Unter Windows starten
 
-- **Setup für den eigenen PC.** Lade im Release die Datei mit der Endung `Windows-x64-Setup.exe` herunter und führe sie aus. Sie installiert die App für dein Windows-Konto. Danach öffnest du **FX Compress & Convert** über das Startmenü. Unter **Einstellungen → Apps** kannst du sie deinstallieren. Deine Einstellungen und Exporte bleiben erhalten.
-- **Portables ZIP für einen Ordner oder USB-Stick.** Entpacke die Datei mit der Endung `Windows-x64-portabel.zip` vollständig in einen beschreibbaren Ordner und öffne `compression-desktop.exe`. Zum Mitnehmen beendest du die App und kopierst den ganzen Ordner. Einstellungen und Protokolle liegen darin unter `Daten`.
+- **Für deinen eigenen PC** wählst du auf der Downloadseite die Datei, deren Name auf `Windows-x64-Setup.exe` endet. Starte das Setup und folge dem Assistenten. Danach findest du **FX Compress & Convert** im Startmenü. Die App lässt sich unter **Einstellungen → Apps** deinstallieren. Deine Einstellungen und exportierten Dateien bleiben dabei erhalten.
+- **Für einen USB-Stick oder die Nutzung ohne Installation** wählst du die Datei, deren Name auf `Windows-x64-portabel.zip` endet. Entpacke das ZIP vollständig in einen Ordner, in dem du Dateien speichern kannst. Öffne dort `compression-desktop.exe`. Wenn du die App mitnehmen möchtest, beende sie und kopiere den ganzen Ordner. Er enthält auch deine Einstellungen und Protokolle im Unterordner `Daten`.
 
-Beide Downloads enthalten FFmpeg und FFprobe. Die Oberfläche benötigt die **Microsoft Edge WebView2 Runtime**. Fehlt sie, führt dich der Hinweis beim Start zur Downloadseite von Microsoft. Ziehe deine Dateien ins Fenster, um den passenden Arbeitsbereich zu öffnen.
+Beide Downloads enthalten die Medienwerkzeuge FFmpeg und FFprobe. Für die Oberfläche nutzt die App die **Microsoft Edge WebView2 Runtime**. Fehlt sie auf deinem PC, kannst du über den Starthinweis die Downloadseite von Microsoft öffnen.
 
 ## Anleitungen und Entwicklung
 
 - [Handbuch für die Windows-App](docs/handbuch.md) – Rezepte anlegen, Vorschauen vergleichen und Stapelaufträge verarbeiten.
 - [Kommandozeile für Windows und Linux](docs/cli.md) – dieselben Aufträge in Skripten ausführen und Berichte auswerten.
-- [Lokalen MCP-Server einrichten](docs/mcp.md) – einem kompatiblen Assistenten Zugriff auf ausgewählte Arbeitsordner geben.
+- [Automatisierung mit einem KI-Assistenten](docs/mcp.md) – den lokalen MCP-Server einrichten und die Ordner auswählen, auf die der Assistent zugreifen darf.
 - [Windows-App bauen](docs/handbuch.md#windows-app-bauen-und-prüfen) und [lokal testen](docs/handbuch.md#lokal-testen) – vom Quellcode zur geprüften Anwendung.
 
 ## Lizenz

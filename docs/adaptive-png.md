@@ -1,14 +1,12 @@
 # Adaptive verlustfreie PNG-Optimierung
 
-Im Windows-Rezepteditor steht **Adaptiv · verlustfreies PNG** bei der Komprimierung einer PNG-Variante zur Wahl. In der CLI heißt das Preset `--preset adaptive`, in Rezepten für Desktop, CLI und MCP `"preset": "adaptive"`. Die Messung unten verwendet PNGs in Originalgröße. Bei einer skalierten Variante gilt die Verlustfreiheit gegenüber dem bereits skalierten Bild.
+Mit **Adaptiv · verlustfreies PNG** sucht der Windows-Rezepteditor nach einer kleineren PNG-Datei. Bei einem Bild in Originalgröße bleiben Auflösung, Farbwerte und Transparenz erhalten. Änderst du im selben Rezept die Bildgröße, erhält die PNG-Kompression die Pixel des skalierten Bildes. Die Kommandozeile verwendet `--preset adaptive`, ein Rezept für Desktop, CLI oder MCP verwendet `"preset": "adaptive"`.
 
-Adaptiv startet mit dem Ergebnis von **Schnell** und übernimmt einen weiteren Kandidaten nur, wenn er weniger Bytes benötigt. Bis einschließlich 4.194.304 Pixel prüft es bei geeigneten PNGs eine exakte Palette mit höchstens 256 verschiedenen RGBA-Werten. Auch unterschiedliche RGB-Werte hinter vollständig transparenten Pixeln zählen als unterschiedliche Farben. Wenn die Palette keinen Vorteil bringt, kann bei gut komprimierbaren Daten ein zusätzlicher Filterversuch folgen. Oberhalb der Pixelgrenze verwendet Adaptiv direkt das schnelle Ergebnis. Wer für eine Lieferung den PNG-Farbtyp RGBA braucht, wählt `fast_rgba` oder `smallest_pixel_exact_rgba`.
+Die Suche beginnt mit dem Ergebnis von **Schnell** und behält nur kleinere Dateien. Bei geeigneten Bildern mit bis zu 4.194.304 Pixeln prüft sie, ob eine Palette mit höchstens 256 Farben Platz spart. Sie unterscheidet dabei auch Farben vollständig transparenter Pixel. Bringt die Palette keinen Vorteil, versucht die App bei gut komprimierbaren Daten zusätzlich einen anderen PNG-Filter. Bei größeren Bildern verwendet sie das schnelle Ergebnis. Muss die Datei den PNG-Farbtyp RGBA behalten, wähle `fast_rgba` oder `smallest_pixel_exact_rgba`.
 
 ## Messung vom 7. Dezember 2026
 
-Je Zelle stehen die gesamte Dateigröße des Stapels in Byte und die Laufzeit in Sekunden. Gemessen wurde der Median aus sechs Durchläufen je Kombination nach einem Aufwärmlauf. Jede Kombination lief einzeln mit einem Verarbeitungsthread und einem RAM-Budget von 1.024 MiB. Die Zeit umfasst CLI-Start, Planung, Einlesen, Kompression, Ausgabeprüfung und Schreiben in einen frischen Ordner. Der Dateisystemcache blieb zwischen den Durchläufen aktiv.
-
-Gemessen unter Windows 11 auf einem AMD Ryzen 7 7800X3D.
+Die Tabelle zeigt je Stapel die Gesamtgröße der Ausgaben und den Median der Laufzeit. Auf einem Windows-11-Rechner mit AMD Ryzen 7 7800X3D lief jede Kombination nach einem Aufwärmlauf sechsmal mit einem Verarbeitungsthread und 1.024 MiB RAM-Budget. Die Zeit umfasst Start, Planung, Einlesen, Kompression, Ausgabeprüfung und Schreiben in einen neuen Ordner. Der Dateisystemcache blieb zwischen den Durchläufen aktiv.
 
 | Stapel | Schnell | Adaptiv | Gründlich |
 | --- | ---: | ---: | ---: |

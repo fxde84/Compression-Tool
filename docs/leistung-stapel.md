@@ -1,8 +1,8 @@
-# Laufzeit und RAM für 1.000 Icons und 1.000 Fotos
+# Laufzeit und RAM für 1.000 Icons und 1.000 Fotoeingaben
 
 ## Parallelverarbeitung mit 1, 8 und 16 Threads
 
-Ein kompletter Ordnerexport pro Tabellenzeile, am 2. Dezember 2026 auf demselben Ryzen 7 7800X3D unter Windows 11. Alle sechs Messungen nutzten dieselbe Release-EXE, dieselben Quelldateien und Rezepte wie unten beschrieben und jeweils einen neuen Ausgabeordner. Die EXE hat die SHA-256 `d0de7f329269c497714de69ba3597aa115b2186b1d360e4d1d2e2b9c7cd2d2bf`. Alle Läufe fanden nacheinander bei aktivem Dateicache statt. Das fest gewählte RAM-Budget von 12 GiB ließ bei beiden Rezepten alle 16 Worker zu. Pro Lauf entsprach die höchste gleichzeitig bearbeitete Bildzahl der angegebenen Threadzahl.
+Jede Tabellenzeile zeigt einen vollständigen Ordnerexport auf einem Ryzen 7 7800X3D unter Windows 11 am 2. Dezember 2026. Der Fotostapel enthält zwei verschiedene Kameramotive unter je 500 Namen. Die sechs Läufe verwendeten dieselben Quelldateien, Rezepte und dieselbe Release-EXE (SHA-256 `d0de7f329269c497714de69ba3597aa115b2186b1d360e4d1d2e2b9c7cd2d2bf`). Sie liefen nacheinander bei aktivem Dateicache, jeweils mit einem frischen Ausgabeordner. Das RAM-Budget von 12 GiB erlaubte bis zu 16 gleichzeitig aktive Bilder. Tatsächlich erreichte jeder Lauf die angegebene Threadzahl.
 
 | Stapel | Threads | Gesamtlaufzeit | Eingabebilder/s | Höchster Prozess-RAM | Höchste RAM-Reservierung | Durchsatz gegenüber 1 Thread |
 |---|---:|---:|---:|---:|---:|---:|
@@ -13,9 +13,9 @@ Ein kompletter Ordnerexport pro Tabellenzeile, am 2. Dezember 2026 auf demselben
 | 1.000 Fotoeingaben → 1.000 JPEGs | 8 | 254,77 s | 3,93 | 1.210,89 MiB | 4.014,38 MiB | 2,49× |
 | 1.000 Fotoeingaben → 1.000 JPEGs | 16 | 224,65 s | 4,45 | 2.731,14 MiB | 8.028,76 MiB | 2,82× |
 
-Die Zeit schließt die serielle Planung sowie Dekodieren, Skalieren, Kodieren, Prüfen, Schreiben und Rückgabe des Berichts ein. Beim Fotoexport sparten 16 gegenüber acht Threads weitere 30,12 Sekunden. Dafür stieg die gemessene RAM-Spitze um 1.520,26 MiB. Der Fotostapel enthält dieselben zwei Kameramotive unter je 500 Namen. Die Ergebnisse beziehen sich auf einen vollständigen Durchgang je Einstellung und diese Hardware.
+Die Zeit schließt die serielle Planung sowie Dekodieren, Skalieren, Kodieren, Prüfen, Schreiben und Rückgabe des Berichts ein. Beim Fotoexport sparten 16 gegenüber acht Threads weitere 30,12 Sekunden. Dafür stieg die gemessene RAM-Spitze um 1.520,26 MiB. Die Ergebnisse beziehen sich auf einen vollständigen Durchgang je Einstellung und diese Hardware.
 
-**Bytevergleich.** Für alle sechs Läufe stimmten die relativen Ausgabepfade, die SHA-256 der Eingaben und die Rezeptprüfsummen mit der Ausgangsmessung überein. Alle 12.000 erzeugten Dateien wurden nach dem Zeitnehmen zusätzlich Datei für Datei direkt mit den Bytes der seriellen Referenz verglichen. Jede der sechs Ausgabenlisten war vollständig. Die beiden SHA-256-Werte der Ausgabesätze stehen unter „Kontrolle der Ausgaben“.
+**Bytevergleich.** Für alle sechs Läufe stimmten die relativen Ausgabepfade, die SHA-256-Prüfsummen der Eingaben und die Rezeptprüfsummen mit der Ausgangsmessung überein. Alle 12.000 erzeugten Dateien wurden nach der Zeitmessung byteweise mit der jeweiligen seriellen Referenz verglichen. Jede der sechs Ausgabenlisten war vollständig. Die beiden SHA-256-Werte der Ausgabesätze stehen unter „Kontrolle der Ausgaben“.
 
 **Test mit engem RAM-Budget.** Für die ersten 16 Fotoeingaben blieben 16 Threads erlaubt, das Budget wurde auf 768 MiB gesenkt. Die Vorschau ließ ein gleichzeitig aktives Bild erwarten, der Lauf bestätigte genau eines. Die größte Reservierung betrug 534,04 MiB, Windows maß 351,17 MiB Prozess-RAM. Alle 16 Ergebnisse entsprachen dem Referenzsatz. Das Budget begrenzt die Summe der geschätzten Bildpuffer. Der tatsächliche Arbeitssatz umfasst zusätzlich Programmcode, Verwaltungsdaten und Codec-Bibliotheken. [Bedienung und Grenzen](cli.md#parallelverarbeitung-und-ram-budget) · [Regression für Ordner, ZIP, gespeicherte Pläne und RAM-Limit](../tests/integration/parallel_cli.py)
 
@@ -26,15 +26,15 @@ Die Zeit schließt die serielle Planung sowie Dekodieren, Skalieren, Kodieren, P
 | PNG-Icons von 512 px auf drei Größen | 1.000 | 3.000 PNGs | 110,53 s | 9,05 | 27,14 | 41,02 MiB |
 | Kamera-JPEGs auf 1.600 px lange Kante | 1.000 | 1.000 JPEGs | 644,49 s | 1,55 | 1,55 | 354,63 MiB |
 
-Je Rezept wurde ein vollständiger Lauf gemessen, zuerst Icons, dann Fotos. Bei gleicher Zahl an Eingaben dauerte der Fotoauftrag rund 5,8-mal so lange und erreichte das 8,6-Fache der RAM-Spitze. Die Messung liefert einen Ausgangswert für die geplante Parallelverarbeitung. Die Laufzeitschwankung zwischen Wiederholungen wurde hier nicht ermittelt.
+Je Rezept wurde ein vollständiger Lauf gemessen, zuerst Icons, dann Fotos. Bei gleicher Zahl an Eingaben dauerte der Fotoauftrag rund 5,8-mal so lange und erreichte das 8,6-Fache der RAM-Spitze. Diese Messung diente als Referenz für die parallelen Läufe in der ersten Tabelle. Die Laufzeitschwankung zwischen Wiederholungen wurde hier nicht ermittelt.
 
 ## Messaufbau am 2. Dezember 2026
 
-Gemessen wurde der lokale Windows-x64-Release der CLI aus Commit `6e19dd772633b3c454591fba13f23d9ac578f194` auf einem AMD Ryzen 7 7800X3D mit 8 Kernen, 16 logischen Prozessoren und 63,6 GiB für Windows nutzbarem RAM (Windows 11, Build 26300). Der Bildkern bearbeitet in dieser Version ein Eingabebild nach dem anderen. Die Codecs liefen mit den Standardeinstellungen des jeweiligen Rezepts.
+Für die serielle Ausgangsmessung wurde die Windows-x64-Version der CLI aus Commit `6e19dd772633b3c454591fba13f23d9ac578f194` auf einem AMD Ryzen 7 7800X3D mit 8 Kernen, 16 logischen Prozessoren und 63,6 GiB für Windows nutzbarem RAM (Windows 11, Build 26300) ausgeführt. Der Bildkern bearbeitet in dieser Version ein Eingabebild nach dem anderen. Die Codecs liefen mit den Standardeinstellungen des jeweiligen Rezepts.
 
 Für jeden Stapel startete ein neuer CLI-Prozess mit einem freien Zielordner. Die Uhr lief unmittelbar vor dem Prozessstart bis zum Prozessende. Darin enthalten sind Ordnerplanung, Lesen, Skalieren, Kodieren, die Prüfung durch den Bildkern, Schreiben der Dateien und Ausgabe des JSON-Berichts. Die Vorbereitung der Bildstapel und die nachträgliche Kontrolle des Berichts liegen außerhalb dieser Zeit. Die Durchsatzangabe zählt Eingabebilder pro Sekunde.
 
-Windows führt über die gesamte Prozesslaufzeit Buch über den größten gleichzeitig im physischen Speicher residenten Arbeitssatz. Das Messskript liest diesen Höchstwert (`PeakWorkingSetSize`) über das offene Prozesshandle aus. Die Angabe umfasst den CLI-Prozess einschließlich seiner geladenen Bibliotheken. Datenträgercache und RAM anderer Programme sind keine eigenen Messgrößen. Für beide Läufe blieb der Windows-Dateicache aktiv.
+Windows misst, wie viel physischer Arbeitsspeicher dem CLI-Prozess während des Laufs maximal zugeordnet war. Das Skript liest diesen Höchstwert (`PeakWorkingSetSize`) aus. Er umfasst auch die geladenen Bibliotheken. Den Speicher anderer Programme und den Windows-Dateicache misst das Skript nicht getrennt. Der Dateicache blieb für beide Läufe aktiv.
 
 ### Icons
 
@@ -77,7 +77,7 @@ In jedem Laufordner liegen die Bilder unter `export`. `cli-report.json` enthält
 
 ## Parallelmessung wiederholen
 
-Mit dem neuen Release im selben Verzeichnis wie oben die vorbereiteten Quellen verwenden. Die Skriptoption `--expected-output-sha256` prüft alle geschriebenen Dateinamen und Inhalte gegen den Referenzsatz. Eine Abweichung beendet den jeweiligen Versuch mit einem Fehlercode.
+Verwende die vorbereiteten Quellen aus dem vorherigen Abschnitt und setze `$cli` auf die CLI mit Parallelverarbeitung. `--expected-output-sha256` prüft die relativen Dateinamen und Inhalte gegen die serielle Referenz. Bei einer Abweichung endet der Versuch mit einem Fehlercode.
 
 ```powershell
 foreach ($n in 1, 8, 16) {

@@ -1,28 +1,28 @@
 # Bildkompression im Vergleich
 
-Stand 4. Dezember 2026 · Untersuchte App-Version `9c07933` · Die Entwicklungsprioritäten sind Vorschläge.
+Die Messungen und der Wettbewerbsvergleich stammen vom 4. Dezember 2026 (Commit `9c07933`). Die damaligen Vorschläge sind unten von der späteren Umsetzung getrennt.
 
-Nachtrag vom 7. Dezember 2026. Das verbindliche Dateigrößenlimit ist für JPEG und WebP in Windows-App, CLI und MCP umgesetzt. Auch der visuelle Probeexport aus Rang 2 ist in der Windows-App für statische PNG-, JPEG- und WebP-Bilder verfügbar. Der folgende Vergleich beschreibt den Stand der ursprünglichen Messung. [Dateigrößenlimit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe) · [Bildvorschau](handbuch.md#original-und-variante-vor-dem-export-vergleichen)
+**Stand der Version 0.1.0.** Bilder lassen sich vor dem Export vergleichen. Für JPEG und verlustbehaftetes WebP können Rezepte eine maximale Dateigröße festlegen. Dazu kommen adaptive PNG-Optimierung und die gezielte Prüfung und Reparatur von Lieferungen. Die Windows-x64-App ist als Setup und portables ZIP erhältlich. [Bildvorschau](handbuch.md#original-und-variante-vor-dem-export-vergleichen) · [Größenlimit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe) · [Adaptive PNG-Optimierung](adaptive-png.md) · [Lieferprüfung](lieferpruefung.md) · [Release 0.1.0](https://github.com/fxde84/Compression-Tool/releases/tag/v0.1.0)
 
 Die [ergänzende Recherche zu Rezepten und Einstellungen](rezeptideen.md) enthält drei mit Ordner und ZIP geprüfte Beispielrezepte sowie einen JPEG-Versuch mit zwei unterschiedlichen Farbauflösungen.
 
-**Als nächste Produktfunktion empfehle ich ein verbindliches Dateigrößenlimit pro Ausgabe.** „Dieses Shopfoto muss bei 1.600 Pixeln unter 500 kB bleiben“ ist ein vollständiger Auftrag. Unser Tool kann heute die Größe schätzen und mit einer gewählten Qualität exportieren. Den passenden Qualitätswert muss der Anwender selbst finden. Danach lohnen sich ein visueller Probeexport und eine PNG-Suche, die ihren Rechenaufwand an das Bild anpasst. [Entwicklungsauftrag](../uebergabe-bildkompression.md) · [Heutige Bedienung](handbuch.md#windows-oberfläche-starten)
+Am 4. Dezember hatte ein verbindliches Größenlimit pro Ausgabe die höchste Priorität. Ein typischer Auftrag lautete: „Dieses Shopfoto soll bei 1.600 Pixeln unter 500 kB bleiben.“ Damals ließ sich die Größe schätzen, der passende Qualitätswert musste aber von Hand gewählt werden. Als weitere Schritte waren ein visueller Probeexport und eine motivabhängige PNG-Optimierung vorgesehen. [Entwicklungsauftrag](../uebergabe-bildkompression.md) · [Bedienung der veröffentlichten App](handbuch.md#windows-oberfläche-starten)
 
-## Wo wir heute stehen
+## Funktionsstand am 4. Dezember 2026
 
-| Anwendungsfall | Heute nutzbar | Was Anwender noch selbst tun müssen |
+| Anwendungsfall | Damals nutzbar | Was damals noch offen war |
 |---|---|---|
 | Foto für ein Upload-Portal | Zielmaße, Format, Qualitätswert, Dateigrößenschätzung und tatsächliche Ausgabegröße | Einstellungen ausprobieren, bis das einzelne Bild unter der Uploadgrenze liegt. |
 | Transparente Icons und Grafiken | Schnelle oder gründliche pixelgenaue PNG-Ausgabe, optional festes RGBA, drei Skalierungsfilter, mehrere Größen direkt aus dem Master | Vorab einschätzen, ob die langsamere PNG-Suche bei diesem Motiv genug zusätzliche Bytes spart. |
 | Aussehen beurteilen | Größenprobe im Arbeitsspeicher. Nach dem Export lassen sich statische PNG-, JPEG- und WebP-Bilder nebeneinander auf Weiß, Schwarz und Schachbrett prüfen | Für die Sichtprüfung eines neuen Qualitätswerts oder Filters erst eine Datei exportieren. |
 | Wiederkehrende Lieferungen | Bearbeitbare JSON-Rezepte für Desktop, CLI und MCP, Ordner oder ZIP als Quelle, Zielplanung, Formatfilter, Parallelverarbeitung mit Bildpufferbudget | Bei einer früheren Lieferung selbst feststellen, ob eine vorhandene Variante wirklich zum heutigen Master und Rezept gehört. Der Wiederholungslauf überspringt belegte Zielpfade. |
-| Verteilung | Getestete Windows-Oberfläche und CLI für Windows und Linux | Für einen öffentlichen Start fehlen unter anderem ein regulärer Windows-Installationsweg und die grafische Linux-Ausgabe. |
+| Verteilung | Getestete Windows-Oberfläche und CLI für Windows und Linux | Windows-Installer und grafische Linux-Ausgabe standen noch aus. |
 
 Die Bibliotheken übernehmen die eigentliche Kodierung. Eigenentwicklung steckt beispielsweise in der Suche nach geeigneten PNG-Darstellungen, der Pixelprüfung, den Rezepten und dem sicheren Stapelablauf. Hier können wir uns verbessern und Änderungen unabhängig testen. [PNG-Implementierung](../crates/core/src/png_image/strict.rs) · [Exakte Paletten](../crates/core/src/png_image/palette.rs) · [CLI-Vertrag](cli.md) · [MCP-Vertrag](mcp.md)
 
 ## Welche Werkzeuge als Maßstab taugen
 
-Die Auswahl deckt direkte Desktop-Konkurrenz, Stapelkonverter, Browserwerkzeuge, Bilddienste und spezialisierte Encoder ab. Die Funktionsangaben stammen von den jeweiligen Projekten. Eigene Messwerte folgen im nächsten Abschnitt.
+Die Auswahl umfasst Desktop-Programme für einzelne Bilder und ganze Stapel, Browserwerkzeuge, Bilddienste und spezialisierte Encoder. Die Angaben beschreiben den Stand der verlinkten Quellen bei der Recherche. Eigene Messwerte folgen im nächsten Abschnitt.
 
 | Werkzeug | Was es kann | Was das für unser Projekt bedeutet |
 |---|---|---|
@@ -43,7 +43,7 @@ Die Auswahl deckt direkte Desktop-Konkurrenz, Stapelkonverter, Browserwerkzeuge,
 
 ## Nachmessung an acht PNGs
 
-Am 4. Dezember wurden acht vorhandene Referenzbilder in Originalgröße neu kodiert. Verglichen wurden die lokale Release-CLI, die mit **Caesium 2.8.5** installierte Bibliothek und die mit **PNGGauntlet** installierten Einzelprogramme. Beide Fremdvergleiche liefen direkt über die jeweilige Technik. Der Test misst die Ausgabedateien, keine Bedienzeiten der grafischen Fenster. Die Testbilder sind klein und teilweise Varianten desselben Motivs. Für eine allgemeine Rangliste oder große Photoshop-Exporte reicht diese Auswahl nicht. [Messdaten mit Prüfsummen](messdaten/png-marktvergleich-2026-12-04.json)
+Am 4. Dezember 2026 wurden acht Referenzbilder in Originalgröße neu kodiert. Verglichen wurden die lokale CLI, die mit **Caesium 2.8.5** installierte Bibliothek und die mit **PNGGauntlet** installierten Einzelprogramme. Gemessen wurden die Dateigrößen. Die grafischen Oberflächen waren nicht Teil des Tests. Die Bilder sind klein und zeigen teilweise Varianten desselben Motivs. Aussagen über große Photoshop-Exporte erfordern eigene Messungen. [Messdaten mit Prüfsummen](messdaten/png-marktvergleich-2026-12-04.json)
 
 | Motiv | Original, Byte | Unser schneller Modus | Unser kleinster pixelgenauer Modus | Caesium verlustfrei, Stufe 6 | Caesium verlustfrei, Zopfli | PNGGauntlet-Kette, Daten erhalten |
 |---|---:|---:|---:|---:|---:|---:|
@@ -57,7 +57,7 @@ Am 4. Dezember wurden acht vorhandene Referenzbilder in Originalgröße neu kodi
 | RGBA mit 16 Bit je Kanal | 118.122 | 5.237 | **4.296** | 4.426 | **4.296** | keine Ausgabe |
 | **Alle acht** | **336.847** | **209.989** | **186.315** | **188.181** | **186.667** | **7 von 8** |
 
-- **Caesium.** Unsere gründliche Suche sparte gegenüber dem Original insgesamt 44,69 %. Gegenüber der kleineren der beiden vollständigen Caesium-Reihen waren es **352 Byte oder 0,19 %**. Selbst wenn man pro Bild jeweils die kleinere der beiden Caesium-Dateien nimmt, bleiben **267 Byte** Unterschied in der Summe. Beim Foto gewann Caesium mit 76 Byte, beim Stream-Icon gab es Gleichstand.
+- **Caesium.** Die Suche mit `smallest_pixel_exact` sparte gegenüber dem Original insgesamt 44,69 %. Gegenüber der kleineren der beiden vollständigen Caesium-Reihen sparte sie **352 Byte oder 0,19 %**. Selbst wenn man pro Bild jeweils die kleinere der beiden Caesium-Dateien nimmt, bleiben **267 Byte** Unterschied in der Summe. Beim Foto gewann Caesium mit 76 Byte, beim Stream-Icon gab es Gleichstand.
 - **PNGGauntlet.** Auf genau den sieben gemeinsam erfolgreichen Bildern belegte unsere Ausgabe **182.019 Byte**, die Vergleichskette **185.142 Byte**. Das sind **3.123 Byte oder 1,69 %** Unterschied. Beim achten Bild meldete die mitgelieferte PNGOUT-Stufe ein nicht unterstütztes Format. Eine Ausgabedatei aus einer unvollständigen Kette wurde nicht gewertet.
 - **Qualität.** Alle 39 erfolgreichen Ausgaben der fünf Reihen hatten dieselben Maße und exakt dieselben RGBA-Kanalwerte wie ihre Quelle, einschließlich RGB unter Alpha null und der 16-Bit-Probe. Ein Wechsel zu einer exakten Palette war erlaubt. Das eingebettete ICC-Farbprofil des Metadatenbilds war nach dem Entpacken ebenfalls bytegleich. Caesium änderte den PNG-internen Profilnamen von `ICC Profile` auf `icc`. Wer neben identischen Pixeln auch einen festen Farbtyp oder unveränderte Zusatzdaten verlangt, braucht dafür eigene Prüfkriterien.
 - **Zeit.** Für alle acht Bilder zusammen brauchte unsere CLI mit vier Threads einmal **0,273 s** im schnellen und **28,205 s** im kleinsten pixelgenauen Modus. Bei sechs anderen Icon-Mastern mit drei Zielgrößen kostete die strenge RGBA-Suche in einem früheren Versuch **49,48 statt 0,56 s** für weitere **2,13 %** Ersparnis. Die Zeiten hängen vom Bild, Rechner und Rezept ab. Die verschiedenen Programme wurden hier nicht unter gleichwertigen Parallelitäts- und Messbedingungen auf Geschwindigkeit verglichen. [Messdaten dieses Laufs](messdaten/png-marktvergleich-2026-12-04.json) · [Frühere RGBA-Stapelmessung](rgba-stapel.md)
@@ -66,7 +66,7 @@ Am 4. Dezember wurden acht vorhandene Referenzbilder in Originalgröße neu kodi
 
 PyPNG dekodierte Ein- und Ausgaben unabhängig und verglich die auf 16 Bit normierten RGBA-Raster. Eine zweite Prüfung verglich die vorhandenen zusätzlichen PNG-Blöcke nach Typ und Nutzdaten. Transparenzeinträge wurden über das dekodierte Raster geprüft, ICC-Profile nach dem Entpacken, ihre PNG-Namen separat. Die Messdatei enthält Eingangs- und Ausgabe-SHA-256, Headerdaten, Prüfergebnisse und die Hashes der verwendeten Programme. [Einzelnachweise](messdaten/png-marktvergleich-2026-12-04.json)
 
-## Empfohlene Entwicklungsreihenfolge
+## Entwicklungsvorschläge vom 4. Dezember 2026
 
 | Rang | Was der Anwender gewinnt | Erster sinnvoller Umfang und Abnahme |
 |---|---|---|
@@ -78,7 +78,7 @@ PyPNG dekodierte Ein- und Ausgaben unabhängig und verglich die auf 16 Bit normi
 
 Bei der PNG-Suche sind zwei Wünsche auseinanderzuhalten. Für reproduzierbare Kataloglieferungen kann das Rezept Anzahl und Reihenfolge der Versuche festlegen. Für einen einmaligen Webexport darf ein optionales Zeitlimit die Suche früher beenden. Im zweiten Fall können zwei Rechner auf unterschiedliche Dateibytes kommen. Der Bericht sollte den tatsächlich gewählten Kandidaten festhalten.
 
-**Vor einem öffentlichen Release** würde ich einen Windows-Installer mit dauerhaftem Programmpfad, einen zweiten Windows-Testrechner mit weniger RAM und eine geprüfte Linux-Oberfläche vorziehen. Für den Support wären eine Erkennung abgebrochener Sitzungen und ein vom Anwender einsehbarer Fehlerbericht ohne ungefragt weitergegebene lokale Pfade sinnvoll. JSONL-Protokolle gibt es bereits. Für GPU-Beschleunigung lohnt zunächst eine Messung, wie viel Zeit auf Dekodierung, Skalierung, Kodierung und Prüfung entfällt. [Projektauftrag](../uebergabe-bildkompression.md) · [Heutiges Protokoll](handbuch.md#sitzungsprotokoll) · [Durchsatz und tatsächlicher Prozess-RAM](leistung-stapel.md)
+**Weitere Vorschläge vom 4. Dezember.** Für die Veröffentlichung waren ein Windows-Installer mit dauerhaftem Programmpfad, ein zweiter Testrechner mit weniger RAM und eine geprüfte Linux-Oberfläche empfohlen. Das Windows-Setup gehört inzwischen zu Version 0.1.0. Eine Erkennung abgebrochener Sitzungen und ein vor der Weitergabe einsehbarer Fehlerbericht waren als Ergänzung zu den lokalen JSONL-Protokollen gedacht. Vor Arbeiten zur GPU-Beschleunigung sollte gemessen werden, wie viel Zeit Dekodieren, Skalieren, Kodieren und Prüfen jeweils benötigen. [Projektauftrag](../uebergabe-bildkompression.md) · [Sitzungsprotokoll](handbuch.md#sitzungsprotokoll) · [Durchsatz und gemessener Speicherbedarf](leistung-stapel.md)
 
 ## Wie wir Fortschritt belegen
 

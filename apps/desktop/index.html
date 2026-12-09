@@ -164,7 +164,7 @@
                               <option value="replace">Durch neuen Vermerk ersetzen</option>
                             </select></label>
                           </div>
-                          <p class="hint">Für bearbeitete JPEG-, statische PNG- und statische WebP-Ausgaben. Zur reinen Metadatenbearbeitung „Wie Quelle“ und „Originalgröße“ wählen und die Qualität leer lassen.</p>
+                          <p class="hint">Gilt für JPEGs sowie für statische PNGs und WebP-Bilder. Möchtest du nur den Vermerk ändern, wähle „Wie Quelle“ und „Originalgröße“ und lass das Feld „Qualität“ leer.</p>
                         </div>
                       </div>
                     </fieldset>
@@ -442,7 +442,7 @@
                     <h3><label for="video-max-mb">Uploadlimit in MB</label></h3>
                     <input id="video-max-mb" type="text" inputmode="decimal" autocomplete="off"
                       placeholder="Ohne Limit" aria-describedby="video-limit-hint" />
-                    <p class="video-note" id="video-limit-hint">1 MB entspricht 1.000.000 Byte. Mit Limit kann der Export mehrere Durchläufe brauchen.</p>
+                    <p class="video-note" id="video-limit-hint">Das Limit gilt für die fertige Datei mit Bild und Ton. 1 MB entspricht 1.000.000 Byte. Der Export kann mehrere Versuche brauchen.</p>
                   </section>
                 </fieldset>
                 <fieldset id="video-destination-settings" class="media-destination">
@@ -470,7 +470,7 @@
                         <button id="video-batch-apply-limit">Für alle übernehmen</button>
                       </div>
                       <p id="video-batch-limit-error" class="batch-result" data-error hidden>Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.</p>
-                      <p id="video-batch-limit-hint" class="video-note">1 MB entspricht 1.000.000 Byte. Du kannst das Limit pro Aufnahme ändern.</p>
+                      <p id="video-batch-limit-hint" class="video-note">Das Limit gilt für jede einzelne Datei. 1 MB entspricht 1.000.000 Byte. Unter „Je Aufnahme“ kannst du es einzeln ändern.</p>
                     </details>
                   </section>
                   <section class="media-option-group">

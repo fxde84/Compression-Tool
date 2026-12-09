@@ -1,22 +1,22 @@
-FX Compress & Convert für Windows x64
+FX Compress & Convert für Windows x64 – portable Version
 
-1. Entpacke das vollständige ZIP in einen beschreibbaren Ordner auf dem PC oder USB-Stick.
+1. Entpacke das gesamte ZIP in einen beschreibbaren Ordner auf deinem PC oder USB-Stick.
 2. Öffne compression-desktop.exe im entpackten Ordner.
-3. Wähle Bilder, Video oder Audio und lege deine Dateien in das Fenster.
+3. Ziehe deine Bild-, Video- oder Audiodateien ins Fenster. Die App öffnet den passenden Reiter.
+4. Wähle die Exporteinstellungen und ein Ziel. Prüfe die geplanten Ausgaben und starte den Export.
 
-Für die Oberfläche verwendet das Programm die auf Windows installierte Microsoft
-Edge WebView2 Runtime. Falls sie fehlt, zeigt das Programm beim Start einen
-Hinweis an. Den Evergreen-Installer bekommst du von Microsoft:
-https://developer.microsoft.com/microsoft-edge/webview2/
+Beim Start benötigt die App die Microsoft Edge WebView2 Runtime. Falls sie fehlt,
+kannst du die Downloadseite von Microsoft direkt über den Starthinweis öffnen.
+https://developer.microsoft.com/microsoft-edge/webview2/#download
 
-Die Programme FFmpeg und FFprobe sowie ihre DLLs liegen in tools/ffmpeg. Lasse
-diesen Ordner und die Datei portable.flag neben der Anwendung. Die Anwendung
-verwendet diese Medienwerkzeuge auch, wenn auf dem PC kein FFmpeg installiert ist.
+FFmpeg und FFprobe für den Audio- und Videoexport sind enthalten. Behalte den
+Unterordner tools/ffmpeg und die Datei portable.flag neben compression-desktop.exe.
 
-Die Darstellung und das lokale WebView2-Profil liegen unter Daten/WebView2,
-die Anwendungsprotokolle unter Daten/Logs. Beende die Anwendung, bevor du den
-Ordner verschiebst, kopierst oder den USB-Stick auswirfst. Exportierte Bilder,
-Video- und Audiodateien findest du im jeweils gewählten Ausgabeordner.
+Die App speichert Einstellungen und WebView2-Profil unter Daten/WebView2 und
+ihre Protokolle unter Daten/Logs. Beende die App, bevor du den gesamten Ordner
+verschiebst oder kopierst oder den USB-Stick auswirfst. Deine exportierten
+Dateien findest du im jeweils gewählten Ausgabeordner.
 
-Unter licenses liegen die Lizenzhinweise der verwendeten Komponenten. Herkunft,
-Build-Konfiguration und Lizenztexte der Medienwerkzeuge stehen unter licenses/FFmpeg.
+Die Lizenzhinweise der mitgelieferten Komponenten liegen im Ordner licenses.
+Unter licenses/FFmpeg findest du Herkunft, Build-Konfiguration und Lizenztexte
+von FFmpeg und FFprobe.
