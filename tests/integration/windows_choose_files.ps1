@@ -1,4 +1,4 @@
-param([int]$AppProcess, [switch]$Save, [switch]$Cancel, [Parameter(ValueFromRemainingArguments=$true)][string[]]$Paths)
+param([int]$AppProcess, [switch]$Save, [switch]$Cancel, [switch]$English, [Parameter(ValueFromRemainingArguments=$true)][string[]]$Paths)
 $ErrorActionPreference = 'Stop'
 Add-Type @"
 using System;
@@ -61,7 +61,7 @@ public static class FileDialog {
 
     public static string LastStatus = "";
 
-    static bool SetSaveName(IntPtr dialog, string path) {
+    static bool SetSaveName(IntPtr dialog, string path, string suggestedName) {
         var matches = new List<IntPtr>();
         var observed = new List<string>();
         EnumChildWindows(dialog, delegate(IntPtr child, IntPtr unused) {
@@ -69,7 +69,7 @@ public static class FileDialog {
                 ClassName(GetParent(child)) != "ComboBox" || GetDlgCtrlID(child) == 41477) return true;
             string value = ReadText(child);
             observed.Add(GetDlgCtrlID(child) + "=[" + value + "]");
-            if (value == "Rezept.json" || value == "Rezept") matches.Add(child);
+            if (value == suggestedName + ".json" || value == suggestedName) matches.Add(child);
             return true;
         }, IntPtr.Zero);
         LastStatus = "Visible combo edits in Save dialog: " + String.Join(", ", observed);
@@ -92,20 +92,20 @@ public static class FileDialog {
         return true;
     }
 
-    public static bool Choose(int app, string path, bool save, bool cancel) {
+    public static bool Choose(int app, string path, bool save, bool cancel, bool english) {
         IntPtr dialog = IntPtr.Zero;
         while ((dialog = FindWindowEx(IntPtr.Zero, dialog, "#32770", null)) != IntPtr.Zero) {
             int owner;
             GetWindowThreadProcessId(dialog, out owner);
             if (owner != app || !IsWindowVisible(dialog)) continue;
-            if (save && ReadText(dialog) != "Rezept speichern") continue;
+            if (save && ReadText(dialog) != (english ? "Save recipe" : "Rezept speichern")) continue;
             int command = cancel ? 2 : 1; // IDCANCEL / IDOK
             var button = GetDlgItem(dialog, command);
             if (button == IntPtr.Zero || ClassName(button) != "Button" || !IsWindowVisible(button))
                 button = Descendant(dialog, command, "Button");
             if (button == IntPtr.Zero || !IsWindowEnabled(button)) continue;
             if (save && !cancel) {
-                if (!SetSaveName(dialog, path)) continue;
+                if (!SetSaveName(dialog, path, english ? "Recipe" : "Rezept")) continue;
             } else if (!cancel) {
                 var edit = IntPtr.Zero;
                 var field = GetDlgItem(dialog, 1148); // cmb13 in the classic Open dialog
@@ -133,7 +133,7 @@ $resolved = @(foreach ($path in $Paths) {
 $value = if ($Cancel) { '' } elseif ($resolved.Count -eq 1) { $resolved[0] } else { '"' + ($resolved -join '" "') + '"' }
 $deadline = [DateTime]::UtcNow.AddSeconds(20)
 do {
-    if ([FileDialog]::Choose($AppProcess, $value, $Save.IsPresent, $Cancel.IsPresent)) { return }
+    if ([FileDialog]::Choose($AppProcess, $value, $Save.IsPresent, $Cancel.IsPresent, $English.IsPresent)) { return }
     Start-Sleep -Milliseconds 100
 } while ([DateTime]::UtcNow -lt $deadline)
 throw ('Dateinamensfeld im Dateidialog des Testprozesses fehlt. ' + [FileDialog]::LastStatus)

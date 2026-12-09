@@ -78,16 +78,25 @@ pub async fn read_editor_recipe(path: PathBuf) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn save_editor_recipe(window: Window, draft: Value) -> Result<Option<PathBuf>, String> {
+pub async fn save_editor_recipe(
+    window: Window,
+    draft: Value,
+    english: Option<bool>,
+) -> Result<Option<PathBuf>, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<_> {
         parse_draft(draft.clone())?;
+        let (title, file_name, filter) = if english.unwrap_or_default() {
+            ("Save recipe", "Recipe.json", "JSON recipe")
+        } else {
+            ("Rezept speichern", "Rezept.json", "JSON-Rezept")
+        };
         let selection = window
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("Rezept speichern")
-            .set_file_name("Rezept.json")
-            .add_filter("JSON-Rezept", &["json"])
+            .set_title(title)
+            .set_file_name(file_name)
+            .add_filter(filter, &["json"])
             .blocking_save_file();
         let Some(selection) = selection else {
             return Ok(None);
