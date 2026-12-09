@@ -6,10 +6,10 @@ use std::{io::Cursor, path::Path};
 
 struct ImageInfo {
     size: (u32, u32),
+    display_size: (u32, u32),
     depth: u8,
     color: String,
-    metadata: Metadata,
-    orientation: Option<u8>,
+    tags: Option<photo::Tags>,
 }
 
 impl ImageInfo {
@@ -68,6 +68,10 @@ impl ImageInfo {
                 let color = decoder.colortype()?;
                 if naming {
                     orientation = decoder.find_tag_unsigned(tiff::tags::Tag::Orientation)?;
+                    ensure!(
+                        orientation.is_none_or(|v| (1..=8).contains(&v)),
+                        "Ungültige TIFF-Ausrichtung"
+                    );
                     metadata.xmp = crate::tiff_image::read_xmp(&mut decoder)?;
                 }
                 (
@@ -109,6 +113,14 @@ impl ImageInfo {
                 orientation = Some(1);
                 ((h.width, h.height), h.bit_depth, color.into())
             }
+            "psd" => {
+                let (width, height, alpha) = crate::psd_image::copy_info(data)?;
+                (
+                    (width, height),
+                    8,
+                    if alpha { "Rgba" } else { "Rgb" }.into(),
+                )
+            }
             "jxl" => {
                 let h = crate::jxl_image::header(data)?;
                 if naming {
@@ -131,14 +143,35 @@ impl ImageInfo {
             }
             _ => bail!("Unbekanntes Quellformat der Originalkopie: {ext}"),
         };
+        let tags = naming
+            .then(|| photo::Tags::parse(metadata.exif, metadata.xmp))
+            .transpose()?;
+        let orientation = orientation.or_else(|| {
+            let tags = tags.as_ref()?;
+            tags.exif.as_ref().and_then(|e| e.orientation).or_else(|| {
+                tags.xmp
+                    .as_ref()
+                    .and_then(crate::xmp::Source::common_orientation)
+            })
+        });
         Ok(Self {
             size,
+            display_size: exif::oriented_size(size.0, size.1, orientation.unwrap_or(1)),
             depth,
             color,
-            metadata,
-            orientation,
+            tags,
         })
     }
+}
+
+pub(super) fn dimensions(data: &[u8], format: &str, display: bool) -> Result<(u32, u32)> {
+    let naming = display && !matches!(format, "heic" | "jxl");
+    let info = ImageInfo::read(data, format, naming)?;
+    Ok(if display {
+        info.display_size
+    } else {
+        info.size
+    })
 }
 
 pub(super) fn prepare(source: &Source, target: Target<'_>) -> Result<Plan> {
@@ -163,21 +196,13 @@ pub(super) fn prepare(source: &Source, target: Target<'_>) -> Result<Plan> {
     let needs_tags = target.needs_photo()
         || target.needs_dimensions() && !matches!(ext.as_str(), "heic" | "heif" | "jxl");
     let info = ImageInfo::read(&source.bytes, &ext, needs_tags)?;
-    let mut visible = info.size;
-    let mut values = photo::Values::default();
-    if needs_tags {
-        let tags = photo::Tags::parse(info.metadata.exif, info.metadata.xmp)?;
-        let orientation = info
-            .orientation
-            .or_else(|| tags.exif.as_ref().and_then(|e| e.orientation))
-            .or_else(|| {
-                tags.xmp
-                    .as_ref()
-                    .and_then(crate::xmp::Source::common_orientation)
-            });
-        visible = exif::oriented_size(info.size.0, info.size.1, orientation.unwrap_or(1));
-        values = target.photo_values(source, &tags, XmpConflict::Error)?;
-    }
+    let visible = info.display_size;
+    let values = info
+        .tags
+        .as_ref()
+        .map(|tags| target.photo_values(source, tags, XmpConflict::Error))
+        .transpose()?
+        .unwrap_or_default();
     let (destination, destination_exists) = target.resolve(source, visible, visible, &values)?;
     Ok(Plan {
         schema_version: 1,

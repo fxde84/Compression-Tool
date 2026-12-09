@@ -21,7 +21,7 @@ tempfile = { version = "3", optional = true }
 time = { version = "0.3", features = ["formatting"], optional = true }
 tauri = { version = "2", optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
-windows-sys = { version = "0.61", features = ["Win32_Media_Audio", "Win32_System_DataExchange", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Dwm", "Win32_Media_Audio", "Win32_System_DataExchange", "Win32_System_Ole", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 [target.'cfg(windows)'.build-dependencies]
 tauri-build = { version = "2", optional = true }

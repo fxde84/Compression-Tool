@@ -2,8 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { bindNameTokens } from "./name-tokens";
 import { addVariantHelp } from "./help";
+import { bindVariantConditions, sourceFormat, type VariantConditions } from "./variant-conditions";
 import "./variant-editor.css";
-import sizesTemplate from "../../../examples/mehrgroessen.json?raw";
 import edgesTemplate from "../../../examples/fotokanten.json?raw";
 import pixelExactTemplate from "../../../examples/kleinste-pixelgleiche-png.json?raw";
 
@@ -11,9 +11,10 @@ type SizeMode = "original" | "width" | "height" | "percent" | "short_edge" | "lo
 export type OriginalAction = "keep" | "replace" | "trash" | "delete";
 type Measure = "width" | "height" | "percent" | "length";
 export const pngPresets = new Map([
+  ["adaptive", "Adaptiv · verlustfreies PNG"],
   ["fast_rgba", "Schnell · RGBA beibehalten"],
-  ["smallest_pixel_exact", "Kleinste pixelgleiche PNG"],
-  ["smallest_pixel_exact_rgba", "Kleinste pixelgleiche PNG · RGBA beibehalten"],
+  ["smallest_pixel_exact", "Kleinste Dateigröße · pixelgenau"],
+  ["smallest_pixel_exact_rgba", "Kleinste Dateigröße · pixelgenau, RGBA beibehalten"],
 ]);
 export const resamplingFilters = new Map([
   ["smooth", "Geglättet"],
@@ -31,6 +32,7 @@ interface Resize {
   metadata?: object;
 }
 interface Variant {
+  when?: VariantConditions | null;
   label?: string | null;
   copy_original?: boolean;
   skip_if_larger?: boolean | null;
@@ -51,6 +53,7 @@ interface RecipeDraft {
   name?: string | null;
   batch_title?: string | null;
   preserve_folders?: boolean;
+  series_crop?: { padding: number } | null;
   copyright?: { value: string; mode?: "fill_missing" | "replace" } | null;
   outputs: Variant[];
 }
@@ -58,11 +61,10 @@ interface RecipeDraft {
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const fresh = (): RecipeDraft => ({ schema_version: 1, outputs: [{ format: "png" }] });
 const templates: Record<string, string> = {
-  sizes: sizesTemplate, edges: edgesTemplate, smallest_pixel_exact: pixelExactTemplate,
+  edges: edgesTemplate, smallest_pixel_exact: pixelExactTemplate,
 };
 function templateDraft(template: string): RecipeDraft {
-  if (template === "copyright")
-    return { schema_version: 1, outputs: [{}], copyright: { value: "", mode: "fill_missing" } };
+  if (template === "webp") return { schema_version: 1, outputs: [{ format: "webp" }] };
   if (templates[template]) return JSON.parse(templates[template]);
   return { schema_version: 1, outputs: [{}] };
 }
@@ -87,7 +89,7 @@ function variantTitle(variant: Variant, index: number) {
   return variant.label?.trim() || "Variante " + (index + 1);
 }
 
-function variantSummary(variant: Variant) {
+function variantSummary(variant: Variant, inheritedFormat: string) {
   if (variant.copy_original) return "Bytegleiche Originalkopie";
   const size = variant.resize?.size;
   const measure = (value?: number | null) => value?.toLocaleString("de-DE") ?? "…";
@@ -102,7 +104,7 @@ function variantSummary(variant: Variant) {
   }
   const limit = variant.max_bytes != null && Number.isFinite(variant.max_bytes)
     ? " · max. " + measure(variant.max_bytes) + " Byte" : "";
-  return description + " · " + (variant.format?.toUpperCase() || "Quellformat") + limit;
+  return description + " · " + (variant.format?.toUpperCase() || inheritedFormat) + limit;
 }
 
 export function createRecipeEditor(
@@ -113,6 +115,9 @@ export function createRecipeEditor(
   const name = byId<HTMLInputElement>("editor-name");
   const batchTitle = byId<HTMLInputElement>("editor-batch-title");
   const batchLabel = byId("editor-batch-label");
+  const cropEnabled = byId<HTMLInputElement>("editor-series-crop");
+  const cropPadding = byId<HTMLInputElement>("editor-series-padding");
+  const cropPaddingField = byId("editor-series-padding-field");
   const preserve = byId<HTMLInputElement>("editor-preserve");
   const useInputFolder = byId<HTMLInputElement>("editor-use-input-folder");
   const skipIfLarger = byId<HTMLInputElement>("editor-skip-if-larger");
@@ -129,8 +134,12 @@ export function createRecipeEditor(
   const copyrightValue = byId<HTMLTextAreaElement>("editor-copyright-value");
   const copyrightMode = byId<HTMLSelectElement>("editor-copyright-mode");
   const recipeSelect = byId<HTMLSelectElement>("recipe");
+  const recipeDescription = byId("recipe-description");
   const otherDrafts = document.createElement("optgroup");
   otherDrafts.label = "Weitere ungespeicherte Entwürfe";
+  const sourceFormatLabels = new Map(Array.from(byId<HTMLSelectElement>("source-format").options,
+    option => [option.value, option.text] as const));
+  let selectedFormats = new Set<string>();
   let templateId = "original";
   let draft = templateDraft(templateId);
   let title = recipeSelect.selectedOptions[0].text;
@@ -189,12 +198,24 @@ export function createRecipeEditor(
 
   function validate() {
     let message = "";
+    if (draft.series_crop && !cropPadding.validity.valid) {
+      byId<HTMLDetailsElement>("editor-advanced").open = true;
+      message = "Der Rand benötigt eine ganze Zahl zwischen 0 und 32.767 Quellpixeln.";
+    }
     if (draft.copyright && !draft.copyright.value.trim()) {
       message = "Bitte den Copyright-Vermerk für die ausgewählten Bilder eingeben.";
       byId<HTMLDetailsElement>("editor-advanced").open = true;
     }
     for (const [i, variant] of draft.outputs.entries()) {
       if (message) break;
+      const badDimension = [variant.when?.min_width, variant.when?.min_height]
+        .some(value => value != null && (!Number.isInteger(value) || value < 1 || value > 4294967295));
+      if (badDimension) {
+        setVariantOpen(variants.children[i], variant, true);
+        variants.children[i].querySelector<HTMLDetailsElement>(".variant-conditions")!.open = true;
+        message = variantTitle(variant, i) + " · Mindestmaße müssen ganze Pixelwerte zwischen 1 und 4.294.967.295 sein.";
+        break;
+      }
       const size = variant.resize?.size;
       const mode = size?.mode ?? "original";
       for (const key of measures[mode]) {
@@ -251,6 +272,37 @@ export function createRecipeEditor(
     onChange();
   }
 
+  function showFormat(section: Element, variant: Variant) {
+    const allowed = variant.when?.source_formats?.map(sourceFormat);
+    const formats = Array.from(selectedFormats).filter(format => !allowed?.length || allowed.includes(format));
+    const source = formats.length === 1 ? formats[0] : "";
+    const label = source ? sourceFormatLabels.get(source) ?? source.toUpperCase() : "";
+    const convertPsd = source === "psd" && !variant.copy_original;
+    const inheritedFormat = convertPsd ? "WebP (aus PSD)" : label || "Quellformat";
+    const option = section.querySelector<HTMLOptionElement>('.variant-format option[value=""]')!;
+    option.text = convertPsd ? "Wie Quelle (PSD → WebP)" : label ? "Wie Quelle (" + label + ")" : "Wie Quelle";
+    section.querySelector(".variant-summary")!.textContent = variantSummary(variant, inheritedFormat);
+  }
+
+  function showRecipeDescription() {
+    const option = recipeSelect.selectedOptions[0];
+    let description = option.dataset.description ?? "";
+    if (option.value === "original" && selectedFormats.has("psd")) {
+      description = selectedFormats.size === 1
+        ? "Exportiert das gespeicherte Photoshop-Gesamtbild als WebP. Breite und Höhe bleiben gleich."
+        : "Optimiert im Quellformat und exportiert Photoshop-Dateien als WebP. Breite und Höhe bleiben gleich.";
+    }
+    recipeDescription.textContent = description;
+    recipeDescription.hidden = !description;
+  }
+
+  function setSelectedFormats(formats: Set<string>) {
+    if (formats.size === selectedFormats.size && Array.from(formats).every(format => selectedFormats.has(format))) return;
+    selectedFormats = formats;
+    showRecipeDescription();
+    draft.outputs.forEach((variant, index) => showFormat(variants.children[index], variant));
+  }
+
   function renderVariant(variant: Variant, index: number) {
     const section = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
     const options = section.querySelector<HTMLDetailsElement>(".variant-options")!;
@@ -282,7 +334,6 @@ export function createRecipeEditor(
     const toggle = field<HTMLButtonElement>("toggle");
     const label = field<HTMLInputElement>("label");
     const heading = field("title");
-    const summary = field("summary");
     const remove = field<HTMLButtonElement>("remove");
     body.id = "variant-settings-" + (index + 1);
     toggle.setAttribute("aria-controls", body.id);
@@ -380,6 +431,7 @@ export function createRecipeEditor(
     function syncSizeFields() {
       const resize = variant.resize;
       const copying = !!variant.copy_original;
+      field<HTMLFieldSetElement>("encoding").hidden = copying;
       action.value = copying ? "copy_original" : "process";
       format.value = variant.format ?? "";
       skip.value = variant.skip_if_larger == null ? "" : String(variant.skip_if_larger);
@@ -417,7 +469,7 @@ export function createRecipeEditor(
     }
 
     function syncHint() {
-      summary.textContent = variantSummary(variant);
+      showFormat(section, variant);
       if (variant.copy_original) {
         hint.textContent = "Die Kopie übernimmt Dateiformat und Metadaten der Quelle. Der Export prüft ihre SHA-256-Prüfsumme.";
         hint.hidden = false;
@@ -427,12 +479,14 @@ export function createRecipeEditor(
       const notes = [];
       if (pngPresets.has(variant.preset ?? "") && !variant.format)
         notes.push("Bei „Wie Quelle“ benötigt dieser PNG-Modus PNG-Originale.");
+      if (variant.preset === "adaptive")
+        notes.push("Bei wenigen Farben kann die Ausgabe eine exakte Palette verwenden. Alle Farb- und Alphawerte bleiben erhalten.");
       if (variant.preset === "fast_rgba" || variant.preset === "smallest_pixel_exact_rgba")
         notes.push("Das Ausgangsbild oder das skalierte Bild muss als RGBA vorliegen.");
       if (variant.max_bytes != null)
-        notes.push("Das Dateigrößenlimit startet eine verlustbehaftete Qualitätssuche bei den gewählten Bildmaßen.");
+        notes.push("Für das Dateigrößenlimit komprimiert die App das Bild verlustbehaftet. Sie probiert verschiedene Qualitätsstufen aus und behält die Bildmaße bei.");
       else if (isJpeg(variant.format) && !resize)
-        notes.push("JPEG-Originale lassen sich ohne Qualitätswert optimieren. Eine Qualität von 1 bis 100 wählt die Neukodierung bei 100 %.");
+        notes.push("Ohne Qualitätswert optimiert die App das vorhandene JPEG. Bei einer gewählten Qualität von 1 bis 100 kodiert sie es mit denselben Bildmaßen neu.");
       if (variant.max_bytes == null && resize?.size.mode === "percent" && resize.size.percent === 100 && variant.quality != null)
         notes.push("Die gewählte Qualität kodiert das Bild in Originalmaßen neu.");
       if (resize?.metadata && Object.keys(resize.metadata).length)
@@ -509,14 +563,22 @@ export function createRecipeEditor(
       edited();
     };
     syncSizeFields();
+    bindVariantConditions(section, variant, () => {
+      showFormat(section, variant);
+      edited();
+    });
     addVariantHelp(section);
     return section;
   }
 
   function render() {
+    showRecipeDescription();
     name.value = draft.name ?? "";
     batchTitle.value = draft.batch_title ?? "";
     showBatchTitle();
+    cropEnabled.checked = !!draft.series_crop;
+    cropPaddingField.hidden = !draft.series_crop;
+    cropPadding.value = String(draft.series_crop?.padding ?? 0);
     preserve.checked = draft.preserve_folders ?? true;
     useInputFolder.checked = draft.use_input_folder ?? false;
     skipIfLarger.checked = draft.skip_if_larger ?? false;
@@ -548,6 +610,7 @@ export function createRecipeEditor(
     rememberDraft();
     templateId = "editor";
     selectOwnDraft();
+    showRecipeDescription();
   }
 
   function selectTemplate(id: string) {
@@ -612,6 +675,21 @@ export function createRecipeEditor(
   };
   batchTitle.onblur = showBatchTitle;
   bindNameTokens(name, byId<HTMLSelectElement>("name-token"));
+  cropEnabled.onchange = () => {
+    cropPaddingField.hidden = !cropEnabled.checked;
+    if (cropEnabled.checked) {
+      draft.series_crop = { padding: cropPadding.valueAsNumber };
+    } else {
+      delete draft.series_crop;
+    }
+    edited();
+  };
+  cropPadding.oninput = () => {
+    if (draft.series_crop) {
+      draft.series_crop.padding = cropPadding.valueAsNumber;
+      edited();
+    }
+  };
   preserve.onchange = () => { draft.preserve_folders = preserve.checked; edited(); };
   useInputFolder.onchange = () => { draft.use_input_folder = useInputFolder.checked; edited(); };
   skipIfLarger.onchange = () => { draft.skip_if_larger = skipIfLarger.checked; edited(); };
@@ -636,7 +714,7 @@ export function createRecipeEditor(
     draft.outputs.push(variant);
     render();
     edited();
-    variants.lastElementChild!.querySelector<HTMLInputElement>(".variant-label")!.focus();
+    variants.lastElementChild!.querySelector<HTMLSelectElement>(".variant-format")!.focus();
   };
   byId("editor-open").onclick = () => fileDialog(async () => {
     const path = await open({ title: "Rezept zum Bearbeiten öffnen", multiple: false,
@@ -656,5 +734,5 @@ export function createRecipeEditor(
     showFileStatus();
   });
   render();
-  return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectTemplate, setFile };
+  return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectTemplate, setFile, setSelectedFormats };
 }

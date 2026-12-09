@@ -151,6 +151,74 @@ def check_trial(page, button, result):
         original_decoder.dispose()
 
 
+def large_transformed(page, cli, root, *, configure):
+    """The source is inspectable while a genuinely different candidate is being encoded."""
+    page.locator("#reset").click()
+    root.mkdir()
+    original = root / "Breit.png"
+    with Image.new("RGB", (4000, 2000), (26, 40, 84)) as image:
+        ImageDraw.Draw(image).rectangle((1300, 400, 2800, 1600), fill=(240, 32, 99))
+        image.save(original)
+    archive = root / "Fotos.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+        package.write(original, original.name)
+    recipe = root / "Klein.json"
+    write_json(recipe, {"schema_version": 1, "outputs": [{
+        "format": "webp", "resize": {"size": {"mode": "width", "width": 100}},
+    }]})
+    reference_dir = root / "CLI"
+    result, = invoke(cli, "run", "--recipe", recipe, "--input", archive, "--output", reference_dir)["outputs"]
+    assert result["verified"]
+    reference = Path(result["plan"]["destination"])
+    target = root / "Fenster"
+    page.locator("#source").fill(str(archive))
+    configure(page, recipe, target)
+    page.locator("#preview").click()
+    trial = page.locator("#rows .trial-open")
+    expect(trial).to_be_enabled(timeout=60000)
+    # Hold the first command before it reaches Rust; cancel that opening. Reopen
+    # and release the stale and current requests independently to check isolation.
+    page.evaluate("""() => {
+        const previous = window.fetch;
+        window.transformGates = [];
+        window.fetch = async (...args) => {
+            if (new URL(args[0], location.href).pathname === '/measure_preview_variant') {
+                await new Promise(resolve => window.transformGates.push(resolve));
+            }
+            return previous.apply(window, args);
+        };
+        window.endTransformTest = () => { window.fetch = previous; };
+    }""")
+    status = page.locator("#compare-status")
+    before = page.locator("#compare-before")
+    after = page.locator("#compare-after")
+    try:
+        for index in range(2):
+            trial.click()
+            expect(status).to_have_attribute("data-state", "loading-after", timeout=60000)
+            expect(page.locator("#compare-images")).to_be_visible()
+            assert before.evaluate("c => [c.width, c.height]") == [4000, 2000]
+            assert before.evaluate("c => [...c.getContext('2d').getImageData(1400, 500, 1, 1).data]") == [240, 32, 99, 255]
+            assert after.evaluate("c => [c.width, c.height]") == [0, 0]
+            expect(page.locator("#compare-after-bytes")).to_have_text("")
+            page.wait_for_function("count => window.transformGates.length === count", arg=index + 1)
+            if index == 0:
+                page.locator("#compare-close").click()
+        page.evaluate("() => window.transformGates.forEach(release => release())")
+        expect(status).to_have_attribute("data-state", "ready", timeout=60000)
+        with Image.open(reference) as expected:
+            assert expected.size == (100, 50)
+            canvas_matches(after, expected.convert("RGBA"))
+        expect(page.locator("#compare-after-bytes")).to_have_text(byte_label(reference.stat().st_size))
+        assert not target.exists()
+        page.locator("#compare-close").click()
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("1 geschrieben", timeout=60000)
+        assert reference.read_bytes() == (target / reference.name).read_bytes()
+    finally:
+        page.evaluate("() => { window.transformGates.forEach(release => release()); window.endTransformTest(); }")
+
+
 def exercise(page, cli, root, *, choose, drop_file):
     first, album, archive_path, settings = fixture(root)
     dialog = page.locator("#image-comparison")

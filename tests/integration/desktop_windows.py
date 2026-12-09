@@ -19,8 +19,13 @@ from PIL import Image, ImageDraw
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 import copyright_cli
 import byte_limit
+import variant_conditions
 import desktop_completion as completion
 import desktop_comparison as comparison
+import desktop_proof as proof
+import desktop_appearance as appearance
+import desktop_preview_loading as preview_loading
+import desktop_workspace as workspace
 from desktop_comparison import byte_label, change_label
 from output_options_cli import check_report_sizes
 from resize_cli import invoke, write_json
@@ -76,19 +81,44 @@ def wait_for_app_page(browser):
     raise RuntimeError(f"App-Seite in WebView2 fehlt. Sichtbare URLs: {[p.url for p in context.pages]}")
 
 
+def check_workspace_columns(panel, *, sources=(), settings=(), results=()):
+    boxes = []
+    for role, content in (("sources", sources), ("settings", settings), ("results", results)):
+        column = panel.locator(f'[data-column="{role}"]')
+        expect(column).to_be_visible()
+        box = column.bounding_box()
+        assert box and box["width"] > 0 and box["height"] > 0, (role, box)
+        boxes.append(box)
+        for selector in content:
+            expect(column.locator(selector)).to_have_count(1)
+    for left, right in zip(boxes, boxes[1:]):
+        assert abs(left["y"] - right["y"]) <= 1, boxes
+        assert left["x"] + left["width"] <= right["x"], boxes
+    assert panel.page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+
 def check_workspace_layout(page):
-    cards = page.locator(".workspace > section")
-    expect(cards.locator("h2")).to_have_text(["Auftrag", "Rezeptauswahl", "Exportvorschau"])
-    bounds = [card.bounding_box() for card in cards.all()]
-    assert all(bounds), bounds
-    for left, right in zip(bounds, bounds[1:]):
-        assert abs(right["y"] - left["y"]) <= 1, bounds
-        assert left["x"] + left["width"] < right["x"], bounds
-    expect(cards.nth(0).locator(".drop-empty")).to_be_visible()
-    expect(cards.nth(1).locator("#recipe-editor .variant-mode")).to_be_visible()
-    expect(cards.nth(1).locator("#preview")).to_be_visible()
-    expect(cards.nth(2).locator("#run")).to_be_disabled()
-    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    tabs = page.get_by_role("tab")
+    expect(tabs).to_have_text(["Bilder", "Video", "Audio"])
+    page.locator("#tab-images").focus()
+    for key, kind in (("ArrowRight", "video"), ("End", "audio"), ("Home", "images")):
+        page.keyboard.press(key)
+        tab = page.locator("#tab-" + kind)
+        expect(tab).to_be_focused()
+        expect(tab).to_have_attribute("aria-selected", "true")
+        expect(page.get_by_role("tabpanel")).to_have_count(1)
+        panel = page.locator("#panel-" + kind)
+        expect(panel).to_be_visible()
+        add_files = {"images": "#add-files", "video": "#video-add-files", "audio": "#audio-add-files"}[kind]
+        check_workspace_columns(panel, sources=[add_files])
+
+    image_panel = page.locator("#panel-images")
+    check_workspace_columns(image_panel, sources=["#source", "#folder"], settings=["#recipe", "#output"],
+                            results=["#view-title", "#run"])
+    expect(image_panel.locator(".drop-empty")).to_be_visible()
+    expect(image_panel.locator("#recipe-editor .variant-mode")).to_be_visible()
+    expect(image_panel.locator("#preview")).to_be_visible()
+    expect(image_panel.locator("#run")).to_be_disabled()
 
 
 def check_context_help(page):
@@ -253,15 +283,15 @@ def copyright_editor(page, app, cli, root, test_clipboard=False):
         settings = root / (mode + ".json")
         page.locator("#source").fill(str(source))
         page.locator("#output").fill(str(dest))
-        if mode == "fill_missing":
-            page.locator("#recipe").select_option("copyright")
-            expect(page.locator("#editor-copyright-enabled")).to_be_checked()
-            expect(page.locator("#preview")).to_be_disabled()
-        else:
-            page.locator("#recipe").select_option("editor")
-            new_recipe(page)
-            page.locator(".variant-format").select_option("")  # Keep the source format.
-            page.locator("#editor-copyright-enabled").check()
+        page.locator("#recipe").select_option("original")
+        advanced = page.locator("#editor-advanced")
+        if advanced.get_attribute("open") is None:
+            advanced.locator("summary").click()
+        enabled = page.locator("#editor-copyright-enabled")
+        expect(enabled).not_to_be_checked()
+        enabled.check()
+        expect(page.locator("#recipe")).to_have_value("editor")
+        expect(page.locator("#preview")).to_be_disabled()
         page.locator("#editor-copyright-value").fill(copyright_cli.VALUE)
         page.locator("#editor-copyright-mode").select_option(mode)
         editor_dialog(page, app, "editor-save", settings)
@@ -335,7 +365,7 @@ def add_variant(page):
     expand_recipe_fields(page)
 
 
-def editor_dialog(page, app, button_id, path=None):
+def editor_dialog(page, app, button_id, path=None, *, expand=True):
     button = page.locator("#" + button_id)
     button.click()
     options = ["-Save"] if button_id == "editor-save" else []
@@ -343,8 +373,82 @@ def editor_dialog(page, app, button_id, path=None):
     expect(button).to_be_enabled(timeout=15000)
     if path is not None:
         expect(page.locator("#editor-file-status")).to_contain_text(path.name, timeout=15000)
-        if button_id == "editor-open":
+        if button_id == "editor-open" and expand:
             expand_recipe_fields(page)
+
+
+def conditional_variants(page, app, cli, root):
+    folder, archive, recipe, empty = variant_conditions.fixture(root)
+    path = root / "Gemischter Auftrag.json"
+    saved = root / "Im Fenster gespeichert.json"
+    write_json(path, recipe)
+    page.locator("#recipe").select_option("editor")
+    editor_dialog(page, app, "editor-open", path)
+    expect(page.locator(".editor-variant")).to_have_count(len(recipe["outputs"]))
+    variant = page.locator(".editor-variant").nth(1)
+    section = variant.locator(".variant-conditions")
+    if section.get_attribute("open") is None:
+        section.locator("summary").click()
+    # Select multiple formats, including PSD, through the real editor.
+    variant.locator('.variant-source-format[value="webp"]').check()
+    variant.locator('.variant-source-format[value="psd"]').check()
+    variant.locator(".variant-transparency").select_option("opaque")
+    variant.locator(".variant-min-width").fill("65")
+    variant.locator(".variant-min-height").fill("49")
+    editor_dialog(page, app, "editor-save", saved)
+    changed = json.loads(saved.read_bytes())["outputs"][1]["when"]
+    assert set(changed["source_formats"]) == {"png", "webp", "psd"}
+    assert (changed["transparency"], changed["min_width"], changed["min_height"]) == ("opaque", 65, 49)
+    editor_dialog(page, app, "editor-open", path)
+    variant = page.locator(".editor-variant").nth(1)
+    expect(variant.locator(".variant-transparency")).to_have_value("transparent")
+    expect(variant.locator(".variant-min-width")).to_have_value("64")
+    expect(variant.locator('.variant-source-format[value="webp"]')).not_to_be_checked()
+
+    def check_reasons(omissions):
+        items = page.locator("#omitted-rows > li")
+        expect(items).to_have_count(len(omissions))
+        displayed = [(item.locator(".omitted-source").inner_text().replace("\\", "/"),
+                      item.locator(".omitted-variant").inner_text(), item.locator(".omitted-reasons").inner_text())
+                     for item in items.all()]
+        for key, label, reasons in omissions:
+            assert any(key in source and label in variant and all(text in explanation for text in reasons)
+                       for source, variant, explanation in displayed), (key, label, reasons, displayed)
+
+    for source in (folder, archive):
+        label = "ZIP" if source == archive else "Ordner"
+        dest, ref = root / label, root / ("CLI-" + label)
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        preview(page)
+        args = ["--recipe", path, "--input", source, "--output"]
+        plan = invoke(cli, "plan", *args, dest)
+        reasons = variant_conditions.check_plan(plan, recipe, source, dest, variant_conditions.MATCHES)
+        expected = [(key, recipe["outputs"][i]["label"], why) for (key, i), why in reasons.items()]
+        check_reasons(expected)
+        expect(page.locator("#source-rows tr")).to_have_count(5)
+        expect(page.locator("#rows .trial-open")).to_have_count(6)
+        assert not dest.exists()
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("6 geschrieben", timeout=30000)
+        check_reasons(expected)
+        outputs = variant_conditions.delivery(invoke(cli, "run", *args, ref), ref)
+        assert outputs == {p.relative_to(dest): hashlib.sha256(p.read_bytes()).digest()
+                           for p in dest.rglob("*") if p.is_file()}
+    no_matches = root / "Keine Treffer.json"
+    write_json(no_matches, empty)
+    editor_dialog(page, app, "editor-open", no_matches)
+    for source in (folder, archive):
+        dest = root / "Leerer Auftrag"
+        page.locator("#source").fill(str(source))
+        page.locator("#output").fill(str(dest))
+        page.locator("#preview").click()
+        expect(page.locator("#omitted-rows > li")).to_have_count(5)
+        expect(page.locator("#run")).to_be_disabled()
+        expect(page.locator("#source-rows tr")).to_have_count(5)
+        assert not dest.exists()
+    page.locator("#reset").click()
+    print("Bedingungen im Rezepteditor gespeichert. Vorschaugründe, Ordner und ZIP gegen CLI geprüft.", flush=True)
 
 
 def byte_limited_export(page, app, cli, root):
@@ -452,7 +556,13 @@ def recipe_editor(page, app, cli, root):
     dest = root / "Ordnerexport"
     page.locator("#source").fill(str(album))
     page.locator("#output").fill(str(dest))
-    page.locator("#recipe").select_option("sizes")
+    selector = page.locator("#recipe")
+    personal = root / "Meine Rezepte" / "Vier Breiten.json"
+    personal.parent.mkdir()
+    original_recipe = (PROJECT / "examples/mehrgroessen.json").read_bytes()
+    personal.write_bytes(original_recipe)
+    editor_dialog(page, app, "editor-open", personal, expand=False)
+    expect(selector).to_have_value("editor")
     expect(page.locator("#recipe-editor")).to_be_visible()
     variants = page.locator(".editor-variant")
     expect(variants).to_have_count(4)
@@ -462,20 +572,33 @@ def recipe_editor(page, app, cli, root):
         expect(variants.nth(i).locator(".variant-title")).to_have_text(f"Variante {i + 1}")
         expect(variants.nth(i).locator(".variant-summary")).to_contain_text(f"{width} px")
     assert [v.locator(".variant-width").input_value() for v in variants.all()] == ["256", "128", "64", "32"]
-    # Moving from an edited size template to a second edited template must keep both drafts.
-    selector = page.locator("#recipe")
+    # Switching between an imported recipe and an edited preset keeps both drafts.
     variants.first.locator(".variant-width").fill("384")
-    selector.select_option("copyright")
-    page.locator("#editor-copyright-value").fill("Studio Nord")
-    widths_draft = selector.locator("optgroup option").filter(has_text="Vier Breiten")
+    selector.select_option("webp")
+    webp_title = selector.locator("option:checked").inner_text()
+    description = page.locator("#recipe-description")
+    expect(description).to_contain_text("Breite und Höhe")
+    webp_description = description.inner_text()
+    variants.first.locator(".variant-mode").select_option("width")
+    expect(selector).to_have_value("editor")
+    assert not description.is_visible() or description.inner_text() != webp_description
+    variants.first.locator(".variant-width").fill("200")
+    retained = selector.locator('option[value^="draft-"]')
+    widths_draft = retained.filter(has_text=personal.name)
     selector.select_option(widths_draft.get_attribute("value"))
     expect(variants.first.locator(".variant-width")).to_have_value("384")
-    copyright_draft = selector.locator("optgroup option").filter(has_text="Copyright")
-    selector.select_option(copyright_draft.get_attribute("value"))
-    expect(page.locator("#editor-copyright-value")).to_have_value("Studio Nord")
-    selector.select_option("sizes")
+    personal_copy = personal.with_name("Vier Breiten bearbeitet.json")
+    editor_dialog(page, app, "editor-save", personal_copy)
+    assert [v["resize"]["size"]["width"] for v in json.loads(personal_copy.read_bytes())["outputs"]] == [384, 128, 64, 32]
+    assert personal.read_bytes() == original_recipe
+    webp_draft = retained.filter(has_text=webp_title)
+    selector.select_option(webp_draft.get_attribute("value"))
+    expect(variants.first.locator(".variant-width")).to_have_value("200")
+    editor_dialog(page, app, "editor-open", personal_copy)
+    expect(variants.first.locator(".variant-width")).to_have_value("384")
+    editor_dialog(page, app, "editor-open", personal)
     expect(variants.first.locator(".variant-width")).to_have_value("256")
-    # Compose two outputs from the example. Edits detach from the template.
+    # Compose two outputs from the personal recipe.
     for _ in range(2):
         variants.last.locator(".variant-remove").click()
     expect(page.locator("#recipe")).to_have_value("editor")
@@ -528,7 +651,10 @@ def recipe_editor(page, app, cli, root):
 
     # Generate a second recipe only after returning to an empty editor and
     # reopening the previously saved file through the native file chooser.
+    selector.select_option("webp")
     new_recipe(page)
+    expect(selector).to_have_value("editor")
+    assert not description.is_visible() or description.inner_text() != webp_description
     expect(variants).to_have_count(1)
     editor_dialog(page, app, "editor-open", saved)
     expect(name).to_have_value(template)
@@ -640,11 +766,11 @@ def pixel_exact_png(page, app, cli, root):
     raster.save(source, compress_level=0, dpi=(96, 96))
     original = source.read_bytes()
     exact, rgba, fast = "smallest_pixel_exact", "smallest_pixel_exact_rgba", "fast_rgba"
-    labels = {exact: "Kleinste pixelgleiche PNG", rgba: "Kleinste pixelgleiche PNG · RGBA beibehalten",
-              fast: "Schnell · RGBA beibehalten"}
+    labels = {exact: "Kleinste Dateigröße · pixelgenau", rgba: "Kleinste Dateigröße · pixelgenau, RGBA beibehalten",
+              fast: "Schnell · RGBA beibehalten", "adaptive": "Adaptiv · verlustfreies PNG"}
 
-    def compare(settings, dest, modes):
-        args = ["--recipe", settings, "--input", album, "--output"]
+    def compare(settings, dest, modes, container=album):
+        args = ["--recipe", settings, "--input", container, "--output"]
         preview(page)
         planned = check_preview(page, invoke(cli, "plan", *args, dest), dest)
         assert [row["preset"] for row in planned] == modes
@@ -658,10 +784,13 @@ def pixel_exact_png(page, app, cli, root):
             path = Path(row["destination"])
             check_images(path, ref / path.relative_to(dest))
             depth, color = path.read_bytes()[24:26]  # PNG IHDR
-            assert (color, depth) == ((3, 2) if mode == exact else (6, 8))
+            if mode == "adaptive":
+                assert (color, depth) in ((3, 2), (6, 8))
+            else:
+                assert (color, depth) == ((3, 2) if mode == exact else (6, 8))
             assert result["verified"] and result["png_output"] == {
-                "color_type": "Indexed" if mode == exact else "Rgba", "bit_depth": depth}
-            actual = "Palette · 2 Bit je Index" if mode == exact else "RGBA · 8 Bit je Kanal"
+                "color_type": "Indexed" if color == 3 else "Rgba", "bit_depth": depth}
+            actual = "Palette · 2 Bit je Index" if color == 3 else "RGBA · 8 Bit je Kanal"
             expect(page.locator("#rows tr").nth(i).locator(".png-output")).to_have_text("PNG · " + actual)
             expected = raster.resize((48, 32), Image.Resampling.NEAREST) if mode == rgba else raster
             with Image.open(path) as output, Image.open(source) as source_image:
@@ -672,7 +801,12 @@ def pixel_exact_png(page, app, cli, root):
     page.locator("#source").fill(str(album))
     page.locator("#output").fill(str(direct))
     page.locator("#recipe").select_option(exact)
+    explanation = page.locator("#recipe-description")
+    expect(explanation).to_be_visible()
+    for term in ("kleinste geprüfte Datei", "Pixelwerte", "Auflösung"):
+        expect(explanation).to_contain_text(term)
     compare(PROJECT / "examples/kleinste-pixelgleiche-png.json", direct, [exact])
+    assert (direct / source.name).stat().st_size < len(original)
 
     page.locator("#recipe").select_option("editor")
     new_recipe(page)
@@ -682,7 +816,7 @@ def pixel_exact_png(page, app, cli, root):
     preset.select_option(exact)
     fmt.select_option("webp")
     expect(preset).to_have_value("fast")
-    for mode in (exact, rgba, fast):
+    for mode in (exact, rgba, fast, "adaptive"):
         option = preset.locator(f'option[value="{mode}"]')
         expect(option).to_have_js_property("disabled", True)
         expect(option).to_have_js_property("hidden", True)
@@ -698,23 +832,36 @@ def pixel_exact_png(page, app, cli, root):
     add_variant(page)
     variants.last.locator(".variant-preset").select_option(fast)
     variants.last.locator(".variant-folder").fill("Schnell")
-    saved = root / "Drei PNG-Varianten.json"
+    add_variant(page)
+    variants.last.locator(".variant-preset").select_option("adaptive")
+    variants.last.locator(".variant-folder").fill("Adaptiv")
+    saved = root / "Vier PNG-Varianten.json"
     editor_dialog(page, app, "editor-save", saved)
-    assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba, fast]
+    assert [v["preset"] for v in json.loads(saved.read_bytes())["outputs"]] == [exact, rgba, fast, "adaptive"]
     new_recipe(page)
     editor_dialog(page, app, "editor-open", saved)
     expect(first.locator(".variant-preset")).to_have_value(exact)
     expect(variants.nth(1).locator(".variant-preset")).to_have_value(rgba)
-    expect(variants.last.locator(".variant-preset")).to_have_value(fast)
+    expect(variants.nth(2).locator(".variant-preset")).to_have_value(fast)
+    expect(variants.last.locator(".variant-preset")).to_have_value("adaptive")
     variants.nth(1).locator(".variant-folder").fill("RGBA")
     edited = root / "Bearbeitete PNG-Varianten.json"
     editor_dialog(page, app, "editor-save", edited)
     variants_json = json.loads(edited.read_bytes())["outputs"]
     assert [(v.get("format"), v.get("preset"), v["folder"]) for v in variants_json] == [
-        (None, exact, "Automatisch"), ("png", rgba, "RGBA"), ("png", fast, "Schnell")]
+        (None, exact, "Automatisch"), ("png", rgba, "RGBA"), ("png", fast, "Schnell"), ("png", "adaptive", "Adaptiv")]
     dest = root / "Editor-Export"
     page.locator("#output").fill(str(dest))
-    compare(edited, dest, [exact, rgba, fast])
+    presets = [exact, rgba, fast, "adaptive"]
+    compare(edited, dest, presets)
+    archive = root / "PNG-Originale.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+        package.write(source, source.name)
+    zip_dest = root / "ZIP-Export"
+    page.locator("#source").fill(str(archive))
+    page.locator("#output").fill(str(zip_dest))
+    compare(edited, zip_dest, presets, archive)
+    check_images(zip_dest / "Adaptiv" / source.name, dest / "Adaptiv" / source.name)
 
     jpeg_album = root / "JPEG-Originale"
     jpeg_album.mkdir()
@@ -1132,6 +1279,175 @@ def editor_output_options(page, app, cli, root):
     expect(threads).to_have_value("")
     expect(ram).to_have_value("")
     settings_panel.locator("summary").click()
+
+
+def source_format_labels(page, root):
+    from psd_fixture import write_fixture
+
+    album = root / "Album"
+    png_dir = album / "PNG"
+    png_dir.mkdir(parents=True)
+    pngs = ["Blau.png", "Rot.png", "Grün.png"]
+    for name, color in zip(pngs, ("blue", "red", "green")):
+        Image.new("RGB", (36, 24), color).save(png_dir / name)
+    psd = album / "Motiv.psd"
+    write_fixture(psd)
+
+    def labels(summary, option):
+        expect(page.locator("#editor-variants .variant-summary")).to_have_text("Originalgröße · " + summary)
+        expect(page.locator("#editor-variants .variant-format option:checked")).to_have_text(option)
+
+    def export(names, output, file_format):
+        page.locator("#output").fill(str(output))
+        preview(page)
+        assert sorted(page.locator("#rows .dest").all_text_contents()) == sorted(names)
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+        assert sorted(path.name for path in output.iterdir()) == sorted(names)
+        for name in names:
+            with Image.open(output / name) as image:
+                assert image.format == file_format
+                image.load()
+
+    selector = page.locator("#recipe")
+    factory = selector.locator('optgroup[label="Mitgelieferte Rezepte"] option')
+    expect(factory).to_have_text([
+        "Dateigröße optimieren · Auflösung behalten", "In WebP umwandeln · Auflösung behalten",
+        "PNG-Dateigröße verlustfrei optimieren", "Jedes Bild als zwei PNGs exportieren",
+    ])
+    own = selector.locator('optgroup[label="Eigene Rezepte"] option')
+    assert [option.get_attribute("value") for option in own.all()] == ["editor", "custom"]
+    expect(selector.locator('option[value="sizes"], option[value="copyright"]')).to_have_count(0)
+    description = page.locator("#recipe-description")
+    source = page.locator("#source")
+    format_filter = page.locator("#source-format")
+    labels("Quellformat", "Wie Quelle")
+    source.fill(str(png_dir))
+    source_rows(page, [png_dir / name for name in pngs])
+    labels("PNG", "Wie Quelle (PNG)")
+    expect(description).to_contain_text("Quellformat")
+    expect(description).not_to_contain_text("Photoshop")
+    export(pngs, root / "PNG-Ausgabe", "PNG")
+
+    source.fill(str(album))
+    source_rows(page, [psd, *(png_dir / name for name in pngs)])
+    labels("Quellformat", "Wie Quelle")
+    checkbox = page.locator("#source-rows tr").filter(has_text=psd.name).get_by_role("checkbox")
+    checkbox.uncheck()
+    labels("PNG", "Wie Quelle (PNG)")
+    checkbox.check()
+    labels("Quellformat", "Wie Quelle")
+    format_filter.select_option("psd")
+    labels("WebP (aus PSD)", "Wie Quelle (PSD → WebP)")
+    expect(description).to_contain_text("Photoshop")
+    expect(description).to_contain_text("WebP")
+    export(["Motiv.webp"], root / "PSD-Ausgabe", "WEBP")
+
+    source.fill(str(png_dir))
+    source_rows(page, [png_dir / name for name in pngs])
+    selector.select_option("webp")
+    expect(description).to_be_visible()
+    expect(description).to_contain_text("WebP")
+    expect(description).to_contain_text("Breite und Höhe")
+    labels("WEBP", "WebP")
+    output = root / "WebP-Ausgabe"
+    export([Path(name).with_suffix(".webp").name for name in pngs], output, "WEBP")
+    for name in pngs:
+        with Image.open(png_dir / name) as original, Image.open(output / Path(name).with_suffix(".webp")) as webp:
+            assert webp.size == original.size and webp.convert("RGBA").tobytes() == original.convert("RGBA").tobytes()
+    page.locator("#reset").click()
+
+
+def edge_png_recipe(page, cli, root):
+    album = root / "Originale"
+    album.mkdir(parents=True)
+    for name, size in (("Foto", (2400, 1600)), ("Klein", (900, 600))):
+        Image.new("RGB", size, "blue").save(album / f"{name}.png")
+
+    output = root / "Ausgabe"
+    page.locator("#source").fill(str(album))
+    page.locator("#output").fill(str(output))
+    page.locator("#recipe").select_option("edges")
+    description = page.locator("#recipe-description")
+    expect(description).to_be_visible()
+    for dimensions in ("2400 × 1600", "1800 × 1200", "1200 × 800"):
+        expect(description).to_contain_text(dimensions)
+
+    preview(page)
+    plan = invoke(cli, "plan", "--recipe", PROJECT / "examples/fotokanten.json", "--input", album, "--output", output)
+    check_preview(page, plan, output)
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("4 geschrieben", timeout=60000)
+    for folder, photo_size in (("Kurze Kante", (1800, 1200)), ("Lange Kante", (1200, 800))):
+        for name, (width, height) in (("Foto", photo_size), ("Klein", (900, 600))):
+            with Image.open(output / folder / f"{name}_{width}x{height}.png") as image:
+                assert image.format == "PNG" and image.size == (width, height)
+    page.locator("#reset").click()
+
+
+def psd_export(page, app, root, screenshot):
+    from psd_cli import verify_webp
+    from psd_fixture import write_fixture
+
+    root.mkdir()
+    source = root / "Photoshop-Motiv.PSD"
+    expected = write_fixture(source)
+    source_hash = hashlib.sha256(source.read_bytes()).digest()
+    source_bytes = source.stat().st_size
+    output = root / "Web"
+    webp = output / "Photoshop-Motiv.webp"
+    page.locator("#add-files").click()
+    native_files("windows_choose_files.ps1", app.pid, source)
+    expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
+    page.locator("#clear-files").click()
+    expect(page.locator("#file-selection")).to_be_hidden()
+    native_files("windows_drop.ps1", app.pid, source)
+    expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
+    native_files("windows_drop.ps1", app.pid, PHOTO)
+    expect(page.locator("#selected-files")).to_have_text("2 Bilder ausgewählt")
+    page.locator("#output").fill(str(output))
+    expect(page.locator("#recipe")).to_have_value("original")
+    preview(page)
+    assert {Path(name).name for name in page.locator("#rows .dest").all_text_contents()} == {webp.name, PHOTO.name}
+
+    page.locator("#source-format").select_option("psd")
+    source_rows(page, [source])
+    page.locator("#recipe").select_option("webp")
+    expect(page.locator(".variant-format")).to_have_value("webp")
+    preview(page)
+    expect(page.locator("#rows .dest")).to_have_text(webp.name)
+    page.locator("#recipe").select_option("original")
+    preview(page)
+    expect(page.locator("#rows .dest")).to_have_text(webp.name)
+
+    def verify_display(button):
+        button.click()
+        expect(page.locator("#compare-images")).to_be_visible(timeout=30000)
+        expect(page.locator("#compare-before-name")).to_have_text(source.name)
+        expect(page.locator("#compare-before-bytes")).to_have_text(byte_label(source_bytes))
+        for side in ("before", "after"):
+            comparison.canvas_matches(page.locator("#compare-" + side), expected)
+        after_bytes = page.locator("#compare-after-bytes").inner_text()
+        if screenshot:
+            page.locator("#compare-zoom").select_option("4")
+            page.locator("#compare-close").focus()
+            page.locator("#image-comparison").screenshot(path=str(screenshot))
+        page.keyboard.press("Escape")
+        return after_bytes
+
+    trial_size = verify_display(page.locator("#rows .trial-open"))
+    assert not webp.exists()
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+    assert webp.is_file()
+    assert hashlib.sha256(source.read_bytes()).digest() == source_hash
+    verify_webp(webp, expected)
+    check_size_display(page, source_bytes, [(source_bytes, webp.stat().st_size)])
+    expect(page.locator("#rows .variant-change")).to_contain_text("Format PSD → WebP")
+    assert trial_size == byte_label(webp.stat().st_size)
+    assert verify_display(page.locator("#rows .compare-open")) == trial_size
+    print("Windows: PSD im Öffnen-Dialog, PSD-Filter, WebP-Vorlage, beide Bildvergleiche, "
+          f"Farbe, Alpha, ICC-Profil und Größenvergleich geprüft ({source_bytes} → {webp.stat().st_size} Byte).")
 
 
 def check_size_display(page, input_total, sizes):
@@ -1664,7 +1980,8 @@ def check_live_log(page, log_file, root):
     density = struct.pack(">IIB", 3779, 3779, 1)
     photo.write_bytes(raw[:33] + chunk(b"pHYs", density[:-1] + bytes([9])) + raw[33:])
     page.locator("#source").fill(str(root))
-    page.locator("#recipe").select_option("sizes")
+    page.locator("#recipe").select_option("custom")
+    page.locator("#file").fill(str(PROJECT / "examples/mehrgroessen.json"))
     page.locator("#preview").click()
     expect(page.locator("#notice")).to_contain_text("4 blockierten Ausgaben")
     expect(page.locator("#run")).to_be_disabled()
@@ -1805,12 +2122,189 @@ def completion_exports(page, app, cli, root, log_file, test_sound, test_explorer
                for row in report["outputs"])
 
 
+def large_png(page, app, root):
+    from large_png_cli import HEIGHT, WIDTH, make_fixture, pixel_digest
+
+    root.mkdir()
+    source = root / "Groß.png"
+    target = root / "Export"
+    digest = make_fixture(source, "RGB")
+    native_files("windows_drop.ps1", app.pid, source)
+    expect(page.locator("#selected-files")).to_have_text("1 Bild ausgewählt")
+    page.locator("#output").fill(str(target))
+    page.locator("#performance-options summary").click()
+    ram = page.locator("#ram-limit")
+    ram.fill("128")
+    page.locator("#preview").click()
+    expect(page.locator("#notice")).to_contain_text("RAM", timeout=60000)
+    expect(page.locator("#run")).to_be_disabled()
+    ram.fill("")
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled(timeout=120000)
+    expect(page.locator("#rows tr td:nth-child(2)")).to_have_text(f"{WIDTH} × {HEIGHT}")
+    # Hold the real measurement until both canvases show the verified source pixels.
+    # This proves early display even on a fast test machine, without timing thresholds.
+    page.evaluate("""() => {
+        const fetch = window.fetch;
+        window.restorePreviewFetch = () => { window.fetch = fetch; };
+        window.previewMeasurements = 0;
+        window.fetch = async (...args) => {
+            const url = new URL(args[0], location.href);
+            if (url.pathname === '/measure_preview_variant') {
+                window.previewMeasurements++;
+                if (window.previewMeasurements === 1) {
+                    await new Promise(resolve => { window.continuePreviewMeasurement = resolve; });
+                }
+            }
+            return fetch.apply(window, args);
+        };
+    }""")
+    status = page.locator("#compare-status")
+    after_bytes = page.locator("#compare-after-bytes")
+    trial = page.locator("#rows .trial-open")
+
+    def check_pixels():
+        expect(page.locator("#compare-images")).to_be_visible(timeout=180000)
+        for side in ("before", "after"):
+            canvas = page.locator(f"#compare-{side}")
+            assert canvas.evaluate("c => [c.width, c.height]") == [WIDTH, HEIGHT]
+            assert canvas.evaluate("c => [...c.getContext('2d').getImageData(1, 0, 1, 1).data]") == [111, 21, 64, 255]
+
+    def check_comparison(button):
+        button.click()
+        expect(status).to_have_attribute("data-state", "ready", timeout=180000)
+        check_pixels()
+        size = after_bytes.inner_text()
+        page.locator("#compare-close").click()
+        return size
+
+    trial.click()
+    expect(status).to_have_attribute("data-state", "measuring", timeout=180000)
+    check_pixels()
+    expect(after_bytes).to_have_text("")
+    page.wait_for_function("() => typeof window.continuePreviewMeasurement === 'function'")
+    page.evaluate("() => window.continuePreviewMeasurement()")
+    expect(status).to_have_attribute("data-state", "ready", timeout=180000)
+    expected_bytes = after_bytes.inner_text()
+    page.locator("#compare-close").click()
+    assert check_comparison(trial) == expected_bytes
+    assert page.evaluate("window.previewMeasurements") == 1
+    assert not target.exists()
+
+    # A cached length must not mask a newly occupied destination or changed source.
+    target.mkdir()
+    occupied = target / source.name
+    occupied.write_bytes(b"belegt")
+    trial.click()
+    expect(status).to_have_attribute("data-state", "skipped")
+    expect(page.locator("#compare-images")).to_be_hidden()
+    page.locator("#compare-close").click()
+    assert occupied.read_bytes() == b"belegt"
+    occupied.unlink()
+    original = source.read_bytes()
+    source.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    trial.click()
+    expect(status).to_have_attribute("data-state", "error")
+    expect(page.locator("#compare-images")).to_be_hidden()
+    page.locator("#compare-close").click()
+    source.write_bytes(original)
+    assert page.evaluate("window.previewMeasurements") == 1
+
+    # A newly planned job starts a fresh measurement, even with the same input pixels.
+    target = root / "Neuer Export"
+    page.locator("#output").fill(str(target))
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled(timeout=120000)
+    assert check_comparison(trial) == expected_bytes
+    assert page.evaluate("window.previewMeasurements") == 2
+    page.evaluate("() => window.restorePreviewFetch()")
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("1 geschrieben", timeout=180000)
+    written, = target.rglob("*.png")
+    assert byte_label(written.stat().st_size) == expected_bytes
+    assert pixel_digest(written, "RGB") == digest
+    assert check_comparison(page.locator("#rows .compare-open")) == expected_bytes
+    page.locator("#proof-open").click()
+    proof.ready(page)
+    proof_image = page.locator("#proof-grid img.proof-image")
+    expect(proof_image).to_have_count(1)
+    assert proof_image.evaluate("img => [img.naturalWidth, img.naturalHeight]") == [WIDTH, HEIGHT]
+    # Sample the original using only a single additional pixel of canvas storage.
+    assert proof_image.evaluate("""img => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 1, 0, 1, 1, 0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data];
+    }""") == [111, 21, 64, 255]
+    page.locator("#proof-close").click()
+
+    # With a byte copy the same budget fits the export, but not a single RGBA display surface.
+    page.evaluate("""() => {
+        window.largePngDecodes = 0;
+        const bitmap = window.createImageBitmap;
+        window.createImageBitmap = function(...args) {
+            window.largePngDecodes++;
+            return bitmap.apply(this, args);
+        };
+        const decode = HTMLImageElement.prototype.decode;
+        HTMLImageElement.prototype.decode = function(...args) {
+            window.largePngDecodes++;
+            return decode.apply(this, args);
+        };
+    }""")
+    recipe = root / "Kopie.json"
+    write_json(recipe, {"schema_version": 1, "outputs": [{"copy_original": True}]})
+    copy_target = root / "Kopien"
+    configure(page, recipe, copy_target)
+    ram.fill("128")
+    page.locator("#preview").click()
+    expect(page.locator("#run")).to_be_enabled(timeout=60000)
+    expect(page.locator("#rows .trial-unavailable")).to_contain_text("RAM")
+    expect(page.locator("#rows .trial-open")).to_have_count(0)
+    page.locator("#run").click()
+    expect(page.locator("#summary")).to_contain_text("1 geschrieben", timeout=60000)
+    assert (copy_target / source.name).read_bytes() == source.read_bytes()
+    compare = page.locator("#rows .compare-open")
+    if compare.count():
+        compare.click()
+        expect(page.locator("#compare-status")).to_contain_text("RAM")
+        expect(page.locator("#compare-images")).to_be_hidden()
+        page.locator("#compare-close").click()
+    else:
+        expect(page.locator("#rows .compare-unavailable")).to_contain_text("RAM")
+    for side in ("before", "after"):
+        assert page.locator(f"#compare-{side}").evaluate("c => c.width === 0 && c.height === 0")
+    page.locator("#proof-open").click()
+    proof.ready(page)
+    expect(page.locator("#proof-grid .proof-reason")).to_contain_text("RAM")
+    expect(proof_image).to_have_count(0)
+    assert page.evaluate("window.largePngDecodes") == 0
+    page.locator("#proof-close").click()
+    print(f"Windows: PNG {WIDTH} × {HEIGHT} in Vorschau, Exportvergleich und Prüfbogen sowie RAM-Ablehnung geprüft.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("desktop", type=Path)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--copy-original-only", action="store_true", help="Only run the master copy and variant name comparison.")
+    parser.add_argument("--conditions-only", action="store_true", help="Only test conditional variants and explanations.")
+    parser.add_argument("--recipes-only", action="store_true", help="Check factory recipes, custom sizes, metadata and saved drafts.")
+    parser.add_argument("--png-only", action="store_true", help="Only test PNG preset selection, recipe round trips and export.")
+    parser.add_argument("--large-png-only", action="store_true", help="Run the opt-in large PNG preview and export check.")
+    parser.add_argument("--series-crop-only", action="store_true", help="Test shared series cropping for folder and ZIP.")
+    parser.add_argument("--delivery-only", action="store_true", help="Only test delivery verification and selective repair.")
+    parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
+    parser.add_argument("--source-format-only", action="store_true", help="Check recipe format labels, preview and export for PNG and PSD sources.")
+    parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
+    parser.add_argument("--media-tabs-only", action="store_true", help="Exercise independent image, video and audio jobs across tab switches.")
+    parser.add_argument("--workspace-only", action="store_true", help="Check restored, compact and maximized windows with image, video and audio jobs.")
+    parser.add_argument("--preview-loading-only", action="store_true", help="Test preview activity, errors and cancellation.")
+    parser.add_argument("--appearance-only", action="store_true", help="Check system, light and dark appearance, saved preference and preview.")
+    parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
+    parser.add_argument("--audio-only", action="store_true", help="Run the local single-file and batch audio export checks.")
     parser.add_argument("--test-sound", action="store_true", help="Play the real completion sound before auto-quit.")
     parser.add_argument("--test-explorer", action="store_true", help="Require a visible Explorer view of the export folder.")
     parser.add_argument("--test-clipboard", action="store_true",
@@ -1828,14 +2322,88 @@ def main():
         try:
             browser = pw.chromium.connect_over_cdp(connect_url(port, process))
             page = wait_for_app_page(browser)
+            # Keep the disposable OLE drop target on the primary display. A window
+            # spanning monitors with different DPI can give the drag source a
+            # physical target outside the desktop even when the WebView is visible.
+            window = completion.native_window(process)
+            assert ctypes.windll.user32.SetWindowPos(window, None, 24, 24, 0, 0, 0x0015)
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
             check_workspace_layout(page)
             check_context_help(page)
-            copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
-            if args.copy_original_only:
+            if args.workspace_only:
+                workspace.exercise(page, process, window, root / "Fensterlayout", check_workspace_columns,
+                                   native_files, args.screenshot)
                 return
+            if args.preview_loading_only:
+                preview_loading.exercise(page, root / "Vorschauladen", args.screenshot,
+                                         lambda *paths: native_files("windows_drop.ps1", process.pid, *paths))
+                return
+            if args.appearance_only:
+                appearance.exercise(page, root / "Darstellung", check_workspace_columns, args.screenshot)
+                return
+            if args.large_png_only:
+                large_png(page, process, root / "Großes PNG")
+                comparison.large_transformed(page, args.cli.resolve(), root / "Große Variante", configure=configure)
+                return
+            if args.recipes_only:
+                recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
+                copyright_editor(page, process, args.cli.resolve(), root / "Copyright")
+                source_format_labels(page, root / "Quellformat")
+                edge_png_recipe(page, args.cli.resolve(), root / "Fotokanten")
+                pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
+                return
+            if args.png_only:
+                pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
+                return
+            if args.series_crop_only:
+                from desktop_series_crop import exercise
+                exercise(page, process, args.cli.resolve(), root / "Serienzuschnitt", editor_dialog, preview)
+                return
+            if args.delivery_only:
+                from desktop_delivery import exercise
+                exercise(page, args.cli.resolve(), root / "Lieferprüfung", choose=choose, configure=configure)
+                return
+            if args.proof_only:
+                proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose,
+                               configure=configure, screenshot=args.screenshot)
+                return
+            if args.conditions_only:
+                conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
+                return
+            if args.source_format_only:
+                source_format_labels(page, root / "Quellformat")
+                return
+            if args.psd_only:
+                psd_export(page, process, root / "Photoshop", args.screenshot)
+                return
+            if args.media_tabs_only:
+                from desktop_media_tabs import exercise
+                exercise(page, process, root / "Medienreiter", native_files, check_workspace_columns)
+                return
+            if args.obs_video_only:
+                from desktop_obs_video import exercise
+                from desktop_obs_batch import exercise as batch_export
+                exercise(page, process, root / "OBS", native_files, args.screenshot)
+                batch_export(page, process, root / "OBS-Stapel", native_files, args.screenshot)
+                return
+            if args.audio_only:
+                from desktop_audio import exercise
+                exercise(page, process, root / "Audio", native_files)
+                return
+            if args.copy_original_only:
+                copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
+                return
+            workspace.exercise(page, process, window, root / "Fensterlayout", check_workspace_columns)
+            appearance.exercise(page, root / "Darstellung", check_workspace_columns)
+            preview_loading.exercise(page, root / "Vorschauladen")
+            conditional_variants(page, process, args.cli.resolve(), root / "Bedingungen")
+            copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
+            source_format_labels(page, root / "Quellformat")
+            edge_png_recipe(page, args.cli.resolve(), root / "Fotokanten")
+            psd_export(page, process, root / "Photoshop", None)
+            page.locator("#reset").click()
             byte_limited_export(page, process, args.cli.resolve(), root / "Bytegrenzen")
             recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
             pixel_exact_png(page, process, args.cli.resolve(), root / "Pixelgleiche PNG")
@@ -1847,6 +2415,11 @@ def main():
             filtered_sources(page, process, args.cli.resolve(), root / "Quellenauswahl")
             comparison.exercise(page, args.cli.resolve(), root / "Bildvergleich", choose=choose,
                                 drop_file=lambda path: native_files("windows_drop.ps1", process.pid, path))
+            proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose, configure=configure)
+            from desktop_series_crop import exercise as check_series_crop
+            check_series_crop(page, process, args.cli.resolve(), root / "Serienzuschnitt", editor_dialog, preview)
+            from desktop_delivery import exercise as check_delivery
+            check_delivery(page, args.cli.resolve(), root / "Lieferprüfung", choose=choose, configure=configure)
             for name, zipped in [("Ordner", False), ("Archiv", True)]:
                 successful(page, process, args.cli.resolve(), root / name, zipped)
             partial_root = root / "Teilfehler"

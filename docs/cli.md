@@ -1,11 +1,20 @@
-# Kommandozeile für PNG, JPEG, WebP, TIFF, AVIF und HEIC
+# Kommandozeile für Bild-, Audio- und Videoexporte
 
-Die CLI unterstützt Einzelaufträge in Originalgröße und JSON-Aufträge mit mehreren Ausgaben pro Quelle. Sie erkennt das Quellformat am Dateiinhalt. Für den Export eines RGB- oder RGBA-PNGs als WebP die Zielendung `.webp` verwenden. Die Beispiele setzen voraus, dass `compression-tool` über den Suchpfad erreichbar ist. Unter PowerShell kann auch `.\target\release\compression-tool.exe` verwendet werden.
+Mit `compression-tool` kannst du Bilder, Audio und Video per Skript exportieren. Für ein Bild genügen Quell- und Zielpfad. Für mehrere Ausgaben pro Bild kannst du ein Rezept oder eine JSON-Auftragsdatei verwenden.
+
+Die Windows-Downloads von Version 0.1.0 enthalten die Desktop-App. Die Kommandozeile kannst du aus dem Quellcode bauen oder aus dem passenden CLI-Artefakt eines manuellen GitHub-Builds entpacken. Die Beispiele verwenden `compression-tool` im Suchpfad. Nach einem lokalen Build unter Windows kannst du im Projektordner stattdessen `.\target\release\compression-tool.exe` eingeben. [Bauanleitung](handbuch.md#cli-bauen-und-verwenden)
+
+**Erstes Beispiel.** Lege eine Kopie deines PNGs unter `input/Bild.png` ab. Der erste Befehl zeigt die verfügbaren Funktionen. Mit dem zweiten prüfst du den Auftrag und speicherst ihn in `plan.json`. Erst der dritte schreibt die Ausgabe.
 
 ```sh
 compression-tool capabilities
 compression-tool plan "input/Bild.png" "output/Bild.png" --preset fast > plan.json
 compression-tool run --plan plan.json
+```
+
+Weitere Beispiele für einzelne Dateien. Ersetze die Pfade durch deine eigenen. Die CLI erkennt das Quellformat am Dateiinhalt. Für WebP gibst du einen Zielnamen mit `.webp` an.
+
+```sh
 compression-tool run "input/Bild.png" "output/Bild-gruendlich.png" --preset thorough
 compression-tool run "input/Logo.png" "output/Logo.png" --preset smallest_pixel_exact
 compression-tool run "input/Foto.jpg" "output/Foto.jpg" --preset thorough
@@ -14,7 +23,88 @@ compression-tool run "input/Motiv.png" "output/Vorschau.webp" --webp-lossy 80
 compression-tool run "input/Original.webp" "output/Original.webp" --preset thorough
 ```
 
-Den gespeicherten Plan als UTF-8 ohne BOM schreiben (z. B. mit PowerShell 7 oder Bash). `plan` liest und prüft die Quelle. Er legt keine Zielordner an. `run --plan` überprüft die Quelldaten mit SHA-256 und kontrolliert den Zielzustand erneut. Wird das Ziel nach der Planung belegt, wird die Ausgabe übersprungen. Wird ein ursprünglich belegtes Ziel frei, muss der Auftrag neu geplant werden.
+Speichere Pläne als UTF-8 ohne Byte Order Mark (BOM). Die gezeigte Umleitung mit `>` funktioniert in Bash und PowerShell 7. Unter Windows PowerShell 5.1 kannst du die Befehlszeile zum Speichern des Plans in `cmd.exe` ausführen. `plan` prüft die Quelle, Zielordner entstehen erst beim Export. `run --plan` prüft die Quelle anhand ihrer SHA-256-Prüfsumme und kontrolliert den Zielpfad erneut. Ist der Pfad inzwischen belegt, überspringt die CLI die Ausgabe. Wurde ein bei der Planung belegter Pfad frei, erstelle dafür einen neuen Plan.
+
+## Photoshop-Dateien als WebP
+
+Die App liest das von Photoshop gespeicherte, zusammengesetzte Bild in Dokumentauflösung. Ebeneneffekte, Text, Masken und die Sichtbarkeit einzelner Ebenen erscheinen so, wie sie im Gesamtbild gespeichert wurden. Die PSD-Quelldatei und ein dekodierter RGBA-Puffer dürfen jeweils bis zu 128 MiB groß sein. Für WebP gelten maximal 16.383 Pixel je Zielachse. Der Import unterstützt PSD Version 1 in RGB mit 8 Bit pro Kanal und unkomprimierten oder mit RLE/PackBits komprimierten Gesamtbilddaten. Bei PSB, CMYK, höheren Bittiefen und fehlenden Gesamtbilddaten meldet die Planung die Einschränkung. Fehlt das Gesamtbild, die Datei in Photoshop mit maximierter PSD-Kompatibilität erneut speichern.
+
+```sh
+compression-tool plan "Motive/Titel.psd" "Web/Titel.webp"
+compression-tool run "Motive/Titel.psd" "Web/Titel.webp"
+compression-tool run "Motive/Titel.psd" "Web/Titel-klein.webp" --webp-lossy 75
+```
+
+Die Standardausgabe ist verlustfrei. Sie erhält das eingelesene RGB-Farbprofil und den Transparenzkanal. An halbtransparenten Kanten rechnet der Import die weiße Photoshop-Mattierung heraus. Die Genauigkeit ergibt sich aus den im Gesamtbild gespeicherten 8-Bit-Werten. Ein als Auswahl gespeicherter Alphakanal beeinflusst die Deckkraft des Motivs nicht. Vom Photoshop-Dokument werden das Gesamtbild und das ICC-Profil in den Bildexport übernommen. Ebenen, Auswahlkanäle, EXIF und XMP verbleiben in der PSD. Eine ausdrücklich gewählte Originalkopie archiviert die vollständige PSD bytegenau.
+
+In Rezepten ohne Zielformat erhalten PSD-Quellen die Zielendung `.webp`. Größenvarianten und die WebP-Byteobergrenze stehen auch für PSD-Quellen zur Verfügung. [Lokaler Exporttest](../tests/integration/psd_cli.py) · [Adobe Photoshop File Formats Specification](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)
+
+## Audiodateien umwandeln
+
+`audio inspect` ermittelt Codec, Abtastrate, Kanäle, Dauer und Größe einer lokalen Datei. Die Endung des Zielpfads bestimmt das Ausgabeformat. Die verfügbaren Encoder meldet `compression-tool capabilities` unter `audio.profiles`. FFmpeg und FFprobe müssen über den Suchpfad erreichbar sein.
+
+```sh
+compression-tool audio inspect "Aufnahmen/Intro.wav"
+compression-tool audio run "Aufnahmen/Intro.wav" "Archiv/Intro.flac"
+compression-tool audio plan "Aufnahmen/Intro.wav" "Web/Intro.mp3" --bitrate-kbps 96 > audioplan.json
+compression-tool run --plan audioplan.json
+compression-tool audio run "Musik/Jingle.mp3" "Schnitt/Jingle.wav"
+```
+
+| Ziel | Verwendung |
+| --- | --- |
+| `.flac` | Verlustfreie Kompression für unterstützte ganzzahlige PCM-, FLAC- und ALAC-Quellen mit bis zu 24 Bit. Abtastrate und Kanalzahl bleiben erhalten. |
+| `.wav` | Unkomprimiertes PCM für die Weiterbearbeitung. Der Kern wählt das Sampleformat passend zur Quelle. |
+| `.mp3` | MP3 für Mono und Stereo. |
+| `.m4a` | AAC in einem M4A-Container. |
+| `.opus` | Opus in einem Ogg-Container mit 48 kHz Ausgabe-Abtastrate. |
+
+Für MP3, M4A und Opus kann `--bitrate-kbps` auf 64, 96, 128, 192 oder 256 gesetzt werden. Standard sind 128 kbit/s. MP3 mit 8 bis 12 kHz unterstützt aus dieser Auswahl 64 kbit/s, bei 16 bis 24 kHz bis zu 128 kbit/s. Für MP3 und AAC zeigt `output_sample_rate` die nächstgelegene unterstützte Abtastrate. Die tatsächliche Dateigröße hängt auch von Codec, Spieldauer und Container ab. FLAC und WAV verwenden keine Bitratenvorgabe.
+
+Speichere Pläne als UTF-8. `run --plan` prüft die Quelle erneut. Der Bericht weist `written`, `skipped_existing` oder `cancelled` aus. Bei Erfolg enthalten `input_bytes`, `output_bytes`, `saved_bytes` und `saved_percent` den Größenvergleich. Ein negativer Wert bei `saved_bytes` bedeutet, dass die Ausgabe größer ist. Tags, Kapitel und eingebettete Cover werden ausgelassen.
+
+## Eine OBS-Aufnahme als MP4 oder WebM exportieren
+
+Für den Videoexport braucht die CLI FFmpeg und FFprobe im Suchpfad. `compression-tool capabilities` zeigt unter `video.profiles` für jedes Profil, ob es verfügbar ist und welcher Encoder verwendet wird. Die Zielendung `.mp4` wählt H.264 mit AAC, `.webm` wählt VP9 mit Opus.
+
+Als Quellen eignen sich progressive H.264-Aufnahmen in MP4 oder MKV mit 8 Bit, 4:2:0, SDR, geraden Bildmaßen und konstanter Bildrate. Mit `video inspect` siehst du Auflösung, Laufzeit und Tonspuren. Bei OBS-MP4s liest das Werkzeug bei Bedarf fehlende Spurnamen aus der Aufnahme. Es ordnet sie über die MP4-Track-ID zu. Damit kann auch Debian 12 mit FFprobe 5.1.9 die in OBS vergebenen Namen anzeigen.
+
+Bei mehreren Tonspuren übergibst du mit `--audio-stream` den absoluten `index` der gewünschten AAC-Spur aus `audio_tracks`. Die Zahl `2` im Beispiel ist ein solcher Index. Bei genau einer Tonspur wählt die CLI sie automatisch, sofern sie unterstützt wird. Eine stumme Quelle ergibt ein stummes Video.
+
+```sh
+compression-tool video inspect "Aufnahmen/Stream.mkv"
+compression-tool video plan "Aufnahmen/Stream.mkv" "Web/Clip.webm" --audio-stream 2 --max-bytes 25000000 > videoplan.json
+compression-tool run --plan videoplan.json
+compression-tool video run "Aufnahmen/Stream.mkv" "Web/Clip.mp4" --audio-stream 2
+```
+
+Speichere Videopläne als UTF-8 ohne BOM. Beide Profile verwenden `schema_version: 1`. Das Feld `kind` gibt das gewählte Ziel als `video_mp4` oder `video_webm` an. Bestehende MP4-Pläne lassen sich weiterhin mit `run --plan` ausführen. Strg+C bricht einen laufenden Export ab. Das optionale `--max-bytes` erwartet eine positive ganze Bytezahl. 25 MB entsprechen 25.000.000 Byte. Das Limit umfasst das ganze Video, die ausgewählte Tonspur und den Container. Passt das Standardprofil bereits, wird dieser Export übernommen. Andernfalls versucht die App bis zu drei weitere vollständige Kodierungen mit geringeren Bitraten für Bild und Ton. Dauer, Bildmaße und Bildrate bleiben erhalten.
+
+Der Bericht weist `written`, `skipped_existing`, `byte_limit_unmet` oder `cancelled` aus. Bei `written` ist `output_bytes` die gemessene Dateigröße. Bei `byte_limit_unmet` bleibt das Ziel frei. `smallest_tested_bytes` nennt die kleinste geprüfte Kodierung, `max_bytes` das angeforderte Limit. Die CLI liefert dann Exitcode 1. Ein Abbruch hat den Rückgabecode 130.
+
+### Mehrere OBS-Aufnahmen exportieren
+
+Mit einem Videostapel wählst du einen Zielordner und ein Format (`mp4` oder `webm`). In `items` steht für jede Aufnahme der absolute Streamindex aus `video inspect` und auf Wunsch eine positive Byteobergrenze für die fertige Datei. Relative Pfade beziehen sich auf den Ordner der Auftragsdatei.
+
+```json
+{
+  "output_root": "Web",
+  "format": "webm",
+  "items": [
+    {"source": "Aufnahmen/Runde 1.mkv", "audio_stream_index": 2, "max_bytes": 25000000},
+    {"source": "Aufnahmen/Runde 2.mp4", "audio_stream_index": 1, "max_bytes": 10000000}
+  ]
+}
+```
+
+```sh
+compression-tool video plan --batch stapel.json > stapelplan.json
+compression-tool run --plan stapelplan.json --progress
+```
+
+Der Plan enthält für jede Aufnahme den Zielpfad und entweder den Einzelplan oder einen Planungsfehler. Die Beispielausgaben heißen `Runde 1-web.webm` und `Runde 2-web.webm`. Mit `video run --batch stapel.json` kannst du Planung und Export in einem Aufruf ausführen. `--progress` meldet Dateistatus als JSON-Zeilen auf stderr. Im Abschlussbericht stehen die Ergebnisse in der Reihenfolge von `items`. Unter `items[].report` findest du den Größenvergleich, die Tonspur und bei verfehltem Limit die kleinste getestete Ausgabe.
+
+Vorhandene Ziele werden übersprungen. Planen mehrere Aufnahmen denselben Zielnamen, nennt der Plan für jede betroffene Aufnahme den Konflikt. Auch bei einer fehlenden Tonspur oder verfehlten Bytegrenze werden die übrigen Aufnahmen verarbeitet. `partial` und `failed` ergeben Exitcode 1, ein Abbruch mit Strg+C ergibt 130. Bereits geschriebene Dateien bleiben erhalten.
 
 ## Parallelverarbeitung und RAM-Budget
 
@@ -33,7 +123,13 @@ Der Abschlussbericht enthält unter `performance.peak_active_inputs` die höchst
 
 ## JSON-Vertrag 1
 
-Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. `--help` gibt eine Textübersicht aus. Exitcode 0 bedeutet abgeschlossener Auftrag, gültiger Plan, Funktionsauskunft oder übersprungene Datei. Exitcode 1 bedeutet Eingabe-, Auftrags- oder Ausgabefehler. Exitcode 130 kennzeichnet einen abgebrochenen Stapel.
+Die Befehle liefern ihre Ergebnisse als JSON auf der Standardausgabe (`stdout`). Fehler bei der Auftragsverarbeitung enthalten eine `message`. `--help` zeigt die Befehlsübersicht als Text. Der Exitcode zeigt deinem Skript, wie der Aufruf endete.
+
+- `0` für einen gültigen Plan, eine Funktionsauskunft oder einen erfolgreichen Auftrag, auch mit regulär übersprungenen Dateien.
+- `1` für Fehler bei Eingabe, Verarbeitung oder Ausgabe, auch bei einem unerfüllten Video-Uploadlimit.
+- `130` bei Abbruch eines laufenden Stapels oder Medienexports.
+
+Die folgenden Tabellen beschreiben Bild-Einzelaufträge. Die Abschnitte zu Audio, Video und Stapelaufträgen erläutern deren eigene Antwortfelder und Statuswerte.
 
 | Ergebnis | Felder und Bedeutung |
 | --- | --- |
@@ -47,33 +143,37 @@ Alle drei Befehle liefern ein JSON-Objekt auf stdout, auch bei Auftragsfehlern. 
 | `optimized` | Der Optimierer hat eine kleinere, geprüfte Kodierung gefunden. Bei PNG prüfen `fast` und `thorough` alle Nicht-IDAT-Blöcke und die Pixel in Originalpräzision. Die optionale Palettensuche prüft die vollständigen RGBA-Werte und Metadaten. |
 | `original_copied` | Die zuvor geprüften Originalbytes wurden ausgegeben. `no_savings` steht für fehlende Ersparnis, `properties_changed` für Abweichungen am ansonsten lesbaren Optimierungsergebnis. |
 | `skipped` | `reason` nennt den Grund, etwa ein belegtes Ziel, eine größere Ausgabe oder einen zurückgehaltenen Ersatz für das Original. |
-| `converted` | Aus einem PNG entstand die angeforderte WebP-Datei. `reason` nennt `lossless_verified` oder `lossy_verified`. |
+| `converted` | Eine Datei wurde umgewandelt, beispielsweise ein PNG in WebP oder ein JPEG in ein JPEG-XL-Archiv. `reason` nennt die ausgeführte Prüfung. |
 | `reencoded` | Ein vorhandenes WebP wurde mit der gewählten verlustbehafteten Qualität neu kodiert. |
 | `metadata_processed` | Die reine Copyright-Bearbeitung hat den geplanten Wert geprüft und die Ausgabedatei geschrieben. Ob der Vermerk ergänzt, ersetzt oder übernommen wurde, steht im Plan unter `copyright.action`. |
 
 `fast` verwendet Oxipng-Stufe 1, `thorough` Stufe 4. Die Voreinstellung ist `fast`. Beide erhalten Farbtyp, Farbtiefe, Interlacing, Alpha und unsichtbare RGB-Werte. Der optimierte Kandidat wird nur verwendet, wenn er kleiner ist und die Validierung besteht. Die Ausgabe wird im Zielordner temporär geschrieben und ohne Überschreiben eines konkurrierenden Ziels veröffentlicht.
 
-Quelldatei und dekodierter Pixelpuffer sind jeweils auf 128 MiB begrenzt. Decoder und Optimierer benötigen zusätzliche Arbeitspuffer. Ein RGBA8-Bild mit 4000 × 4000 Pixeln belegt als Pixelpuffer 64.000.000 Bytes. Der Integrationstest erzeugt eine eigene Referenz dieser Größe mit transparenten, halbtransparenten und deckenden Pixeln, ICC, EXIF und Text. Animierte PNGs werden in dieser Version bei der Eingabe abgewiesen.
+Die komprimierte Quelldatei darf bis zu 128 MiB groß sein. Beim verlustfreien PNG-Export in Originalgröße richtet sich die zulässige Rastergröße nach dem RAM-Budget. Die Planung berücksichtigt dabei auch die Arbeitsdaten des Codecs. Reicht das Budget nicht, zeigt die Meldung den geschätzten Bedarf und das verfügbare Budget. Ein RGB8-Bild mit 13.000 × 6.500 Pixeln benötigt allein für die entpackten Farbwerte 253.500.000 Byte. Ein RGBA8-Bild mit 4000 × 4000 Pixeln belegt als Pixelpuffer 64.000.000 Byte. Der Integrationstest erzeugt eine eigene Referenz dieser Größe mit transparenten, halbtransparenten und deckenden Pixeln, ICC, EXIF und Text. Animierte PNGs werden in dieser Version bei der Eingabe abgewiesen.
+
+## Adaptive PNG-Optimierung
+
+`--preset adaptive` startet bei statischen PNGs mit schneller verlustfreier Kompression und wählt weitere Versuche nach den Bildeigenschaften. Eine exakte Palette ist zulässig, wenn sie alle Farb- und Alphawerte erhält, auch das RGB vollständig transparenter Pixel. In Rezepten gilt `"preset": "adaptive"` pro PNG-Ausgabe. Für eine Lieferung mit vorgeschriebenem RGBA-Farbtyp stehen `fast_rgba` und `smallest_pixel_exact_rgba` bereit.
 
 ## Kleinste pixelgleiche PNG
 
-`--preset smallest_pixel_exact` wählt für statische PNGs die kleinste **geprüfte** Variante aus der Suche. In Aufträgen und Rezepten steht derselbe Wert im Feld `preset` der jeweiligen Ausgabe. Die Originaldatei und das Ergebnis von `thorough` nehmen am Größenvergleich teil. Bei Originalmaßen und unveränderten Metadaten ist die Ausgabe dadurch höchstens so groß wie die Quelle. Bei einer Skalierung dient das für diese Zielgröße frisch berechnete Raster als Pixelreferenz.
+`--preset smallest_pixel_exact` wählt für statische PNGs die kleinste **geprüfte** Variante aus der Suche. In Aufträgen und Rezepten steht derselbe Wert im Feld `preset` der jeweiligen Ausgabe. Die Originaldatei und das Ergebnis von `thorough` nehmen am Größenvergleich teil. Die Suche vergleicht **Dateigrößen in Byte**. Bei einer Optimierung in Originalgröße bleiben Breite und Höhe gleich. Bleiben auch die Metadaten unverändert, belegt das Ergebnis höchstens so viele Byte wie die Quelle. Bei einer Skalierung dient das für diese Zielgröße frisch berechnete Raster als Pixelreferenz.
 
 Für geeignete RGB- und RGBA-Bilder mit 8 Bit sowie indizierte PNGs prüft der Kern eine exakte Palette. Bis zu 256 unterschiedliche Kombinationen von Farbe und Deckkraft passen hinein. Auch zwei unterschiedliche RGB-Werte mit Deckkraft null zählen als zwei Einträge. Die Suche vergleicht Reihenfolgen und Bittiefen der Tabelle. Eine Palette wird erst nach Rücklesen und Vergleich aller Pixel übernommen. Metadaten wie ICC, EXIF, XMP und Pixeldichte bleiben bei einer Originaloptimierung erhalten. Abhängige Angaben wie ein Paletten-Histogramm, ein empfohlener Hintergrund oder signifikante Bits binden die Kodierung an den bisherigen Farbtyp. Auch interlaced PNGs und 16-Bit-PNGs durchlaufen die Suche mit festem Farbtyp.
 
 Für ein RGBA-Master verwende `smallest_pixel_exact_rgba`. Es verlangt ein RGBA-Original oder ein vom Skalierer berechnetes RGBA-Zielbild und behält die vier Kanäle bei. Ein inkompatibler Auftrag wird schon bei der Vorschau gemeldet. Beide Modi gelten für PNG-Ausgaben. Im Ergebnis zeigt `png_output.color_type` den geschriebenen Farbtyp und `png_output.bit_depth` die tatsächlich gespeicherte Bittiefe. Bei einer Palette bezeichnet diese Zahl die Bits je Palettenindex. Die Dateigröße steht in `output_bytes`.
 
-Für denselben Farbtypvertrag mit schneller Kompression gibt es `fast_rgba`. Es nutzt dieselbe Oxipng-Stufe wie `fast`. Bei einem berechneten RGB-Ziel meldet bereits `plan` die ungeeignete Variante. Ein opakes RGBA-PNG ist zulässig. Der Bericht bestätigt den geschriebenen Farbtyp und die Bittiefe unter `png_output`. [Messwerte für RGBA-Stapel](rgba-stapel.md)
+Wenn die Ausgabe den Farbtyp RGBA behalten soll und eine kurze Laufzeit wichtig ist, wähle `fast_rgba`. Diese Einstellung nutzt dieselbe Oxipng-Stufe wie `fast`. Bei einem berechneten RGB-Ziel meldet bereits `plan` die ungeeignete Variante. Ein opakes RGBA-PNG ist zulässig. Der Bericht bestätigt den geschriebenen Farbtyp und die Bittiefe unter `png_output`. [Messwerte für RGBA-Stapel](rgba-stapel.md)
 
 Die gründlichere Suche kostet Rechenzeit. Bei bis zu 2 MiB entpackter PNG-Filterdaten probiert der Kern zusätzlich Zopfli. Bei größeren Bildern begrenzt er den Aufwand für Filter und Palettenreihenfolgen. [Mitgeliefertes Rezept für Einzeldateien, Ordner und ZIP](../examples/kleinste-pixelgleiche-png.json) · [Unabhängige Pixelprüfung](../tests/integration/png_pixel_exact_cli.py)
 
 ## Erster geprüfter Lauf
 
-Unter Windows x64 und Ubuntu x64 schrumpfte die bewusst unkomprimiert gespeicherte, synthetische RGBA-Referenz von 64.023.765 auf 73.384 Bytes. Alle 16 Millionen Pixel und der SHA-256 der Quelle stimmten überein. Der unabhängige Test prüfte auch ICC, EXIF-Orientierung und Text. Die Ersparnis von 63.950.381 Bytes gilt für dieses regelmäßige Testmuster. [Prüflauf beider Systeme](https://github.com/fxde84/Compression-Tool/actions/runs/46000362898)
+Unter Windows x64 und Ubuntu x64 schrumpfte die bewusst unkomprimiert gespeicherte, synthetische RGBA-Referenz von 64.023.765 auf 73.384 Byte. Die 16 Millionen Pixel der Ausgabe stimmten mit denen der Quelle überein. Die SHA-256-Prüfsumme der Quelldatei blieb unverändert. Der unabhängige Test prüfte auch ICC, EXIF-Orientierung und Text. Die Ersparnis von 63.950.381 Byte gilt für dieses regelmäßige Testmuster. [Prüflauf beider Systeme](https://github.com/fxde84/Compression-Tool/actions/runs/46000362898)
 
 ## Bestehende JPEGs
 
-Der JPEG-Auftrag arbeitet auf den bereits quantisierten DCT-Koeffizienten. `fast` optimiert die Huffman-Codierung und behält die sequenzielle bzw. progressive Darstellung bei. `thorough` probiert beide Darstellungen und übernimmt die kleinste geprüfte Ausgabe einschließlich Original. `jpeg_scan_mode` im Bericht nennt die tatsächlich ausgegebene Darstellung. Eine unveränderte Originalkopie hat null Bytes Ersparnis.
+Der JPEG-Auftrag arbeitet auf den bereits quantisierten DCT-Koeffizienten. `fast` optimiert die Huffman-Codierung und behält die sequenzielle bzw. progressive Darstellung bei. `thorough` probiert beide Darstellungen und übernimmt die kleinste geprüfte Ausgabe einschließlich Original. `jpeg_scan_mode` im Bericht nennt die tatsächlich ausgegebene Darstellung. Bei einer unveränderten Originalkopie beträgt die Ersparnis 0 Byte.
 
 Die Prüfung normalisiert Eingabe und Ergebnis über dieselbe Koeffiziententransformation und vergleicht deren SHA-256. Zusätzlich vergleicht sie den Farbraum, den Frame-Header einschließlich Komponenten und Sampling sowie die APP- und Kommentarsegmente bytegenau in ihrer Reihenfolge. Dazu gehören ICC, EXIF, XMP und Kommentare. Ein separater Integrationstest liest für Referenzbilder die Koeffizienten, Quantisierungstabellen und Samplingfaktoren direkt aus und vergleicht auch die dekodierten Pixel.
 
@@ -178,7 +278,7 @@ Mit `"use_input_folder": true` kann `--output` entfallen. Bei einem Ordner dient
 
 `skip_if_larger` vergleicht die fertige Ausgabe in Bytes mit der einzelnen Quelldatei. Bei einem ZIP zählt die entpackte Größe des Bildeintrags. Kleinere und gleich große Ergebnisse werden gespeichert. Für ein größeres Ergebnis meldet der Bericht `status: "skipped"`, `reason: "larger_than_original"`, die Quellgröße in `plan.input_bytes` und die Größe der verworfenen Ausgabe in `output_bytes`. Die übrigen Varianten laufen weiter. Beide Rezeptoptionen sind standardmäßig ausgeschaltet. Jede Variante kann `skip_if_larger` überschreiben. In einem Auftrag mit `--job` gehört die Einstellung direkt zur jeweiligen Ausgabe. Die Vorschau zeigt die gewählte Regel, der Export ermittelt die tatsächliche Größe. [Referenztest für Ausgabeoptionen](../tests/integration/output_options_cli.py)
 
-Dateien mit den Eingabe-Endungen PNG, JPEG, WebP, TIFF, HEIC/HEIF, JPEG XL und GIF werden rekursiv erfasst. Der Ordnerimport folgt keinen Verzeichnisverknüpfungen. Unterstützt werden unverschlüsselte ZIPs mit gespeicherten oder Deflate-komprimierten Bildern. Die Bilddateien werden direkt aus dem Archiv gelesen. Liegen alle Bilder unter einem einzigen obersten Ordner mit dem Namen des ZIPs ohne Endung, beginnt der relative Pfad darunter. Ordnerangaben im Rezept verwenden `/` zwischen den Namen.
+Dateien mit den Eingabe-Endungen PNG, JPEG, WebP, TIFF, HEIC/HEIF, JPEG XL, GIF und PSD werden rekursiv erfasst. Der Ordnerimport folgt keinen Verzeichnisverknüpfungen. Unterstützt werden unverschlüsselte ZIPs mit gespeicherten oder Deflate-komprimierten Bildern. Die Bilddateien werden direkt aus dem Archiv gelesen. Liegen alle Bilder unter einem einzigen obersten Ordner mit dem Namen des ZIPs ohne Endung, beginnt der relative Pfad darunter. Ordnerangaben im Rezept verwenden `/` zwischen den Namen.
 
 Mit `name` lässt sich der Dateiname für das ganze Rezept oder eine einzelne Ausgabe vorgeben. Die Dateiendung ergänzt die CLI automatisch. Beim Muster `{name}_{original_width}x{original_height}_{width}x{height}` wird aus `motiv.png` beispielsweise `motiv_512x384_256x192.png`. Das optionale Feld `label` je Ausgabe gibt der Variante im Rezepteditor einen Anzeigenamen, etwa `Shop-Vorschau`. Der Export verwendet für den Zielpfad weiterhin `folder` und das Dateinamensmuster.
 
@@ -214,6 +314,35 @@ Fehlt ein angefordertes Aufnahmedatum oder enthält das Foto nur ein Datum, obwo
 Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 erstellte Datei mit 12.340 Byte beispielsweise `Steg_2024-06-08_12.34kB.jpg`. Beim Einlesen eines Ordners erfasst das Programm die Dateidaten vor dem ersten Bildzugriff. Ein gespeicherter Plan hält den angezeigten Namen auch dann fest, wenn das Betriebssystem den letzten Zugriff später aktualisiert. Ein neuer Rezeptlauf liest die dann geltenden Angaben.
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
+
+### Gemeinsamer Zuschnitt für Icon-Serien
+
+Der optionale Rezeptschritt `"series_crop": {"padding": 2}` gilt für die ausgewählten, aufeinander ausgerichteten statischen PNG-Master eines Auftrags. Sie müssen in sichtbarer Ausrichtung dieselben Abmessungen haben. Die Planung bildet das kleinste Rechteck, das über alle ausgewählten Master hinweg jeden Pixel mit Alpha größer null enthält. Das gilt auch für Alpha 1 von 65.535 und für Transparenz in Paletten. Ein deckender Master belegt mit seiner gesamten Fläche den Rahmen.
+
+Alle bearbeiteten Varianten kopieren denselben Ausschnitt und erhalten auf jeder Seite den eingestellten transparenten Rand. Ein Motiv am äußeren Bildrand bekommt den vollen Rand. Die Einheit ist ein Quellpixel vor der anschließenden Skalierung. Bei `padding: 0` bleibt nur der gemeinsame Motivrahmen. Eine vollständig transparente Variante erhält denselben Rahmen und wird als leer ausgewiesen. Eine ausschließlich transparente Serie hat keinen Motivrahmen und wird bei der Planung gemeldet. Die normalen Grenzen für Rastergröße und RAM gelten auch für den Rand.
+
+Unter `resize.series_crop` zeigt die Vorschau die linke obere Ecke (`x`, `y`) und die Größe (`width`, `height`) des Motivrahmens. `padding` gibt den Rand an, `empty` kennzeichnet ein vollständig transparentes Motiv. Die Felder `output_width` und `output_height` enthalten die fertigen Maße. Die Bildauswahl bestimmt den Rahmen vor den Bedingungen der einzelnen Ausgabevarianten. Eine Variante mit `copy_original` liefert eine bytegleiche Masterkopie. Der gleiche Rezeptschritt ist in der Windows-App, über die CLI und mit MCP `plan_job` nutzbar.
+
+```powershell
+compression-tool plan --recipe examples/icon-serienzuschnitt.json --input Icons.zip --output Lieferung
+compression-tool run --recipe examples/icon-serienzuschnitt.json --input Icons.zip --output Lieferung
+```
+
+[Beispielrezept](../examples/icon-serienzuschnitt.json) · [Pixelprüfung für Ordner und ZIP](../tests/integration/series_crop.py)
+
+### Bedingungen pro Rezeptvariante
+
+Ein optionales Objekt `outputs[].when` prüft die Eigenschaften der jeweiligen Quelle vor der Ausgabeplanung. Alle eingetragenen Bedingungen müssen zutreffen. Ein Rezept ohne `when` verarbeitet weiterhin alle ausgewählten Quellen.
+
+| Feld | Bedeutung |
+|---|---|
+| `source_formats` | Eines der angegebenen Quellformate muss passen, zum Beispiel `["png", "webp"]` oder `["psd"]`. Bei PSD beziehen sich Transparenz und Mindestmaße auf das gespeicherte Gesamtbild. |
+| `transparency` | `transparent` verlangt mindestens ein tatsächlich ganz oder teilweise transparentes Pixel. `opaque` verlangt vollständig deckende Bildpunkte. Ein vorhandener Alphakanal kann vollständig deckend sein. |
+| `min_width`, `min_height` | Mindestbreite und Mindesthöhe des dargestellten Originals in Pixeln. Beide Grenzen lassen sich einzeln setzen. Ein Bild, das die Mindestmaße genau erreicht, erfüllt die Bedingung. Bei einem gedrehten Foto gelten die sichtbaren Maße. |
+
+Als Quellformat kannst du PNG, JPEG, WebP, TIFF, GIF, HEIC/HEIF, JPEG XL und PSD angeben. Bei GIF zählt Transparenz in jedem fertig zusammengesetzten Animationsbild. Die Transparenzprüfung für PNG und WebP unterstützt Einzelbilder, bei JPEG XL ganzzahliges Alpha bis 16 Bit. Ein nicht prüfbarer Bildtyp wird bei der Planung gemeldet.
+
+Im Plan stehen die ausführbaren Varianten unter `inputs[].outputs`. Für eine entfallene Variante enthält `omitted_variants` die Quelle, gegebenenfalls den ZIP-Eintrag, den nullbasierten `variant_index`, den optionalen Variantennamen und die Begründungen in `reasons`. Der Abschlussbericht übernimmt diese Einträge. Treffen für eine Quelle keine Varianten zu, entstehen für sie weder Ausgaben noch Originalaktionen. [Beispielrezept](../examples/fotos-und-transparente-icons.json)
 
 ### Verbindliche Dateigröße je JPEG- oder WebP-Ausgabe
 
@@ -307,6 +436,7 @@ Der Stapelbericht führt Ersetzen, Papierkorb und Löschen unter `original_actio
 | HEIC/HEIF | HEVC-kodierte 8-Bit-SDR-Einzelbilder, auch aus Kacheln zusammengesetzte Fotos und Bilder mit unassoziiertem Alpha. | Statische 8-Bit-Bilder mit optionalem Alpha als `.heic` oder `.heif`. Standardmäßig pixelgenau. `quality` von 0 bis 100 wählt verlustbehaftete Farbkodierung. |
 | JPEG XL | Aus einer JXL-Datei mit JPEG-Rekonstruktionsdaten lässt sich das vollständige JPEG wiederherstellen. | Verlustfreier Export als `.jxl` mit 8 oder 16 Bit je Kanal, ICC, optionalem Alpha, EXIF und XMP. |
 | GIF | Einzelbilder und Animationen mit globalen oder lokalen Paletten, transparenten Teilbildern und Interlacing. | Statische und animierte GIFs mit vollständig transparenten oder deckenden Pixeln. Die Anzeigedauer jedes Einzelbilds und die Wiederholung werden übernommen. |
+| PSD | Photoshop-Dateien mit gespeichertem Gesamtbild in RGB, 8 Bit pro Kanal. Das Gesamtbild kann in Originalgröße oder skaliert exportiert werden. | PSD dient als Quelle. Ohne ausdrückliche Formatwahl ergibt ein Rezept eine WebP-Datei. |
 | TIFF | Klassische TIFF-Dateien mit einer Seite. Graustufen und RGB mit 8 oder 16 Bit pro Kanal und optionalem unassoziiertem Alpha. Zusammenhängende Kanäle, unter anderem unkomprimiert, Deflate oder LZW. | `.tif` und `.tiff` verwenden verlustfreies Deflate. `fast` und `thorough` wählen den Kompressionsaufwand. Farbtiefe, Transparenz und eingebettete ICC-Profile bleiben erhalten. |
 
 Für einen Scan in Originalgröße genügt `compression-tool run "Scan.tif" "Scan.png"`. Sobald Quelle oder Ziel TIFF ist, verwendet auch ein Auftrag ohne `resize` die Bildkonvertierung mit 100 Prozent. Die sichtbare Ausrichtung wird in die Pixel übernommen. Wer Aufnahmedaten benötigt, kann XMP über `resize.metadata.xmp` wählen. Der Export speichert das Paket in TIFF-Tag 700. Eine vollständige EXIF-Übernahme bei TIFF ist offen. Fordert ein Auftrag sie beim Lesen von TIFF oder für vorhandene EXIF-Daten beim Schreiben von TIFF an, meldet die Vorschau die Einschränkung. Druckauflösung und anwendungsspezifische Tags werden bei der Konvertierung verworfen.
@@ -321,7 +451,7 @@ Bei PNG-zu-PNG-Skalierung bleibt die Pixeldichte aus `pHYs` samt Einheit erhalte
 
 Für die Skalierung eines 16-Bit-PNGs genügt ein gewöhnliches `resize`-Ziel mit der Endung `.png`. Der Plan erkennt die Farbtiefe automatisch. JPEG- und WebP-Ziele werden für diese Quellen bereits bei der Planung abgewiesen. PNG-Transparenzfarben (`tRNS`) werden mit allen 16 Bits verglichen und in einen Alphakanal aufgelöst. Ein transparenter Rand ergänzt bei Bedarf einen Alphakanal in derselben Farbtiefe. [PNG-Transparenzfarben](https://www.w3.org/TR/png-3/#11tRNS)
 
-Der Kern verarbeitet Quellen und Ziele nacheinander. Je Quelle entstehen alle Größen aus demselben unveränderten dekodierten Bild. Quelldatei und RGBA-Puffer für Eingabe und Ausgabe sind auf je 128 MiB begrenzt. Bei RGBA16 mit acht Bytes pro Pixel passen bis zu 16.777.216 Pixel in einen solchen Puffer, darunter 4000 × 4000. Die Achsengrenze liegt bei 65.535 Pixeln für PNG, 65.500 Pixeln für JPEG und 16.383 Pixeln für WebP-Ausgaben. Zusätzlich begrenzt der Plan die Faltungszwischenfläche auf 256 MiB und berücksichtigt dabei die Arbeitspräzision. Linearisierte Pixel, Alphagewichtung und Codecs benötigen weitere Arbeitspuffer.
+Je Quelle entstehen alle Größen aus demselben unveränderten dekodierten Bild. Quelldateien und die RGBA-Zielpuffer einer Größenänderung sind auf je 128 MiB begrenzt. Der RGBA-Eingabepuffer für eine PNG-Verkleinerung darf bei ausreichendem RAM größer sein. In einen 128-MiB-Zielpuffer passen bei RGBA16 mit acht Bytes pro Pixel bis zu 16.777.216 Pixel, darunter 4000 × 4000. Die Achsengrenze liegt bei 65.535 Pixeln für PNG, 65.500 Pixeln für JPEG und 16.383 Pixeln für WebP-Ausgaben. Zusätzlich begrenzt der Plan die Faltungszwischenfläche auf 256 MiB und berücksichtigt dabei die Arbeitspräzision. Linearisierte Pixel, Alphagewichtung und Codecs benötigen weitere Arbeitspuffer.
 
 ### HEIC-Eingabe
 
@@ -345,7 +475,7 @@ Der Plan enthält unter `resize.gif_timing.delays_cs` die Anzeigedauer jedes Bil
 
 ### JPEG XL und JPEG-Archive
 
-`run Original.jpg Archiv.jxl` archiviert ein unterstütztes 8-Bit-DCT-JPEG in Originalgröße. Vor dem Speichern rekonstruiert der Kern die JPEG-Datei im Speicher und vergleicht jedes Byte mit der Quelle. `run Archiv.jxl Original-zurueck.jpg` stellt das JPEG samt Metadaten, Kommentaren und ursprünglicher Kodierung wieder her. Der Bericht meldet `jpeg_reconstruction_verified` beziehungsweise `jpeg_reconstructed`. Auch Archive anderer Encoder lassen sich wiederherstellen, wenn sie die JPEG-Rekonstruktionsdaten enthalten.
+`compression-tool run Original.jpg Archiv.jxl` archiviert ein unterstütztes 8-Bit-DCT-JPEG in Originalgröße. Vor dem Speichern rekonstruiert der Kern die JPEG-Datei im Speicher und vergleicht jedes Byte mit der Quelle. `compression-tool run Archiv.jxl Original-zurueck.jpg` stellt das JPEG samt Metadaten, Kommentaren und ursprünglicher Kodierung wieder her. Der Bericht meldet `jpeg_reconstruction_verified` beziehungsweise `jpeg_reconstructed`. Auch Archive anderer Encoder lassen sich wiederherstellen, wenn sie die JPEG-Rekonstruktionsdaten enthalten.
 
 Ein expliziter `resize`-Abschnitt im Auftrag erzeugt auch bei 100 Prozent ein neues JPEG-XL-Bild aus Pixeln. Für andere unterstützte Quellformate genügt in Originalgröße die Zielendung `.jxl`. Der Pixelmodus prüft die dekodierten Farb- und Alphawerte einschließlich der RGB-Werte unter vollständig transparenten Pixeln. ICC wird automatisch übernommen, EXIF und XMP gemäß den Metadatenschaltern. Auch große ICC-Profile mit langen Folgen von Nullbytes bleiben bytegenau erhalten. Bei Bedarf verwendet der Export für das Profil eine weniger dichte Kodierung. Das gilt auch für JPEG-Archive. [Referenztest mit externem Decoder](../tests/integration/jxl_cli.py)
 
@@ -496,7 +626,7 @@ compression-tool plan --job auftrag.json > plan.json
 compression-tool run --plan plan.json --progress > bericht.json
 ```
 
-`--progress` gilt für `run --job` und `run --plan` mit einem Stapelplan. Auf stderr erscheint je begonnener Ausgabe eine JSON-Zeile mit `status: "started"` und danach eine mit ihrem Ergebnisstatus, etwa `resized`, `skipped` oder `error`. Jede Zeile enthält `schema_version`, den einsbasierten Ausgabeindex `index`, die Gesamtzahl der Ausgaben `total` und die absoluten Pfade `source` und `destination`. Der Abschlussbericht geht an stdout.
+Bei Bildstapeln kannst du `--progress` mit `run --job`, `run --recipe` und `run --plan` verwenden. Die Standardfehlerausgabe (`stderr`) meldet je begonnener Ausgabe eine JSON-Zeile mit `status: "started"` und danach eine mit dem Ergebnisstatus, etwa `resized`, `skipped` oder `error`. Jede Zeile enthält `schema_version`, die laufende Nummer `index` (beginnend bei 1), die Gesamtzahl `total` und die absoluten Pfade `source` und `destination`. Den Abschlussbericht erhältst du getrennt auf `stdout`, im Beispiel als `bericht.json`.
 
 Strg+C fordert den Abbruch an. Die aktive Ausgabe durchläuft noch Kodierung, Prüfung und Veröffentlichung oder meldet ihren Fehler. Sobald ausstehende Ausgaben wegen des Abbruchs entfallen, lautet der Gesamtstatus `cancelled` und der Exitcode ist 130. Jeder ausstehende Eintrag enthält seinen `plan` und `status: "cancelled"`. Abgeschlossene Einträge behalten ihren tatsächlichen Status. Wenn die letzte Ausgabe bereits läuft und alle Ziele einen Ergebnisstatus erreichen, gilt der reguläre Abschlussstatus. Erkennt `run --job` den Abbruch bereits bei der Planung, enthält der Bericht `phase: "planning"` und eine leere Liste `outputs`.
 

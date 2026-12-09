@@ -3,20 +3,47 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Compression Tool</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>FX Compress &amp; Convert</title>
     <link rel="icon" href="/src-tauri/icons/icon.png" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
     <header class="appbar">
-      <div class="brand"><img src="/src-tauri/icons/icon.png" alt="" />Compression Tool</div>
-      <button id="reset" class="reset" disabled>Neuer Auftrag</button>
+      <div class="brand" role="img" aria-label="FX Compress &amp; Convert">
+        <img class="brand-light" src="/src/assets/fx-monogramm-light.png" alt="" width="29" height="29" />
+        <img class="brand-dark" src="/src/assets/fx-monogramm-dark.png" alt="" width="29" height="29" />
+        <span>Compress &amp; Convert</span>
+      </div>
+      <div class="appbar-actions">
+        <label id="appearance-field" for="appearance">Darstellung
+          <select id="appearance">
+            <option value="system">System</option>
+            <option value="light">Hell</option>
+            <option value="dark">Dunkel</option>
+          </select>
+        </label>
+        <button id="reset" class="reset" disabled>Neuer Auftrag</button>
+      </div>
     </header>
+    <nav class="media-tabs" role="tablist" aria-label="Medienbereiche">
+      <button id="tab-images" type="button" role="tab" aria-controls="panel-images" aria-selected="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m3 17 5-5 4 4 3-3 6 6"/></svg>Bilder
+      </button>
+      <button id="tab-video" type="button" role="tab" aria-controls="panel-video" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5l-2 4m8-4-2 4m8-4-2 4"/></svg>Video
+      </button>
+      <button id="tab-audio" type="button" role="tab" aria-controls="panel-audio" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg>Audio
+      </button>
+    </nav>
     <main>
-      <div class="title"><h1>Stapelverarbeitung</h1></div>
+      <p class="media-notice" id="media-activity" role="status" hidden></p>
+      <div id="panel-images" role="tabpanel" aria-labelledby="tab-images">
+      <div class="title"><h1>Bildexport</h1></div>
       <div class="workspace">
-        <section class="card source-card" id="dropzone" aria-labelledby="settings-title">
-          <div class="card-heading"><h2 id="settings-title">Auftrag</h2></div>
+        <section class="card source-card" data-column="sources" id="dropzone" aria-labelledby="settings-title">
+          <div class="card-heading"><h2 id="settings-title">Quelldateien</h2></div>
           <fieldset id="settings" aria-labelledby="settings-title">
             <div class="choose">
               <button id="add-files">Dateien oder ZIP öffnen</button>
@@ -32,7 +59,7 @@
           <div class="drop-empty">
             <span class="folder" aria-hidden="true"></span>
             <strong>Bilder, Ordner oder ZIP hier ablegen</strong>
-            <p>Im Explorer kopierte Bilder mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
+            <p>Im Explorer kopierte Dateien mit <kbd>Strg</kbd> + <kbd>V</kbd> einfügen.</p>
           </div>
           <section id="source-list" aria-label="Quelldateien" hidden>
             <fieldset id="source-settings" aria-label="Bildauswahl">
@@ -45,6 +72,7 @@
                     <option value="jpeg">JPEG</option>
                     <option value="jxl">JPEG XL</option>
                     <option value="png">PNG</option>
+                    <option value="psd">Photoshop (PSD)</option>
                     <option value="tiff">TIFF</option>
                     <option value="webp">WebP</option>
                   </select>
@@ -66,20 +94,24 @@
             </fieldset>
           </section>
         </section>
-        <section class="card recipe-card" id="recipe-card" aria-labelledby="recipe-title">
-          <div class="card-heading"><h2 id="recipe-title">Rezeptauswahl</h2></div>
+        <section class="card recipe-card" data-column="settings" id="recipe-card" aria-labelledby="recipe-title">
+          <div class="card-heading"><h2 id="recipe-title">Bildeinstellungen</h2></div>
           <div class="recipe-scroll">
             <fieldset id="job-settings" aria-labelledby="recipe-title">
-              <label for="recipe">Vorlage</label>
-              <select id="recipe">
-                <option value="original">Originalgröße optimieren</option>
-                <option value="smallest_pixel_exact">Kleinste pixelgleiche PNG</option>
-                <option value="sizes">Vier Breiten · 256, 128, 64, 32 px</option>
-                <option value="edges">Fotokanten · 1200 px</option>
-                <option value="copyright">Copyright in Fotos eintragen</option>
-                <option value="editor">Eigener Entwurf</option>
-                <option value="custom">JSON-Datei verknüpfen</option>
+              <label for="recipe">Rezept</label>
+              <select id="recipe" aria-describedby="recipe-description">
+                <optgroup label="Mitgelieferte Rezepte">
+                  <option value="original" data-description="Versucht die Datei im Quellformat zu verkleinern. Breite und Höhe bleiben gleich.">Dateigröße optimieren · Auflösung behalten</option>
+                  <option value="webp" data-description="Speichert das Bild ohne zusätzlichen Qualitätsverlust als WebP. Breite und Höhe bleiben gleich.">In WebP umwandeln · Auflösung behalten</option>
+                  <option value="smallest_pixel_exact" data-description="Vergleicht verlustfreie Kodierungen statischer PNGs und übernimmt die kleinste geprüfte Datei. Pixelwerte und Auflösung bleiben gleich.">PNG-Dateigröße verlustfrei optimieren</option>
+                  <option value="edges" data-description="Beim ersten PNG ist die kürzere Seite höchstens 1200 Pixel lang, beim zweiten die längere. Aus einem Foto mit 2400 × 1600 Pixeln entstehen so ein PNG mit 1800 × 1200 und eines mit 1200 × 800 Pixeln. Kleinere Bilder werden nicht vergrößert.">Jedes Bild als zwei PNGs exportieren</option>
+                </optgroup>
+                <optgroup label="Eigene Rezepte">
+                  <option value="editor">Eigener Entwurf</option>
+                  <option value="custom" data-description="Liest die gewählte Rezeptdatei beim Erstellen der Vorschau erneut ein.">JSON-Datei verknüpfen</option>
+                </optgroup>
               </select>
+              <p id="recipe-description" class="hint" hidden></p>
               <div id="custom" class="input-group" hidden>
                 <input
                   id="file"
@@ -98,47 +130,64 @@
                     <button type="button" id="editor-save">Speichern unter …</button>
                   </div>
                   <p id="editor-file-status" class="hint" role="status"></p>
-                  <h3 id="editor-title">Ausgabevarianten</h3>
+                  <div class="recipe-variant-heading">
+                    <h3 id="editor-title">Ausgabevarianten</h3>
+                    <button type="button" id="editor-add">Variante hinzufügen</button>
+                  </div>
                   <div id="editor-variants"></div>
-                  <button type="button" id="editor-add">Variante hinzufügen</button>
                   <p id="editor-issue" class="hint" role="status" hidden></p>
-                  <details id="editor-advanced">
-                    <summary>Namen, Metadaten und Originale</summary>
-                    <div class="copyright-settings">
-                      <label class="editor-check"><input id="editor-copyright-enabled" type="checkbox" />Copyright-Vermerk bearbeiten</label>
-                      <div id="editor-copyright-fields" hidden>
-                        <div class="editor-fields">
-                          <label>Copyright-Vermerk<textarea id="editor-copyright-value" rows="2" placeholder="© Name"></textarea></label>
-                          <label>Vorhandene Vermerke<select id="editor-copyright-mode">
-                            <option value="fill_missing">Beibehalten, nur fehlende ergänzen</option>
-                            <option value="replace">Durch neuen Vermerk ersetzen</option>
-                          </select></label>
-                        </div>
-                        <p class="hint">Für bearbeitete JPEG-, statische PNG- und statische WebP-Ausgaben. Zur reinen Metadatenbearbeitung „Wie Quelle“ und „Originalgröße“ wählen und die Qualität leer lassen.</p>
+                  <details id="editor-advanced" class="image-option">
+                    <summary>Weitere Rezeptoptionen</summary>
+                    <fieldset class="editor-option-group">
+                      <legend>Dateinamen und Ordner</legend>
+                      <div class="editor-fields editor-global">
+                        <label>Standard-Dateiname<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
+                        <select id="name-token" aria-label="Namensbaustein einfügen"></select>
+                        <label id="editor-batch-label" hidden>Stapeltitel (optional)<input id="editor-batch-title" /></label>
+                        <label class="editor-check"><input type="checkbox" id="editor-preserve" />Unterordner der Quellen erhalten</label>
+                        <label class="editor-check"><input type="checkbox" id="editor-use-input-folder" />Eingabeordner als Standardziel verwenden</label>
                       </div>
-                    </div>
-                    <div class="editor-fields editor-global">
-                      <label>Standard-Dateiname<input id="editor-name" placeholder="{name}" spellcheck="false" /></label>
-                      <select id="name-token" aria-label="Namensbaustein einfügen"></select>
-                      <label id="editor-batch-label" hidden>Stapeltitel (optional)<input id="editor-batch-title" /></label>
-                      <label class="editor-check"><input type="checkbox" id="editor-preserve" />Unterordner der Quellen erhalten</label>
-                      <label class="editor-check"><input type="checkbox" id="editor-use-input-folder" />Eingabeordner als Standardziel verwenden</label>
-                      <label class="editor-check"><input type="checkbox" id="editor-skip-if-larger" />Ausgaben größer als die Quelldatei überspringen</label>
-                      <label>Originaldateien nach dem Export<select id="editor-original-action" aria-describedby="editor-original-hint">
-                        <option value="keep">Behalten</option>
-                        <option value="replace">Durch eine Ausgabe ersetzen</option>
-                        <option value="trash">In den Papierkorb verschieben</option>
-                        <option value="delete">Dauerhaft löschen</option>
-                      </select></label>
-                    </div>
-                    <p id="editor-original-hint" class="hint" hidden>
-                      <span id="editor-replace-hint" hidden>Zum Ersetzen muss genau eine Variante denselben Zielpfad wie das Original haben.</span>
-                      Die Aktion erfolgt pro Original, sobald alle zugehörigen Ausgaben erfolgreich geprüft sind. Bei ZIP-Quellen ist nur „Behalten“ möglich.
-                    </p>
+                    </fieldset>
+                    <fieldset class="editor-option-group">
+                      <legend>Zuschnitt und Metadaten</legend>
+                      <div class="editor-fields editor-series-crop">
+                        <label class="editor-check"><input type="checkbox" id="editor-series-crop" />Gemeinsamer Zuschnitt für Icon-Serien</label>
+                        <label id="editor-series-padding-field" hidden>Rand je Seite (Quellpixel)<input type="number" id="editor-series-padding" required min="0" max="32767" step="1" value="0" /></label>
+                      </div>
+                      <div class="copyright-settings">
+                        <label class="editor-check"><input id="editor-copyright-enabled" type="checkbox" />Copyright-Vermerk bearbeiten</label>
+                        <div id="editor-copyright-fields" hidden>
+                          <div class="editor-fields">
+                            <label>Copyright-Vermerk<textarea id="editor-copyright-value" rows="2" placeholder="© Name"></textarea></label>
+                            <label>Vorhandene Vermerke<select id="editor-copyright-mode">
+                              <option value="fill_missing">Beibehalten, nur fehlende ergänzen</option>
+                              <option value="replace">Durch neuen Vermerk ersetzen</option>
+                            </select></label>
+                          </div>
+                          <p class="hint">Gilt für JPEGs sowie für statische PNGs und WebP-Bilder. Möchtest du nur den Vermerk ändern, wähle „Wie Quelle“ und „Originalgröße“ und lass das Feld „Qualität“ leer.</p>
+                        </div>
+                      </div>
+                    </fieldset>
+                    <fieldset class="editor-option-group">
+                      <legend>Ausgaben und Originale</legend>
+                      <div class="editor-fields editor-global">
+                        <label class="editor-check"><input type="checkbox" id="editor-skip-if-larger" />Ausgaben größer als die Quelldatei überspringen</label>
+                        <label>Originaldateien nach dem Export<select id="editor-original-action" aria-describedby="editor-original-hint">
+                          <option value="keep">Behalten</option>
+                          <option value="replace">Durch eine Ausgabe ersetzen</option>
+                          <option value="trash">In den Papierkorb verschieben</option>
+                          <option value="delete">Dauerhaft löschen</option>
+                        </select></label>
+                      </div>
+                      <p id="editor-original-hint" class="hint" hidden>
+                        <span id="editor-replace-hint" hidden>Zum Ersetzen muss genau eine Variante denselben Zielpfad wie das Original haben.</span>
+                        Die Aktion erfolgt pro Original, sobald alle zugehörigen Ausgaben erfolgreich geprüft sind. Bei ZIP-Quellen ist nur „Behalten“ möglich.
+                      </p>
+                    </fieldset>
                   </details>
                 </fieldset>
               </section>
-              <details id="completion-options">
+              <details id="completion-options" class="image-option">
                 <summary>Nach dem Export<span id="completion-selection">Keine Aktion</span></summary>
                 <p class="hint">Die Auswahl gilt einmal, wenn alle Ausgaben erfolgreich geschrieben wurden.</p>
                 <label class="completion-check"><input id="completion-sound" type="checkbox" />Abschlusston abspielen</label>
@@ -151,6 +200,24 @@
                   <option value="shutdown">PC herunterfahren</option>
                 </select>
                 <p id="completion-end-hint" class="hint" hidden></p>
+              </details>
+              <details id="delivery-options" class="image-option">
+                <summary>Lieferprüfung</summary>
+                <label class="completion-check"><input id="delivery-save" type="checkbox" />Prüfliste beim Export speichern</label>
+                <button type="button" id="delivery-check" aria-haspopup="dialog" aria-controls="delivery-review" disabled>Lieferung prüfen</button>
+              </details>
+              <details id="performance-options" class="image-option">
+                <summary>Leistung und Arbeitsspeicher</summary>
+                <div class="resource-fields">
+                  <div>
+                    <label for="thread-limit">Maximale Threads</label>
+                    <input id="thread-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
+                  </div>
+                  <div>
+                    <label for="ram-limit">RAM-Budget (MiB)</label>
+                    <input id="ram-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
+                  </div>
+                </div>
               </details>
             </fieldset>
           </div>
@@ -169,24 +236,11 @@
               <p class="hint" id="output-hint">
                 Standardziel ist „Export“ bei der Quelle.
               </p>
-              <details id="performance-options">
-                <summary>Leistung und Arbeitsspeicher</summary>
-                <div class="resource-fields">
-                  <div>
-                    <label for="thread-limit">Maximale Threads</label>
-                    <input id="thread-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
-                  </div>
-                  <div>
-                    <label for="ram-limit">RAM-Budget (MiB)</label>
-                    <input id="ram-limit" type="number" min="1" max="9007199254740991" step="1" placeholder="Automatisch" />
-                  </div>
-                </div>
-              </details>
             </fieldset>
             <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
           </div>
         </section>
-        <section class="card results" aria-labelledby="view-title">
+        <section class="card results" data-column="results" aria-labelledby="view-title">
           <div class="result-head">
             <h2 id="view-title">Exportvorschau</h2>
             <span id="count"></span>
@@ -194,11 +248,14 @@
           <div class="result-body">
             <p id="base" hidden></p>
             <p id="performance-preview" hidden></p>
+            <p id="series-crop-preview" class="hint" hidden></p>
             <div id="size-estimate" hidden>
               <button type="button" id="estimate">Dateigröße schätzen</button>
               <p id="estimate-result" role="status"></p>
             </div>
             <div id="notice" role="status" aria-live="polite" hidden></div>
+            <button type="button" id="proof-open" aria-haspopup="dialog" aria-controls="proof-sheet" hidden>Prüfbogen öffnen</button>
+            <p id="delivery-saved" role="status" hidden></p>
             <div id="completion-result" hidden>
               <p id="completion-status" role="status" hidden></p>
               <p id="report-location" hidden>Gespeicherter Abschlussbericht · <span id="report-path"></span></p>
@@ -214,12 +271,16 @@
                 <div><dt>Differenz</dt><dd id="total-change"></dd></div>
               </dl>
             </section>
+            <p id="preview-loading" class="preview-loading" role="status" hidden>Vorschau wird berechnet …</p>
             <div id="empty">
-              <div class="sheets" aria-hidden="true"><i></i><b></b></div>
               <h3>Keine Vorschau erstellt</h3>
               <p>Hier erscheinen die Ausgaben mit Dateinamen, Zielordnern und Bildmaßen.</p>
             </div>
             <div class="scroll" id="content" hidden>
+              <details id="omitted-variants" hidden>
+                <summary></summary>
+                <ul id="omitted-rows"></ul>
+              </details>
               <table>
                 <thead>
                   <tr>
@@ -247,6 +308,7 @@
           </footer>
         </section>
       </div>
+      </div>
       <template id="variant-template">
         <section class="editor-variant">
           <div class="variant-head">
@@ -258,10 +320,10 @@
           </div>
           <div class="variant-body">
             <div class="editor-fields">
-              <label class="variant-label-field">Variantenname<input class="variant-label" /></label>
-              <label class="variant-action-label">Ausgabe<select class="variant-action">
-                <option value="process">Bild verarbeiten</option>
-                <option value="copy_original">Original bytegleich mitliefern</option>
+              <label>Ausgabeformat<select class="variant-format">
+                <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
+                <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
+                <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
               </select></label>
               <label>Größenmodus<select class="variant-mode">
                 <option value="original">Originalgröße</option><option value="width">Breite</option>
@@ -278,42 +340,337 @@
               </select></label>
             </div>
             <details class="variant-options">
-              <summary>Dateiname, Ordner und Format</summary>
+              <summary>Weitere Variantenoptionen</summary>
+              <fieldset class="editor-option-group variant-encoding">
+                <legend>Komprimierung und Skalierung</legend>
+                <div class="editor-fields">
+                  <label>Komprimierung<select class="variant-preset">
+                    <option value="fast">Schnell</option>
+                    <option value="thorough">Gründlich</option>
+                  </select></label>
+                  <label>Skalierungsfilter<select class="variant-filter"></select></label>
+                  <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
+                  <label>Dateigrößenlimit (Byte)<input class="variant-max-bytes" type="number" min="1" max="9007199254740991" step="1" placeholder="Ohne Limit" /></label>
+                  <label hidden>Mindestqualität<input class="variant-min-quality" type="number" min="0" max="100" step="1" /></label>
+                  <label><span class="variant-quality-caption help-caption">Qualität (verlustbehaftet)</span><input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
+                  <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
+                    <option value="">Rezeptregel übernehmen</option>
+                    <option value="true">Überspringen</option>
+                    <option value="false">Trotzdem ausgeben</option>
+                  </select></label>
+                </div>
+              </fieldset>
+              <fieldset class="editor-option-group">
+                <legend>Variante und Ablage</legend>
+                <div class="editor-fields">
+                  <label class="variant-label-field">Variantenname<input class="variant-label" /></label>
+                  <label class="variant-action-label">Ausgabe<select class="variant-action">
+                    <option value="process">Bild verarbeiten</option>
+                    <option value="copy_original">Original bytegleich mitliefern</option>
+                  </select></label>
+                  <label>Dateiname der Variante<input class="variant-name" spellcheck="false" /></label>
+                  <select class="variant-name-token" aria-label="Namensbaustein für diese Variante einfügen"></select>
+                  <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
+                </div>
+              </fieldset>
+            </details>
+            <details class="variant-conditions">
+              <summary>Bedingungen für das Quellbild<span class="variant-conditions-summary"></span></summary>
               <div class="editor-fields">
-                <label>Dateiname der Variante<input class="variant-name" spellcheck="false" /></label>
-                <select class="variant-name-token" aria-label="Namensbaustein für diese Variante einfügen"></select>
-                <label>Zielunterordner<input class="variant-folder" placeholder="Direkt im Zielordner" spellcheck="false" /></label>
-                <label>Ausgabeformat<select class="variant-format">
-                  <option value="">Wie Quelle</option><option value="png">PNG</option><option value="jpg">JPEG</option>
-                  <option value="webp">WebP</option><option value="tiff">TIFF</option><option value="gif">GIF</option>
-                  <option value="avif">AVIF</option><option value="heic">HEIC</option><option value="jxl">JPEG XL</option>
+                <div class="condition-formats" role="group" aria-label="Quellformate">
+                  <span class="condition-formats-title">Quellformate · leer für alle</span>
+                  <div class="condition-format-choices"></div>
+                </div>
+                <label>Transparenz<select class="variant-transparency">
+                  <option value="">Alle Bilder</option>
+                  <option value="transparent">Mit transparenten Pixeln</option>
+                  <option value="opaque">Vollständig deckend</option>
                 </select></label>
-                <label>Komprimierung<select class="variant-preset">
-                  <option value="fast">Schnell</option>
-                  <option value="thorough">Gründlich</option>
-                </select></label>
-                <label>Skalierungsfilter<select class="variant-filter"></select></label>
-                <label class="editor-check"><input class="variant-upscale" type="checkbox" />Hochskalieren erlauben</label>
-                <label>Dateigrößenlimit (Byte)<input class="variant-max-bytes" type="number" min="1" max="9007199254740991" step="1" placeholder="Ohne Limit" /></label>
-                <label hidden>Mindestqualität<input class="variant-min-quality" type="number" min="0" max="100" step="1" /></label>
-                <label><span class="variant-quality-caption help-caption">Qualität (verlustbehaftet)</span><input class="variant-quality" type="number" min="0" max="100" step="1" /></label>
-                <label>Ausgabe größer als die Quelldatei<select class="variant-skip-if-larger">
-                  <option value="">Rezeptregel übernehmen</option>
-                  <option value="true">Überspringen</option>
-                  <option value="false">Trotzdem ausgeben</option>
-                </select></label>
+                <label>Mindestbreite (px)<input class="variant-min-width" type="number" min="1" max="4294967295" step="1" placeholder="Beliebig" /></label>
+                <label>Mindesthöhe (px)<input class="variant-min-height" type="number" min="1" max="4294967295" step="1" placeholder="Beliebig" /></label>
               </div>
             </details>
             <p class="variant-hint hint" hidden></p>
           </div>
         </section>
       </template>
+      <section id="panel-video" role="tabpanel" aria-labelledby="tab-video" hidden>
+        <div class="title"><h1>Videoexport</h1></div>
+        <div class="workspace">
+          <section class="card media-card" data-column="sources">
+            <div class="card-heading"><h2>Quelldateien</h2></div>
+            <div class="media-card-body">
+              <button type="button" id="video-add-files">Aufnahmen hinzufügen</button>
+              <div id="video-empty" class="media-empty" data-media-view="empty">
+                <div class="drop-empty"><span class="folder" aria-hidden="true"></span>
+                  <strong>Aufnahmen hier ablegen</strong>
+                  <p>MP4- oder MKV-Dateien für den Export als MP4 oder WebM auswählen.</p>
+                </div>
+              </div>
+              <div data-media-view="single">
+                <h3 id="video-name"></h3>
+                <p id="video-info" class="video-note"></p>
+              </div>
+              <div data-media-view="batch">
+                <ul id="video-batch-rows" aria-label="Videoquellen"></ul>
+              </div>
+            </div>
+          </section>
+          <section class="card media-card" data-column="settings">
+            <div class="card-heading"><h2 id="video-title">Videoeinstellungen</h2></div>
+            <div class="media-card-body media-settings-body">
+              <p class="video-note" data-media-view="empty">Wähle eine Aufnahme für die Videoeinstellungen.</p>
+              <div id="video-export" class="media-editor" hidden>
+                <fieldset id="video-settings" class="media-options" aria-labelledby="video-title" hidden>
+                  <section class="media-option-group">
+                    <h3><label for="video-profile">Ausgabeformat</label></h3>
+                    <select id="video-profile">
+                      <option value="mp4">MP4 · H.264 / AAC</option>
+                      <option value="webm">WebM · VP9 / Opus</option>
+                    </select>
+                    <details class="media-format-details">
+                      <summary>Formatdetails</summary>
+                      <p class="video-note" id="video-format"></p>
+                    </details>
+                  </section>
+                  <section class="media-option-group">
+                    <h3><label for="video-track">Tonspur</label></h3>
+                    <select id="video-track" aria-describedby="video-omitted"></select>
+                    <p id="video-omitted" class="video-note" hidden></p>
+                  </section>
+                  <section class="media-option-group">
+                    <h3><label for="video-max-mb">Uploadlimit in MB</label></h3>
+                    <input id="video-max-mb" type="text" inputmode="decimal" autocomplete="off"
+                      placeholder="Ohne Limit" aria-describedby="video-limit-hint" />
+                    <p class="video-note" id="video-limit-hint">Das Limit gilt für die fertige Datei mit Bild und Ton. 1 MB entspricht 1.000.000 Byte. Der Export kann mehrere Versuche brauchen.</p>
+                  </section>
+                </fieldset>
+                <fieldset id="video-destination-settings" class="media-destination">
+                  <label id="video-destination-label" for="video-destination">MP4-Zieldatei</label>
+                  <div class="input-group">
+                    <input id="video-destination" spellcheck="false" autocomplete="off" />
+                    <button id="video-browse-output">Wählen …</button>
+                  </div>
+                </fieldset>
+              </div>
+              <div id="video-batch" class="media-editor" hidden>
+                <fieldset id="video-batch-settings" class="media-options" aria-label="Stapeleinstellungen">
+                  <section class="media-option-group">
+                    <h3>Für alle Aufnahmen</h3>
+                    <label for="video-batch-profile">Ausgabeformat</label>
+                    <select id="video-batch-profile">
+                      <option value="mp4">MP4 · H.264 / AAC</option>
+                      <option value="webm">WebM · VP9 / Opus</option>
+                    </select>
+                    <details class="common-limit media-format-details">
+                      <summary>Gemeinsames Uploadlimit</summary>
+                      <label for="video-batch-limit">Uploadlimit in MB</label>
+                      <div class="input-group batch-limit-all">
+                        <input id="video-batch-limit" aria-describedby="video-batch-limit-hint video-batch-limit-error" inputmode="decimal" placeholder="Ohne Limit" autocomplete="off" />
+                        <button id="video-batch-apply-limit">Für alle übernehmen</button>
+                      </div>
+                      <p id="video-batch-limit-error" class="batch-result" data-error hidden>Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.</p>
+                      <p id="video-batch-limit-hint" class="video-note">Das Limit gilt für jede einzelne Datei. 1 MB entspricht 1.000.000 Byte. Unter „Je Aufnahme“ kannst du es einzeln ändern.</p>
+                    </details>
+                  </section>
+                  <section class="media-option-group">
+                    <h3>Je Aufnahme</h3>
+                    <label for="video-batch-edit-row">Aufnahme auswählen</label>
+                    <select id="video-batch-edit-row"></select>
+                    <div id="video-batch-editor"></div>
+                  </section>
+                </fieldset>
+                <fieldset id="video-batch-destination-settings" class="media-destination">
+                  <label for="video-batch-output">Gemeinsamer Zielordner</label>
+                  <div class="input-group">
+                    <input id="video-batch-output" spellcheck="false" autocomplete="off" />
+                    <button id="video-batch-browse">Wählen …</button>
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+          </section>
+          <section class="card media-card" data-column="results">
+            <div class="card-heading"><h2>Exportvorschau und Ergebnisse</h2></div>
+            <div class="media-card-body">
+              <p id="video-input-notice" class="media-notice" role="status" hidden></p>
+              <p class="video-note" data-media-view="empty">Keine Vorschau erstellt.</p>
+              <div data-media-view="single">
+                <dl id="video-sizes" hidden>
+                  <div><dt>Original</dt><dd id="video-before"></dd></div>
+                  <div><dt id="video-output-label">MP4-Export</dt><dd id="video-after"></dd></div>
+                  <div><dt>Differenz</dt><dd id="video-difference"></dd></div>
+                </dl>
+                <p id="video-status" role="status"></p>
+                <progress id="video-progress" aria-label="Video wird verarbeitet" hidden></progress>
+                <div class="media-actions">
+                  <button id="video-cancel" hidden>Abbrechen</button>
+                  <button id="video-action" class="primary" disabled>Export prüfen</button>
+                </div>
+              </div>
+              <div data-media-view="batch">
+                <ul id="video-batch-results" aria-label="Exportvorschau und Ergebnisse je Aufnahme"></ul>
+                <p id="video-batch-status" role="status"></p>
+                <progress id="video-batch-progress" aria-label="Fortschritt im Stapel" hidden></progress>
+                <div class="media-actions">
+                  <button id="video-batch-cancel" hidden>Abbrechen</button>
+                  <button id="video-batch-action" class="primary" disabled>Stapel prüfen</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section id="panel-audio" role="tabpanel" aria-labelledby="tab-audio" hidden>
+        <div class="title"><h1>Audioexport</h1></div>
+        <div class="workspace">
+          <section class="card media-card" data-column="sources">
+            <div class="card-heading"><h2>Quelldateien</h2></div>
+            <div class="media-card-body">
+              <button type="button" id="audio-add-files">Audiodateien hinzufügen</button>
+              <div id="audio-empty" class="media-empty" data-media-view="empty">
+                <div class="drop-empty"><span class="folder" aria-hidden="true"></span>
+                  <strong>Audiodateien hier ablegen</strong>
+                  <p>WAV, FLAC, MP3, M4A, Opus oder Ogg auswählen.</p>
+                </div>
+              </div>
+              <div data-media-view="audio">
+                <ul id="audio-rows" aria-label="Audioquellen"></ul>
+              </div>
+            </div>
+          </section>
+          <section class="card media-card" data-column="settings">
+            <div class="card-heading"><h2 id="audio-title">Audioeinstellungen</h2></div>
+            <div class="media-card-body media-settings-body">
+              <p class="video-note" data-media-view="empty">Wähle eine Audiodatei für die Audioeinstellungen.</p>
+              <div id="audio-export" class="media-editor" hidden>
+                <fieldset id="audio-settings" class="media-options" aria-labelledby="audio-title">
+                  <section class="media-option-group">
+                    <h3><label for="audio-profile">Ausgabeformat</label></h3>
+                    <select id="audio-profile">
+                      <option value="" disabled>Format wählen …</option>
+                      <option value="flac">FLAC · verlustfrei komprimieren</option>
+                      <option value="mp3">MP3 · verlustbehaftet</option>
+                      <option value="m4a">M4A (AAC) · verlustbehaftet</option>
+                      <option value="opus">Opus · verlustbehaftet</option>
+                      <option value="wav">WAV (PCM) · unkomprimiert</option>
+                    </select>
+                    <details class="media-format-details" id="audio-format-details" hidden>
+                      <summary>Formatdetails</summary>
+                      <p id="audio-format" class="video-note"></p>
+                    </details>
+                  </section>
+                  <section class="media-option-group" id="audio-bitrate-field" hidden>
+                    <h3><label for="audio-bitrate">Zielbitrate</label></h3>
+                    <select id="audio-bitrate">
+                      <option value="64">64 kbit/s</option>
+                      <option value="96">96 kbit/s</option>
+                      <option value="128" selected>128 kbit/s</option>
+                      <option value="192">192 kbit/s</option>
+                      <option value="256">256 kbit/s</option>
+                    </select>
+                  </section>
+                </fieldset>
+                <fieldset id="audio-destination-settings" class="media-destination">
+                  <label id="audio-destination-label" for="audio-destination">Zieldatei</label>
+                  <div class="input-group">
+                    <input id="audio-destination" spellcheck="false" autocomplete="off" />
+                    <button id="audio-browse-output">Wählen …</button>
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+          </section>
+          <section class="card media-card" data-column="results">
+            <div class="card-heading"><h2>Exportvorschau und Ergebnisse</h2></div>
+            <div class="media-card-body">
+              <p id="audio-input-notice" class="media-notice" role="status" hidden></p>
+              <p class="video-note" data-media-view="empty">Keine Vorschau erstellt.</p>
+              <div data-media-view="audio">
+                <ul id="audio-results" aria-label="Exportvorschau und Ergebnisse je Audiodatei"></ul>
+                <p id="audio-status" role="status"></p>
+                <progress id="audio-progress" aria-label="Audio wird verarbeitet" hidden></progress>
+                <div class="media-actions">
+                  <button id="audio-cancel" hidden>Abbrechen</button>
+                  <button id="audio-action" class="primary" disabled>Export prüfen</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
       <details class="diagnostics">
         <summary>Protokoll</summary>
-        <p id="log-path" aria-live="polite">Protokollpfad wird geladen …</p>
-        <button id="open-log" disabled>Protokollordner öffnen</button>
+        <div class="diagnostics-content">
+          <p id="log-path" aria-live="polite">Protokollpfad wird geladen …</p>
+          <button id="open-log" disabled>Protokollordner öffnen</button>
+        </div>
       </details>
     </main>
+    <template id="video-batch-row">
+      <li>
+        <label class="batch-heading"><input type="checkbox" class="batch-include" checked /><strong class="batch-name"></strong></label>
+        <p class="video-note batch-source"></p>
+        <div class="batch-controls" role="group">
+          <label>Tonspur <select class="batch-track"></select></label>
+          <label>Uploadlimit in MB <input class="batch-limit" inputmode="decimal" placeholder="Ohne Limit" autocomplete="off" /></label>
+        </div>
+      </li>
+    </template>
+    <template id="video-batch-result-row">
+      <li>
+        <strong class="batch-result-name"></strong>
+        <p class="batch-destination video-note"></p>
+        <p class="batch-result"></p>
+      </li>
+    </template>
+    <dialog id="delivery-review" aria-labelledby="delivery-title">
+      <header class="compare-heading">
+        <h2 id="delivery-title">Lieferprüfung und Reparaturplan</h2>
+        <button id="delivery-close" autofocus>Schließen</button>
+      </header>
+      <div class="delivery-content">
+        <p id="delivery-path"></p>
+        <table id="delivery-table" aria-label="Reparaturplan" hidden>
+          <thead><tr><th scope="col">Zieldatei</th><th scope="col">Prüfergebnis</th><th scope="col">Aktion</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <footer>
+        <p id="delivery-summary" role="status"></p>
+        <button id="delivery-cancel" hidden>Reparatur abbrechen</button>
+        <button id="delivery-repair" class="primary" hidden>Dateien neu erzeugen</button>
+      </footer>
+    </dialog>
+    <dialog id="proof-sheet" aria-labelledby="proof-title">
+      <header class="compare-heading">
+        <h2 id="proof-title">Prüfbogen</h2>
+        <button id="proof-close" autofocus>Schließen</button>
+      </header>
+      <div class="proof-toolbar">
+        <label for="proof-variant">Rezeptvariante
+          <select id="proof-variant"><option value="">Alle Varianten</option></select>
+        </label>
+        <label for="proof-filter">Status
+          <select id="proof-filter">
+            <option value="all">Alle Einträge</option>
+            <option value="omitted">Bewusst ausgelassen</option>
+            <option value="missing">Fehlende Dateien</option>
+          </select>
+        </label>
+        <label for="proof-background">Hintergrund
+          <select id="proof-background"><option value="light">Hell</option><option value="dark">Dunkel</option></select>
+        </label>
+        <span title="Ein Bildpixel entspricht einem Bildschirmpixel.">1:1</span>
+        <button id="proof-refresh">Dateien erneut prüfen</button>
+      </div>
+      <p id="proof-message" role="status" hidden></p>
+      <div id="proof-grid" data-background="light" aria-busy="false"></div>
+      <nav class="proof-pages" aria-label="Prüfbogenseiten">
+        <button id="proof-prev">Zurück</button><span id="proof-page" role="status"></span><button id="proof-next">Weiter</button>
+        <button id="proof-back" hidden>Zur Seitenübersicht</button>
+      </nav>
+    </dialog>
     <dialog id="image-comparison" aria-labelledby="compare-title" aria-describedby="compare-scale-note">
       <header class="compare-heading">
         <h2 id="compare-title">Vorher / Nachher</h2>
@@ -353,7 +710,7 @@
         </figure>
         <figure>
           <figcaption>
-            <strong id="compare-after-label">Export</strong><span id="compare-after-size"></span>
+            <strong id="compare-after-label">Export</strong><span id="compare-after-size" aria-live="polite"></span>
             <span id="compare-after-name" class="compare-name"></span>
             <span class="compare-bytes"><span id="compare-after-bytes"></span><span id="compare-difference"></span></span>
           </figcaption>

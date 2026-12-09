@@ -1,10 +1,10 @@
 # Technikempfehlung und Ordnerplan
 
-Stand 27. November 2026 · Technikwahl freigegeben
+Technikentscheidung vom 27. November 2026. Die damalige Begründung und der erste Codec-Versuch sind hier dokumentiert. Die Ordnerübersicht beschreibt den Stand von Version 0.1.0.
 
 ## Empfehlung
 
-Der Projektinhaber hat Rust für Bildverarbeitung, Aufträge, CLI und lokalen MCP-Server sowie Tauri 2 mit TypeScript für die Desktop-Oberfläche freigegeben. Ausschlaggebend ist der direkte Einsatz von Oxipng als Rust-Bibliothek für die verlustfreie PNG-Optimierung. Bestehende JPEGs und WebP mit exakter Transparenz brauchen spezialisierte Codec-Pfade in beiden Entwürfen.
+Für den Bildkern, die Kommandozeile (CLI) und den lokalen MCP-Server fiel die Wahl auf Rust. Die Windows-Oberfläche nutzt Tauri 2 und TypeScript. Ausschlaggebend war, dass der Rust-Kern Oxipng direkt für die verlustfreie PNG-Optimierung einsetzen kann. Beide untersuchten Ansätze benötigen für die JPEG-Optimierung und den exakten Erhalt transparenter WebP-Pixel spezialisierte Bibliotheken.
 
 | Kriterium | Rust mit Tauri 2 | C#/.NET mit Avalonia |
 | --- | --- | --- |
@@ -39,13 +39,13 @@ Unter Windows x64 durchlief dasselbe erzeugte 3 × 2 RGBA-PNG zwei Kodierungen m
 | Alphakanal und Abmessungen | identisch | identisch |
 | ICC-Profil und EXIF-Orientierung 6 | erhalten | erhalten |
 
-Der WebP-Referenztest ist auf Windows und Ubuntu erfolgreich durchgelaufen. Der Bildkern verwendet Oxipng, die Transformation von libjpeg-turbo und libwebp für WebP-Einzelbilder. Der WebP-Auftrag übernimmt ICC, EXIF und XMP und vergleicht nach dem Kodieren die dekodierten Kanäle entsprechend dem gewählten Modus. Die ausführbare CLI benötigt dafür keine separaten Codec-Programme. Stapelmessungen und Desktop-Installation folgen. [WebP-Versuch](https://github.com/fxde84/Compression-Tool/actions/runs/45997846185) · [CLI und Qualitätsprüfungen](cli.md)
+Der WebP-Referenztest ist auf Windows und Ubuntu erfolgreich durchgelaufen. Der Bildkern verwendet Oxipng, die Transformation von libjpeg-turbo und libwebp für WebP-Einzelbilder. Der WebP-Auftrag übernimmt ICC, EXIF und XMP und vergleicht nach dem Kodieren die dekodierten Kanäle entsprechend dem gewählten Modus. Die ausführbare CLI benötigt dafür keine separaten Codec-Programme. Die Stapelmessungen und der Start der Windows-App sind inzwischen dokumentiert. [Stapelmessungen](leistung-stapel.md) · [Windows-App starten](handbuch.md#windows-oberfläche-starten) · [WebP-Versuch](https://github.com/fxde84/Compression-Tool/actions/runs/45997846185) · [CLI und Qualitätsprüfungen](cli.md)
 
-[Testcode](../tests/codec/test_webp_exact.py) · [Wiederholung](../README.md) · [Pillow-WebP-Optionen](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#webp)
+[Testcode](../tests/codec/test_webp_exact.py) · [Wiederholung](handbuch.md#lokal-testen) · [Pillow-WebP-Optionen](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#webp)
 
-## Geplante Ordnerstruktur
+## Ordnerstruktur der Version 0.1.0
 
-Die Pfade sind relativ zur Projektwurzel. Der erste ausführbare PNG-Auftrag liegt in `crates/core/` und `apps/cli/`. Die unabhängige Prüfung des Auftrags liegt in `tests/integration/`.
+Alle Pfade beziehen sich auf die Projektwurzel.
 
 | Pfad | Verantwortung |
 | --- | --- |
@@ -53,11 +53,11 @@ Die Pfade sind relativ zur Projektwurzel. Der erste ausführbare PNG-Auftrag lie
 | `apps/desktop/` | Tauri-Projekt mit TypeScript-Oberfläche und Rust-Anbindung in `src-tauri/`. Dateiauswahl, Rezepteditor, Vorschau, Fortschritt und Ergebnisansicht. Der Rust-Teil ruft den Kern direkt auf. |
 | `apps/cli/` | Eigenständiges Konsolenprogramm. Übersetzt Befehle und versioniertes JSON in Kernaufrufe. Ergebnisse gehen an stdout, Fortschritt und Diagnosen an stderr. |
 | `apps/mcp/` | Lokaler MCP-Server über stdio für Funktionen wie `plan_job`, `run_job` und `get_report`. Prüft die freigegebenen Quell- und Zielordner und nutzt dieselben Kernoperationen. |
-| `schemas/` | Versionierte JSON-Verträge für Rezept, Auftrag und Bericht, auf die CLI und MCP verweisen. |
-| `tests/` | Gemeinsame Qualitäts- und Integrationstests. `codec/` enthält den ersten Versuch. Unter `fixtures/` sind reproduzierbare Referenzbilder bzw. Generatoren geplant, unter `integration/` Auftrags- und Schnittstellenvergleiche. |
-| `docs/` | Technikempfehlung, bestätigte Entscheidungen, Funktionskatalog und später Bedienungs-, CLI-, MCP- und Build-Anleitung. |
+| `examples/` | Ausführbare JSON-Beispiele für Aufträge und Rezepte. Die Felder und die Schnittstellen beschreiben die [CLI-Anleitung](cli.md) und die [MCP-Anleitung](mcp.md). |
+| `tests/` | `codec/` enthält die Codec-Versuche, `fixtures/` die Referenzdateien, `integration/` die Abnahmetests und `benchmarks/` die Messskripte. |
+| `docs/` | Windows-Handbuch, Anleitungen für CLI und MCP, Funktionskatalog, technische Entscheidungen und Messberichte. |
 | `.github/workflows/` | Manuell gestarteter Build mit Tests auf Windows und Linux. |
 
-## Reihenfolge für Schritt 1
+## Ursprüngliche Entwicklungsreihenfolge
 
-Zuerst einen Auftrag von der CLI durch Planung, PNG-Optimierung und Validierung bis zum JSON-Bericht führen. Mit einem 4000 × 4000-PNG die Originalmaße, exakten Pixel, Farbtiefe, Ersparnis und den Schutz der Quelle prüfen. Danach denselben Auftragspfad für JPEG, WebP, mehrere Ausgaben pro Quelle und gemischte Aufträge ergänzen. Die Desktop-App und der MCP-Server greifen später auf diesen geprüften Kern zu.
+Der erste Meilenstein war ein CLI-Auftrag für ein 4000 × 4000 Pixel großes PNG. Vom Plan bis zum Ergebnisbericht sollte er Originalmaße, Pixelwerte, Farbtiefe, Dateigröße und Erhalt der Quelle prüfen. Danach folgten JPEG und WebP sowie mehrere Ausgaben pro Quelle. Die Windows-App und der lokale MCP-Server nutzen diesen gemeinsamen Verarbeitungskern. [Funktionskatalog und Abnahmetests](funktionskatalog.md)

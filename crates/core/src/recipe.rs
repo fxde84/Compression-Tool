@@ -1,3 +1,5 @@
+mod condition_facts;
+pub(crate) mod conditions;
 mod file_info;
 
 use crate::{
@@ -38,12 +40,18 @@ pub struct Recipe {
     pub outputs: Vec<Variant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copyright: Option<crate::CopyrightEdit>,
+    // Append optional fields to preserve positionally encoded schema-v1 data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_crop: Option<crate::SeriesCropSettings>,
 }
 
 impl Recipe {
     fn output_templates(&self, output: &Path) -> Result<Vec<(PathBuf, Arc<Template>)>> {
         ensure!(self.schema_version == 1, "Unbekannte Rezeptversion");
         ensure!(!self.outputs.is_empty(), "Rezept enthält keine Ausgaben");
+        if let Some(crop) = self.series_crop {
+            crop.validate()?;
+        }
         if let Some(edit) = &self.copyright {
             edit.validate()?;
         }
@@ -56,6 +64,9 @@ impl Recipe {
         self.outputs
             .iter()
             .map(|variant| {
+                if let Some(conditions) = &variant.when {
+                    conditions.validate()?;
+                }
                 let folder = variant.directory(output)?;
                 ensure!(
                     !variant.copy_original
@@ -255,6 +266,8 @@ pub struct Variant {
     pub max_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_quality: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Arc<conditions::VariantConditions>>,
 }
 
 impl Variant {
@@ -274,8 +287,12 @@ fn image_extension(ext: &str) -> bool {
     )
 }
 
+fn source_extension(ext: &str) -> bool {
+    ext == "psd" || image_extension(ext)
+}
+
 pub fn is_recipe_image(path: &Path) -> bool {
-    image_extension(&extension(path))
+    source_extension(&extension(path))
 }
 
 fn format_family(ext: &str) -> &str {
@@ -360,6 +377,8 @@ fn relative_path(name: &str) -> Result<PathBuf> {
 }
 
 pub(crate) struct PackName {
+    conditions: Option<Arc<conditions::VariantConditions>>,
+    label: Option<String>,
     file_dates: FileDates,
     template: Arc<Template>,
     photo: Arc<PhotoNaming>,
@@ -1147,6 +1166,7 @@ fn plan_recipe_with_clock(
                 .and_then(|n| n.to_str())
                 .unwrap_or("")
         });
+        let src_ext = extension(&e.relative);
         for (variant, (folder, template)) in recipe.outputs.iter().zip(&folders) {
             let mut dir = folder.clone();
             if recipe.preserve_folders
@@ -1165,8 +1185,12 @@ fn plan_recipe_with_clock(
             let mut destination = dir.join(file);
             if let Some(ext) = &variant.format {
                 destination.set_extension(ext);
+            } else if !variant.copy_original && src_ext == "psd" {
+                destination.set_extension("webp");
             }
             let naming = PackName {
+                conditions: variant.when.clone(),
+                label: variant.when.as_ref().and(variant.label.clone()),
                 file_dates: e.dates,
                 template: Arc::clone(template),
                 photo: Arc::clone(&photo),
@@ -1175,11 +1199,13 @@ fn plan_recipe_with_clock(
                 time,
                 root_name: root_name.to_owned(),
             };
-            let src_ext = extension(&e.relative);
             let dest_ext = extension(&destination);
             let source_format = format_family(&src_ext);
             let target_format = format_family(&dest_ext);
             let resize = variant.resize.or_else(|| {
+                if recipe.series_crop.is_some() && !variant.copy_original {
+                    return Some(ResizeSettings::original_size());
+                }
                 (source_format != target_format
                     && source_format != "jxl"
                     && !(source_format == "jpg" && target_format == "jxl"))
@@ -1211,7 +1237,14 @@ fn plan_recipe_with_clock(
             outputs,
         });
     }
-    job::plan_inputs(inputs, Path::new(""), cancelled, Some(root), on_blocked)
+    job::plan_inputs(
+        inputs,
+        Path::new(""),
+        cancelled,
+        Some(root),
+        recipe.series_crop,
+        on_blocked,
+    )
 }
 
 #[cfg(test)]

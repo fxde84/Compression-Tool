@@ -12,6 +12,23 @@ use std::io::Read;
 const FILTER_BUDGET: usize = 2 * 1024 * 1024;
 
 pub(super) fn encode_oxipng(source: &[u8], level: u8) -> Result<Vec<u8>> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(source));
+    let info = decoder.read_header_info()?;
+    // Each nonempty Adam7 pass adds a filter byte and can round a partial
+    // byte up. Seven passes per row is a conservative upper bound.
+    let row_bits = u64::from(info.width) * info.color_type.samples() as u64 * info.bit_depth as u64;
+    let row_overhead = if info.interlaced { 14 } else { 1 };
+    let stream_bytes = (row_bits.div_ceil(8) + row_overhead)
+        .checked_mul(u64::from(info.height))
+        .context("PNG-Filterdaten zu groß")?;
+    if let Some(bytes) = crate::performance::large_png_weight(
+        source.len() as u64,
+        info.width,
+        info.height,
+        info.bit_depth as u8,
+    ) {
+        crate::performance::check_working_set(bytes)?;
+    }
     let options = oxipng::Options {
         optimize_alpha: false,
         scale_16: false,
@@ -21,7 +38,7 @@ pub(super) fn encode_oxipng(source: &[u8], level: u8) -> Result<Vec<u8>> {
         grayscale_reduction: false,
         interlace: None,
         strip: oxipng::StripChunks::None,
-        max_decompressed_size: Some(MAX_BYTES),
+        max_decompressed_size: Some(usize::try_from(stream_bytes)?.max(MAX_BYTES)),
         ..oxipng::Options::from_preset(level)
     };
     Ok(oxipng::optimize_from_memory(source, &options)?)
@@ -154,8 +171,11 @@ pub(super) fn smallest(
         }
     }
     if allow_palette
-        && let Some(indexed) =
-            palette::smallest(source, best.as_ref().map_or(source.len(), Vec::len))?
+        && let Some(indexed) = palette::search(
+            source,
+            best.as_ref().map_or(source.len(), Vec::len),
+            palette::Search::Full,
+        )?
     {
         best = Some(indexed);
     }

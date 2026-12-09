@@ -2,7 +2,7 @@ use crate::{
     gif_image, heic_image, jpeg_image, png_image, read_source, resize::Raster, tiff_image,
     webp_image,
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{io::Cursor, path::Path};
@@ -27,12 +27,14 @@ pub fn check_image(path: &Path) -> Result<Value> {
     } else {
         let (image, format): (Raster, &str) = if tiff_image::has_signature(data) {
             (tiff_image::decode(data)?.0, "tiff")
+        } else if crate::psd_image::has_signature(data) {
+            (crate::psd_image::decode(data)?.0, "psd")
         } else if heic_image::has_signature(data) {
             (heic_image::decode(data)?.0, "heic")
         } else if gif_image::has_signature(data) {
             (gif_image::decode(data)?.0, "gif")
         } else {
-            bail!("Bildprüfung unterstützt PNG, JPEG, WebP, TIFF, HEIC und GIF");
+            bail!("Bildprüfung unterstützt PNG, JPEG, WebP, TIFF, HEIC, GIF und PSD");
         };
         json!({"format": format, "width": image.pixels.width(), "height": image.pixels.height(),
                "color_type": format!("{:?}", image.color), "bit_depth": image.depth() as u8})
@@ -54,10 +56,7 @@ fn png_rgba16_hash(data: &[u8]) -> Result<String> {
     let size = reader
         .output_buffer_size()
         .context("PNG-Pixelpuffer zu groß")?;
-    ensure!(
-        size <= png_image::MAX_BYTES,
-        "Expandiertes PNG überschreitet das Prüflimit von 128 MiB"
-    );
+    png_image::check_decode_budget(data.len(), size)?;
     let mut decoded = vec![0; size];
     let frame = reader.next_frame(&mut decoded)?;
     reader.finish()?;

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "outputs": [
+    {
+      "label": "Webfoto",
+      "folder": "Webfotos",
+      "when": {"source_formats": ["jpeg"], "min_width": 1600},
+      "format": "jpg",
+      "max_bytes": 500000,
+      "min_quality": 75,
+      "resize": {"size": {"mode": "width", "width": 1600}}
+    },
+    {
+      "label": "Transparentes Icon",
+      "folder": "Icons",
+      "when": {"source_formats": ["png", "webp"], "transparency": "transparent", "min_width": 64, "min_height": 64},
+      "format": "png",
+      "preset": "fast_rgba",
+      "resize": {"size": {"mode": "box", "width": 64, "height": 64, "fit": "contain"}}
+    },
+    {"label": "Original", "folder": "Originale", "copy_original": true}
+  ]
+}

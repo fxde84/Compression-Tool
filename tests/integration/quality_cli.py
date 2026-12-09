@@ -43,7 +43,7 @@ def compare_presets(binary, root):
         source = root / f"rgba{depth}.png"
         expected = preset_reference(source, depth)
         original = source.read_bytes()
-        for preset in ("fast", "thorough"):
+        for preset in ("fast", "adaptive", "thorough"):
             times = []
             encoded = None
             for trial in range(3):

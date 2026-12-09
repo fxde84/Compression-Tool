@@ -1,0 +1,78 @@
+.media-card .media-settings-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.media-settings-body > [data-media-view="empty"] {
+  margin: 0;
+  padding: 16px;
+}
+.media-settings-body > .media-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.media-editor > .media-options {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+  container-type: inline-size;
+}
+.media-option-group + .media-option-group {
+  margin-top: 16px;
+  border-top: 1px solid var(--rule);
+  padding-top: 14px;
+}
+.media-option-group h3 {
+  margin: 0 0 9px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.media-option-group h3 label {
+  margin: 0;
+  font: inherit;
+}
+.media-option-group > label,
+.media-option-group .batch-controls label,
+.media-format-details > label {
+  margin: 9px 0 5px;
+}
+.media-option-group .video-note {
+  margin-top: 6px;
+}
+.media-option-group .media-format-details {
+  margin-top: 8px;
+  border: 0;
+  padding: 0;
+}
+.media-format-details > summary {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.media-editor > fieldset.media-destination {
+  flex: none;
+  margin: 0;
+  border-top: 1px solid var(--rule);
+  padding: 10px 16px 12px;
+}
+.media-destination label {
+  margin: 0 0 5px;
+}
+@container (max-width: 340px) {
+  .media-option-group .batch-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .media-option-group .batch-limit-all {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

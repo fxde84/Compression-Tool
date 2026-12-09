@@ -1,221 +1,45 @@
-# Compression-Tool
+# FX Compress & Convert
 
-Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Rust-Bildkern und dieselben JSON-Rezepte. Verlustfreie Optimierung in Originalgröße ist die Voreinstellung.
+Mit FX Compress & Convert kannst du Bilder, Videos und Audiodateien auf deinem Windows-PC verkleinern und umwandeln. Exportiere zum Beispiel mehrere Photoshop-Grafiken als WebP oder bereite eine OBS-Aufnahme mit der gewünschten Tonspur für ein Uploadlimit von 25 MB vor.
 
-## Projektstand
+**[Für Windows herunterladen](https://github.com/fxde84/Compression-Tool/releases/latest)** · [Handbuch öffnen](docs/handbuch.md)
 
-Die CLI optimiert statische PNGs, bestehende JPEGs und verlustfrei kodierte WebP-Bilder in Originalgröße. Stapelaufträge können je Quelle Ausgaben als PNG, JPEG, WebP, einseitiges TIFF, AVIF, HEIC, JPEG XL und GIF in frei gewählten Größen kombinieren. Animierte GIFs behalten Bildfolge, Anzeigedauern und Wiederholung. Verlustfreie Kodierung ist der Standard. JPEG-Neukodierung und verlustbehaftete WebP-, AVIF-, HEIC- und GIF-Ausgaben erfordern eine ausdrückliche Qualitätswahl. [Projektübergabe](uebergabe-bildkompression.md) · [Technikwahl und Ordnerplan](docs/technikempfehlung.md) · [Funktionskatalog](docs/funktionskatalog.md)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vergleich-dunkel.png">
+  <img src="docs/screenshots/vergleich-hell.png" alt="Das Motiv Abendlicht als PNG und WebP nebeneinander im Bildvergleich. Beide Bilder sind 1536 × 864 Pixel groß.">
+</picture>
 
-Für die Anbindung an einen lokalen KI-Client steht das separate Programm `compression-mcp` bereit. Es plant und verarbeitet Bildaufträge mit demselben Kern wie die CLI. Die Anleitung führt durch einen Icon-Katalog-Test mit vier Mastern, 16 Ausgaben und einem gezielten 128er-Nachtrag. [MCP-Server einrichten und testen](docs/mcp.md)
+Beim Beispielbild „Abendlicht“ sinkt die Dateigröße durch den verlustfreien WebP-Export von 11.080 auf 3.282 Byte. Das Bild behält seine 1536 × 864 Pixel. [Vergleich in Hell](docs/screenshots/vergleich-hell.png) · [Vergleich in Dunkel](docs/screenshots/vergleich-dunkel.png)
 
-Der Marktvergleich ordnet die Funktionen anderer Bildwerkzeuge ein, vergleicht acht PNGs mit Caesium und der PNGGauntlet-Werkzeugkette und begründet die nächsten Entwicklungsvorschläge. [Marktvergleich und Messdaten](docs/marktvergleich.md)
+## Was möchtest du exportieren?
 
-Bildstapel nutzen automatisch mehrere Prozessorkerne. Im Windows-Fenster lassen sich unter **Leistung und Arbeitsspeicher** die Threadzahl und das RAM-Budget begrenzen. Die Vorschau zeigt den geschätzten Speicherbedarf je Quelle und wie viele Bilder voraussichtlich gleichzeitig verarbeitet werden. Leere Felder verwenden die Automatik. [Einstellungen für CLI und Desktop](docs/cli.md#parallelverarbeitung-und-ram-budget) · [Messung mit Icons und Fotos](docs/leistung-stapel.md)
+| Bereich | Was du damit machen kannst | Screenshots |
+| --- | --- | --- |
+| **Bilder** | Die Dateigröße eines PNG bei gleicher Auflösung reduzieren, das Gesamtbild einer Photoshop-Datei (PSD) als WebP speichern oder ein Bild in mehreren Größen ausgeben. Die Vorschau zeigt Original und Ausgabe nebeneinander. | [Hell](docs/screenshots/bilder-hell.png) · [Dunkel](docs/screenshots/bilder-dunkel.png) |
+| **Video** | H.264-Aufnahmen aus OBS im MP4- oder MKV-Format einzeln oder gemeinsam als MP4 oder WebM exportieren. Pro Aufnahme kannst du eine Tonspur und eine maximale Dateigröße in MB festlegen. Nach dem Export siehst du, wie groß die fertige Datei ist. | [Hell](docs/screenshots/video-hell.png) · [Dunkel](docs/screenshots/video-dunkel.png) |
+| **Audio** | Eine Sprachaufnahme, etwa eine 16-Bit-WAV-Datei mit PCM-Ton, verlustfrei als FLAC speichern. Für kleinere Dateien stehen MP3, M4A (AAC) und Opus zur Wahl. Für die Weiterbearbeitung kannst du unkomprimiertes WAV ausgeben. | [Hell](docs/screenshots/audio-hell.png) · [Dunkel](docs/screenshots/audio-dunkel.png) |
 
-## Windows-Oberfläche starten
+<p>
+  <a href="docs/screenshots/video-dunkel.png"><img src="docs/screenshots/video-dunkel.png" width="49%" alt="Video in Dunkel. Eine OBS-Aufnahme mit Mikrofonspur und einem Limit von 2 MB wurde als WebM exportiert."></a>
+  <a href="docs/screenshots/audio-hell.png"><img src="docs/screenshots/audio-hell.png" width="49%" alt="Audio in Hell. Die App zeigt den Größenvergleich für den Export einer WAV-Aufnahme als MP3 mit 128 kbit/s."></a>
+</p>
 
-Das Artefakt `compression-desktop-Windows-x64` aus dem GitHub-Actions-Lauf entpacken und `compression-desktop.exe` starten. Die Oberfläche benötigt die Microsoft Edge WebView2 Runtime. [Windows-Voraussetzungen](https://v2.tauri.app/start/prerequisites/#webview2)
+Du arbeitest von links nach rechts. Wähle zuerst deine Dateien aus. Lege in der Mitte Format und Ziel fest. Rechts prüfst und startest du den Export. Wenn du den Reiter wechselst, bleiben deine Auswahl und Einstellungen erhalten.
 
-1. Links unter **Auftrag** Bilder per Drag-and-drop, mit Strg+V aus dem Explorer oder über **Dateien oder ZIP öffnen** sammeln. Derselbe Dialog öffnet auch ein einzelnes ZIP. Über **Ordner wählen** oder per Drag-and-drop lässt sich ein kompletter Ordner öffnen. Ein Ordner oder ein Archiv ersetzt die bisherige Quelle.
-2. Die Karte listet die Bilder sofort auf. Ein Klick auf **Dateiname**, **Pfad** oder **Größe** sortiert die Anzeige, ein weiterer kehrt die Reihenfolge um. Bei einem ZIP beziehen sich die Größen auf die einzelnen Bilddateien im Archiv. Die Sortierung ändert die Reihenfolge der Verarbeitung nicht.
-   Alle Bilder sind zunächst angehakt. Entferne den Haken bei einzelnen Bildern oder wähle unter „Dateiformat“ beispielsweise PNG. Vorschau und Export verwenden die angehakten Bilder des angezeigten Formats. Bei „Alle Formate“ erscheinen auch die übrigen Bilder wieder, mit ihren bisherigen Häkchen. Der Formatfilter richtet sich nach der Dateiendung. JPG und JPEG gehören zur selben Auswahl.
-3. In der Mitte unter **Rezeptauswahl** mit einer Vorlage beginnen oder ein gespeichertes JSON-Rezept öffnen. Hier lassen sich Ausgabevarianten, Zielordner und die Grenzen für Threads und Arbeitsspeicher einstellen. Ohne Zielauswahl legt die App `Export` neben dem ersten ausgewählten Bild, im Quellordner oder neben dem ZIP an. Rezepte mit `use_input_folder` verwenden den Quellordner unmittelbar. Liegen die ausgewählten Bilder dafür in verschiedenen Ordnern, einen gemeinsamen Zielordner wählen.
-4. **Vorschau erstellen** zeigt rechts die geplanten Zielpfade, Bildmaße und Aktionen an Originaldateien. Über **Dateigröße schätzen** kodiert die App bis zu drei Quellen mit allen Varianten im Arbeitsspeicher. Bei maximal drei Quellen siehst du die gemessene Gesamtgröße. Für größere, vergleichbare Stapel rechnet die App die Stichprobe hoch. Bei gemischten Formaten oder bedingten Ausgaben zeigt sie nur die gemessene Stichprobe. Doppelte Zielpfade blockieren den Export. Änderungen an der Auswahl erfordern eine neue Vorschau.
-5. „Export starten“ führt genau diesen Plan aus. Im Ergebnis siehst du für jede geschriebene Variante die ursprüngliche und die fertige Dateigröße sowie die Differenz in Byte und Prozent. Bei Skalierung oder Formatwechsel steht die ausgeführte Änderung dabei. Übersprungene und fehlgeschlagene Ausgaben behalten ihren Status. Der Bericht zeigt auch, welche angeforderten Aktionen an Originaldateien ausgeführt wurden. „Abbrechen“ beendet den Lauf nach der aktiven Ausgabe.
+## Unter Windows starten
 
-Über die **Infosymbole** neben den Einstellungen kannst du nachlesen, was eine Auswahl bewirkt. Klicke auf das Symbol oder erreiche es mit der Tabulatortaste und drücke die Eingabetaste. Mit Esc schließt du die Erklärung.
+- **Für deinen eigenen PC** wählst du auf der Downloadseite die Datei, deren Name auf `Windows-x64-Setup.exe` endet. Starte das Setup und folge dem Assistenten. Danach findest du **FX Compress & Convert** im Startmenü. Die App lässt sich unter **Einstellungen → Apps** deinstallieren. Deine Einstellungen und exportierten Dateien bleiben dabei erhalten.
+- **Für einen USB-Stick oder die Nutzung ohne Installation** wählst du die Datei, deren Name auf `Windows-x64-portabel.zip` endet. Entpacke das ZIP vollständig in einen Ordner, in dem du Dateien speichern kannst. Öffne dort `compression-desktop.exe`. Wenn du die App mitnehmen möchtest, beende sie und kopiere den ganzen Ordner. Er enthält auch deine Einstellungen und Protokolle im Unterordner `Daten`.
 
-Für den gesamten Auftrag zählt jedes Original, von dem mindestens eine Ausgabe geschrieben wurde, genau einmal. Bei ZIPs zählt die unkomprimierte Dateigröße des jeweiligen Bildes im Archiv. Werden aus einem Original von 1.000 Byte zwei Varianten mit je 600 Byte, ist jede Variante 40 % kleiner als das Original. Zusammen belegen sie 1.200 Byte, also 200 Byte bzw. 20 % mehr.
+Beide Downloads enthalten die Medienwerkzeuge FFmpeg und FFprobe. Für die Oberfläche nutzt die App die **Microsoft Edge WebView2 Runtime**. Fehlt sie auf deinem PC, kannst du über den Starthinweis die Downloadseite von Microsoft öffnen.
 
-### Original und Variante vor dem Export vergleichen
+## Anleitungen und Entwicklung
 
-Klicke auf **Vorschau erstellen** und dann rechts unter **Exportvorschau** bei der gewünschten Datei und Variante auf **Bildvorschau**. Die App kodiert diese eine Variante im Arbeitsspeicher. Links siehst du das Original, rechts die Variante mit den aktuellen Rezepteinstellungen. Bei beiden stehen die Maße und die genaue Dateigröße in Byte, einschließlich der eingebetteten Metadaten. Die Differenz zeigt auch, wenn die Variante größer wird.
+- [Handbuch für die Windows-App](docs/handbuch.md) – Rezepte anlegen, Vorschauen vergleichen und Stapelaufträge verarbeiten.
+- [Kommandozeile für Windows und Linux](docs/cli.md) – dieselben Aufträge in Skripten ausführen und Berichte auswerten.
+- [Automatisierung mit einem KI-Assistenten](docs/mcp.md) – den lokalen MCP-Server einrichten und die Ordner auswählen, auf die der Assistent zugreifen darf.
+- [Windows-App bauen](docs/handbuch.md#windows-app-bauen-und-prüfen) und [lokal testen](docs/handbuch.md#lokal-testen) – vom Quellcode zur geprüften Anwendung.
 
-Mit **Ganzes Bild einpassen** siehst du das ganze Motiv. Für Details kannst du auf **1:1** oder eine Vergrößerung wechseln. Ist eine feste Byteobergrenze unerreichbar, zeigt die App die kleinste getestete Dateigröße und die zugehörige Qualität. Du kannst den Dialog schließen, das Rezept ändern und erneut **Vorschau erstellen**. Erst **Export starten** schreibt die Ausgaben und führt gewählte Aktionen an Originaldateien aus.
+## Lizenz
 
-### Original und Export ansehen
-
-Nach dem Export öffnet **Bilder vergleichen** an der jeweiligen Ergebniszeile das Original und die geschriebene Variante nebeneinander. Bei einem ZIP liest die App den zugehörigen Eintrag im Archiv. Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder, auch beim Wechsel zwischen diesen Formaten.
-
-Wähle für transparente Motive einen weißen, schwarzen oder karierten Hintergrund. Bei **1:1** entspricht ein Bildpixel einem Bildschirmpixel. Die Vergrößerung gilt für beide Seiten. So siehst du ein 64er-Icon in seiner tatsächlichen Größe oder kannst einzelne Pixel an der Kontur untersuchen. Die App prüft beim Öffnen die Dateien anhand ihrer Prüfsummen. Fehlt das Original oder wurde eine Datei inzwischen geändert, nennt der Dialog den Grund. [Abnahme des Bildvergleichs](docs/funktionskatalog.md#visueller-bildvergleich)
-
-### Eigene Ausgabegrößen im Rezepteditor
-
-Ein Klick auf die Kopfzeile klappt eine Variante ein oder aus. Gib ihr einen Namen wie **Freigabemaster** oder **Shop-Vorschau**. Der Name bleibt in der eingeklappten Kopfzeile sichtbar und wird im Rezept gespeichert. Die Dateinamen der exportierten Bilder bestimmst du über das Feld **Dateiname der Variante**. Auch eingeklappte Varianten werden exportiert.
-
-In der mittleren Karte eine **Vorlage** oder **Eigener Entwurf** wählen. Die Vorlage **Vier Breiten** öffnet vier bearbeitbare Varianten. Für jede Variante lassen sich Größenmodus und Maße unabhängig festlegen, etwa eine feste Breite für die erste und eine feste Höhe für die zweite. Über **Variante hinzufügen** und **Entfernen** bestimmst du die Anzahl. Unter **Dateiname, Ordner und Format** stehen Namensmuster, Zielunterordner, Format und Komprimierung. Für zwei Webgrößen zum Beispiel PNG mit 256 Pixeln Breite im Unterordner `Gross` und PNG mit 128 Pixeln Breite in `Klein` einstellen. Mit der Namensvorlage `{name}_{width}x{height}` zeigt die Vorschau für ein 512 × 384 Pixel großes Bild namens `motiv.png` die Ziele `Gross/motiv_256x192.png` und `Klein/motiv_128x96.png`. Die Bausteine für die Maße lassen sich direkt im Editor in die Vorlage einfügen.
-
-Unter **Skalierungsfilter** kannst du für jede Ausgabegröße zwischen **Geglättet**, **Detailbetont (Lanczos 3)** und **Nächster Nachbar** wählen. Das Beispielrezept verwendet Lanczos für feine Konturen bei 64 Pixeln und die bilineare Glättung bei 128 und 256 Pixeln. Jede Größe entsteht direkt aus dem Original. [Beispielrezept](examples/icon-katalog-lanczos-64.json) · [Vergleich an 64er-Icons](docs/rgba-stapel.md#welcher-filter-passt-für-64-pixel)
-
-Für eine unveränderte Masterdatei in der Lieferung wähle in einer Variante **Original bytegleich mitliefern** und einen Zielunterordner. Die übrigen Varianten können aus derselben Quelle kleinere Bilder erzeugen. Das Namensfeld jeder Variante nimmt Bausteine wie `{name}` und `{width}` auf. Ein leeres Feld verwendet die gemeinsame Namensvorlage. Aus `motiv.png` können so in einem Auftrag `Master/motiv.png` und `Web/motiv_64.png` entstehen. Der Bericht bestätigt die Masterkopie per SHA-256. [Rezept für 512er-Master und drei Kleingrößen](examples/icon-katalog-original-und-kleingroessen.json)
-
-„Speichern unter …“ schreibt das Rezept als JSON, auch schon vor der Bildauswahl. Mit „Öffnen …“ lässt es sich für einen weiteren Stapel bearbeiten. Dieselbe Datei funktioniert in der CLI mit `plan --recipe` und `run --recipe`. [CLI-Beispiele für Rezepte](docs/cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
-
-Wenn du mit einer anderen Vorlage weiterarbeitest, bleibt die vorherige ungespeicherte Fassung während der Sitzung unter **Weitere ungespeicherte Entwürfe** erreichbar. Für spätere Sitzungen verwende **Speichern unter …**. **Neuer Auftrag** leert die Bildauswahl.
-
-### Ausgabeordner, Dateigröße und Originale im Rezept
-
-- **Eingabeordner als Ziel.** Lass das Feld „Zielordner“ leer und aktiviere die Option im Rezepteditor. Beim Ordnerimport landen die Varianten im gewählten Quellordner, beim ZIP neben dem Archiv. Ein ausdrücklich gewählter Zielordner hat Vorrang.
-- **Größere Ausgaben überspringen.** Die Einstellung gilt für das ganze Rezept und lässt sich je Variante ändern. Gleich große und kleinere Ausgaben werden gespeichert. Beim ZIP vergleicht die App mit der Größe des entpackten Bildes. Die Vorschau kennzeichnet die betroffenen Varianten. Bei einer übersprungenen Ausgabe nennt das Ergebnis die Größe der verworfenen Datei.
-- **Originaldateien.** Neue Rezepte behalten die Quellen. Bei „Ersetzen“ muss genau eine Variante auf den ursprünglichen Dateipfad zeigen. „Papierkorb“ und „Dauerhaft löschen“ setzen voraus, dass alle Varianten der jeweiligen Quelle erfolgreich geschrieben und geprüft wurden. ZIP-Einträge unterstützen ausschließlich „Behalten“. [Regeln für Originaldateien](docs/cli.md#umgang-mit-originaldateien)
-
-### JPEG oder WebP mit fester Dateigröße als Obergrenze
-
-Öffne in der Rezeptauswahl die gewünschte Variante und klappe **Dateiname, Ordner und Format** aus. Wähle JPEG oder WebP und trage im Feld **Dateigrößenlimit (Byte)** zum Beispiel `500000` für 500 kB ein. Mit **Mindestqualität** kannst du festlegen, wie weit die verlustbehaftete Kompression gehen darf. Die Qualitätswerte sind Einstellungen des jeweiligen Encoders.
-
-Der Export misst die fertig kodierten Dateien einschließlich der gewählten Metadaten. Passt ein Versuch, schreibt die App die höchste getestete Qualitätsstufe innerhalb des Limits. Passt keiner, überspringt sie die Ausgabe und zeigt die kleinste gemessene Dateigröße an. Die im Rezept gewählten Bildmaße gelten für alle Versuche. [Rezept für ein Shopfoto mit höchstens 500 kB](examples/shopfoto-500kb.json)
-
-### Kleinste pixelgleiche PNG
-
-Wähle im Rezeptmenü **Kleinste pixelgleiche PNG**, um statische PNGs in Originalgröße zu optimieren. Die App probiert mehrere Kodierungen und übernimmt die kleinste geprüfte Datei. Auch die Farbwerte vollständig transparenter Pixel bleiben erhalten. Bei Logos mit wenigen Farben kann eine exakte Palette besonders viel Platz sparen.
-
-Im **Rezepteditor** kannst du diese Komprimierung für jede PNG-Ausgabe separat einstellen, auch für eine frei gewählte Zielgröße. Soll ein Masterbild seine getrennten Kanäle für Rot, Grün, Blau und Deckkraft behalten, wähle **RGBA beibehalten**. Im Exportergebnis siehst du den tatsächlichen Farbtyp, die Bittiefe und die Dateigröße. [Beispielrezept](examples/kleinste-pixelgleiche-png.json) · [Optionen und Grenzen der Suche](docs/cli.md#kleinste-pixelgleiche-png)
-
-Für große PNG-Stapel gibt es im Rezepteditor **Schnell · RGBA beibehalten**. Die Vorschau prüft die vier Kanäle, der Export verwendet die schnelle Kompression. [Messwerte und 64er-Vergleich](docs/rgba-stapel.md)
-
-### Copyright für einen Fotostapel eintragen
-
-1. Fotos hinzufügen oder einen Ordner bzw. ein ZIP wählen. Im Rezeptmenü „Copyright in Fotos eintragen“ auswählen und den gewünschten Vermerk eingeben, etwa `© Foto Müller`.
-2. Die Voreinstellung ergänzt fehlende Vermerke. Zum Vereinheitlichen vorhandener Angaben die Regel zum Ersetzen auswählen. „Vorschau erstellen“ zeigt für jedes Foto den gelesenen Wert und den geplanten Eintrag.
-3. Den Zielordner prüfen und den Export starten. Der Copyright-Einstieg verwendet Originalformat und Originalgröße. Bei diesem Auftrag bleiben die kodierten Bilddaten, Bildtitel, Aufnahmezeit und sonstigen Fotometadaten erhalten. Hat ein Foto bereits den gewünschten Eintrag, ist seine Ausgabekopie bytegleich.
-
-Unterstützt werden JPEG, statisches PNG und statisches WebP. Die Einstellung lässt sich auch als Teil eines Größenrezepts speichern. Bei einer Skalierung oder einem Formatwechsel gelten für die weiteren Metadaten die Übernahmeregeln der jeweiligen Variante. [CLI-Rezept für Copyright](docs/cli.md#copyright-im-fotostapel)
-
-### Nach dem Export
-
-Vor „Export starten“ kannst du festlegen, was nach diesem Stapel passieren soll. In der Voreinstellung „Keine Aktion“ bleibt das Ergebnis im Fenster stehen.
-
-- **Abschlusston.** Ein kurzer Ton meldet den erfolgreichen Export auch bei minimiertem Fenster.
-- **Ausgabeordner öffnen.** Der Explorer öffnet den gemeinsamen Zielordner des Auftrags. Bei mehreren Größen liegen dort die einzelnen Variantenordner.
-- **Eingabeliste leeren.** Die App entfernt die verarbeiteten Einträge aus der Auswahl. Der Bericht bleibt sichtbar und Rezept und Zielordner stehen für den nächsten Stapel bereit.
-- **App beenden oder PC herunterfahren.** Für einen unbeaufsichtigten Auftrag kannst du eine dieser beiden Aktionen wählen. Zuerst speichert die App den Abschlussbericht und spielt einen gewählten Ton vollständig ab. „PC herunterfahren“ fordert anschließend das reguläre Herunterfahren von Windows an.
-
-Die Auswahl gilt für einen Export. Für die Abschlussaktionen muss jede geplante Ausgabe erfolgreich geschrieben und geprüft sein. Bei einem Fehler, einem Abbruch oder einer übersprungenen Datei bleibt das Fenster mit Eingabeliste und Ergebnis geöffnet. Bei gewählter Abschlussaktion findest du den vollständigen JSON-Bericht im Unterordner `reports` des Sitzungsprotokolls.
-
-### Sitzungsprotokoll
-
-Unter **Protokoll** steht die Datei der laufenden Sitzung. „Protokollordner öffnen“ zeigt sie im Explorer. Jeder App-Start legt eine eigene UTF-8-Datei unter `%LOCALAPPDATA%\de.fxde84.compressiontool\logs\desktop-*.jsonl` an. Die Einträge bleiben nach dem Schließen verfügbar. Sie enthalten UTC-Zeit, Auftragsnummer, Rezeptwahl, lokale Quell- und Zielpfade, Verarbeitungsstatus und konkrete Fehler. Blockierte Ausgaben und Exportfehler werden beim Auftreten geschrieben. Die Dateien bleiben auf dem Rechner.
-
-Während die App geöffnet ist, lässt sich die neueste Sitzung in PowerShell mitlesen.
-
-```powershell
-$ordner = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'de.fxde84.compressiontool\logs'
-$sitzung = Get-ChildItem -LiteralPath $ordner -Filter 'desktop-*.jsonl' | Sort-Object Name -Descending | Select-Object -First 1
-Get-Content -LiteralPath $sitzung.FullName -Encoding utf8 -Tail 20 -Wait
-```
-
-### Windows-App bauen und prüfen
-
-Zum Bauen im Projektordner zusätzlich zu den unten genannten Rust- und Codec-Werkzeugen Node.js 24 verwenden.
-
-```powershell
-npm.cmd ci --prefix apps/desktop
-npm.cmd run build --prefix apps/desktop
-cargo build --release --locked -p compression-desktop --features desktop
-.\target\release\compression-desktop.exe
-```
-
-Der Windows-Abnahmetest startet die gebaute EXE mit einem eigenen WebView2-Testprofil. Er ergänzt ein Foto nach der ersten Vorschau um ein zweites aus einem anderen Ordner und vergleicht Zielpfade, Bildmaße, exportierte Bytes und dekodierte Pixel mit der CLI. Er prüft auch Mehrfachauswahl, Ordner, ZIP und Originalaktionen bei einem Teilfehler. Der CI-Test prüft Strg+V mit kopierten Dateipfaden in der Windows-Zwischenablage. Alle Bilder sind temporäre Testkopien. [Abnahmetest](tests/integration/desktop_windows.py)
-
-Auf einem angemeldeten Windows-Desktop mit gebauter CLI und Oberfläche lässt sich der Vergleich wiederholen.
-
-```powershell
-python -m pip install Pillow==13.0.0 playwright==1.58.0
-python tests/integration/desktop_windows.py target/release/compression-desktop.exe target/release/compression-tool.exe
-```
-
-Auf einem separaten Testdesktop aktiviert `--test-clipboard` zusätzlich den Strg+V-Test. Er legt eine Dateiliste und anschließend einen Textpfad in die Windows-Zwischenablage.
-
-Mit `--test-sound` spielt der Fenstertest den Abschlusston über die Windows-Audioausgabe ab und prüft, dass sich die Test-App anschließend beendet. Die Anforderung zum Herunterfahren wird im Rust-Test von einer Testfunktion aufgezeichnet. [Fenstertest](tests/integration/desktop_windows.py) · [Native Abschlussaktionen und Tests](apps/desktop/src-tauri/src/completion.rs)
-
-## CLI bauen und verwenden
-
-Für einen kompletten Ordner oder ein ZIP genügt ein gespeichertes Rezept. Das Beispiel erzeugt in einem Lauf vier PNG-Größen. Aus `Audio/mute.png` und `Video/mute.png` entstehen je Größe zwei Dateien mit ihren ursprünglichen Namen. Die Vorschau zeigt die Zielpfade und Maße. [Mehrgrößen-Rezept](examples/mehrgroessen.json) · [Rezepte verwenden](docs/cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
-
-Fotostapel lassen sich nach Bildtitel und Aufnahmedatum aus den Metadaten benennen. Das Beispiel erzeugt Namen wie `Sommerreise_2024-02-29_Steg.jpg`. Bei leerem Titel kannst du den ursprünglichen Namen, einen festen Text oder eine laufende Nummer wählen. [Fotorezept](examples/fotonamen.json)
-
-Für gemischte Hoch- und Querformate kannst du pro Ausgabe die kurze oder die lange Kante festlegen. Das Beispiel erzeugt beide Varianten mit 1200 Pixeln in einem Durchlauf. [Kantenrezept](examples/fotokanten.json)
-
-Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools mit den Komponenten C++ Clang-Compiler und ClangCL-Toolset sowie das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif, libaom und libjxl werden beim Bauen in das Programm eingebunden.
-
-```sh
-cargo build --release --locked --workspace
-cargo run --release --locked -- capabilities
-cargo run --release --locked -- run "input/Original.png" "output/Original.png"
-cargo run --release --locked -- run "input/Motiv.png" "output/Motiv.webp"
-cargo run --release --locked -- run "input/Scan.png" "output/Scan.tif"
-cargo run --release --locked -- run "input/Foto.png" "output/Foto.avif"
-cargo run --release --locked -- run "input/Aufnahme.heic" "output/Aufnahme.jpg" --jpeg-quality 92
-cargo run --release --locked -- run "input/Foto.png" "output/Foto.heic"
-cargo run --release --locked -- run "input/Original.jpg" "output/Archiv.jxl"
-cargo run --release --locked -- run "output/Archiv.jxl" "output/Original-wiederhergestellt.jpg"
-cargo run --release --locked -- run --job auftrag.json
-cargo run --release --locked -- plan --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website"
-cargo run --release --locked -- run --recipe examples/mehrgroessen.json --input "Mein Pack.zip" --output "Website"
-cargo run --release --locked -- plan --recipe examples/mehrgroessen.json --file "Reise/See.jpg" --file "Studio/Porträt.jpg" --output "Website"
-```
-
-Bei Stapeln zeigt `run --job auftrag.json --progress` den Fortschritt pro Ausgabe an. Strg+C beendet den Lauf nach der aktiven Ausgabe. Ein erneuter Lauf mit demselben Plan überspringt belegte Ziele und verarbeitet die ausstehenden Ausgaben. [Abbruch und Wiederaufnahme](docs/cli.md#fortschritt-abbruch-und-wiederaufnahme)
-
-Originaldateien werden standardmäßig behalten. Im Rezept oder pro Quelle im Stapelauftrag lassen sich Ersetzen, Papierkorb oder dauerhaftes Löschen wählen. Die Aktion setzt voraus, dass alle Varianten dieser Quelle erfolgreich exportiert und geprüft wurden. [Umgang mit Originaldateien](docs/cli.md#umgang-mit-originaldateien)
-
-Bei einem 16-Bit-Scan können PNG-, TIFF- und JPEG-XL-Ziele die volle Farbtiefe, den Alphakanal und das eingebettete ICC-Profil übernehmen. Mehrseitige TIFFs meldet die CLI bereits bei der Planung. [Unterstützte Formate und Farbprofile](docs/cli.md#formate-bei-größenänderungen)
-
-Die CLI liest und schreibt statische 8-Bit-SDR-Bilder als HEIC/HEIF. Beim Export prüft sie die dekodierten Farb- und Alphawerte. Mit `--heic-lossy 85` lässt sich die Farbqualität für eine kleinere Datei wählen. Der Alphakanal bleibt exakt. [HEIC-Eingabe](docs/cli.md#heic-eingabe) · [HEIC-Ausgabe](docs/cli.md#heic-ausgabe)
-
-Eingebettete RGB- und Graustufen-ICC-Profile werden beim Skalieren automatisch berücksichtigt. PNG, JPEG und RGB-WebP übernehmen das Quellprofil. Beim Export eines profilierten Graustufenbildes nach WebP rechnet die CLI die Farben nach sRGB um. [ICC beim Skalieren](docs/cli.md#icc-beim-skalieren)
-
-Skalierungsaufträge berücksichtigen alle acht EXIF-Ausrichtungen. Eine Zielbreite, ein Ausschnitt oder ein Rand beziehen sich auf das sichtbare Bild. Die Ausgabe speichert die ausgerichteten Pixel auch beim Wechsel zwischen PNG, JPEG und WebP. [EXIF beim Skalieren](docs/cli.md#exif-beim-skalieren)
-
-Mit `"metadata": {"exif": true, "xmp": true}` im jeweiligen `resize`-Abschnitt übernimmt die CLI beide Metadatenblöcke. Beide Schalter lassen sich einzeln setzen und sind standardmäßig aus. Liegt XMP im Bildformat und in EXIF-Tag 700, führt die CLI ergänzende Angaben zusammen. Bei Widersprüchen meldet sie standardmäßig das betroffene Feld. Mit `resize.metadata.xmp_conflict` kann je Ziel das Bildformat (`prefer_native`) oder Tag 700 (`prefer_tag_700`) Vorrang erhalten. Vorhandene Drehhinweise werden auf 1 gesetzt. Große XMP-Pakete bis 8 MiB lassen sich zwischen PNG, WebP und JPEG übertragen. Bei Bedarf schreibt die CLI Adobe Extended XMP. [Metadaten je Skalierungsziel](docs/cli.md#metadaten-je-skalierungsziel)
-
-Bei einem XMP-Konflikt zeigt der Bericht pro Ausgabe den Feldpfad, beide Quellwerte und den ausgewählten Wert. Bei Drehhinweisen und Bildmaßen nennt er zusätzlich den normalisierten Wert für die Zieldatei. Sind mehrere Ziele blockiert, zeigt die Planung alle betroffenen Quellen und Ziele zusammen unter `blocked_outputs`. [Beispiel für den XMP-Konfliktbericht](docs/cli.md#xmp-konfliktbericht)
-
-Das Programm liegt unter `target/release/compression-tool.exe` (Windows) bzw. `target/release/compression-tool` (Linux). Ein erfolgreicher manueller Build stellt die ausführbaren Dateien als GitHub-Artefakte bereit. Bei einem unter Linux entpackten Artefakt bei Bedarf `chmod +x compression-tool` ausführen. [CLI und JSON-Bericht](docs/cli.md)
-
-## Lokal testen
-
-Für die Kurzprüfung im Projektordner werden Rust mit rustfmt und Python 3.12 mit Pillow 13.0.0 benötigt. Der Codec-Test erzeugt ein kleines PNG im Speicher, kodiert es mit zwei WebP-Einstellungen und vergleicht RGBA-Werte, ICC-Profil und EXIF-Orientierung.
-
-```sh
-cargo fmt --all -- --check
-python tests/codec/test_webp_exact.py
-```
-
-Für die Kurzprüfung genügt `python -m pip install Pillow==13.0.0` in einer virtuellen Python-Umgebung. Für Integrationstests die zur Änderung passenden Fälle aus der folgenden Liste wählen. Sie rufen die lokal gebaute CLI auf. Die erste Zeile installiert die Testabhängigkeiten. Unter Linux den Programmpfad ohne `.exe` angeben.
-
-```sh
-python -m pip install imagecodecs==2026.11.11 Pillow==13.0.0 pillow-heif==1.9.0 jpeglib==1.0.2 pypng==0.20220715.0 tifffile==2025.6.11
-python tests/integration/png_cli.py target/release/compression-tool.exe
-python tests/integration/jpeg_cli.py target/release/compression-tool.exe
-python tests/integration/webp_cli.py target/release/compression-tool.exe
-python tests/integration/resize_cli.py target/release/compression-tool.exe
-python tests/integration/edge_resize_cli.py target/release/compression-tool.exe
-python tests/integration/recipe_cli.py target/release/compression-tool.exe
-python tests/integration/output_options_cli.py target/release/compression-tool.exe
-python tests/integration/original_actions_cli.py target/release/compression-tool.exe
-python tests/integration/photo_recipe_cli.py target/release/compression-tool.exe
-python tests/integration/file_recipe_cli.py target/release/compression-tool.exe
-python tests/integration/recipe_compat_cli.py target/release/compression-tool.exe
-python tests/integration/resize16_cli.py target/release/compression-tool.exe
-python tests/integration/tiff_cli.py target/release/compression-tool.exe
-python tests/integration/avif_cli.py target/release/compression-tool.exe
-python tests/integration/heic_cli.py target/release/compression-tool.exe
-python tests/integration/heic_export_cli.py target/release/compression-tool.exe
-python tests/integration/jxl_cli.py target/release/compression-tool.exe
-python tests/integration/icc_resize_cli.py target/release/compression-tool.exe
-python tests/integration/exif_resize_cli.py target/release/compression-tool.exe
-python tests/integration/metadata_resize_cli.py target/release/compression-tool.exe
-python tests/integration/extended_xmp_cli.py target/release/compression-tool.exe
-python tests/integration/embedded_xmp_cli.py target/release/compression-tool.exe
-python tests/integration/reconcile_xmp_cli.py target/release/compression-tool.exe
-python tests/integration/xmp_conflict_cli.py target/release/compression-tool.exe
-python tests/integration/quality_cli.py target/release/compression-tool.exe
-python tests/integration/cancel_cli.py target/release/compression-tool.exe
-```
-
-Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst die beiden PNG-Presets. Private Testbilder gehören nach `tests/private/`, lokale Stapelquellen nach `input/` und erzeugte Ergebnisse nach `output/`. [Messwerte und Prüfumfang](docs/funktionskatalog.md#qualität-und-stapelzuverlässigkeit)
-
-## Vollständigen Build manuell starten
-
-Auf GitHub unter **Actions → Build und Abnahme → Run workflow** den gewünschten Branch auswählen und den Start bestätigen. Der Lauf baut und prüft Windows und Ubuntu, führt den separaten Windows-Fenstertest aus und stellt die geprüften Pakete als Artefakte bereit. Lokal bleiben die Kurztests der reguläre Prüfschritt bei Pushes und Pull Requests. [Manuellen Build öffnen](https://github.com/fxde84/Compression-Tool/actions/workflows/build-manuell.yml)
+Der eigene Programmcode von FX Compress & Convert steht unter der [MIT-Lizenz](LICENSE). Die Lizenzhinweise für mitgelieferte Komponenten wie FFmpeg und FFprobe findest du im Ordner `licenses` der Windows-Version.

@@ -137,13 +137,10 @@ def check_large_export(binary, root):
     write_json(recipe, job((source.name, [target(dest.name, "width", width=125)])))
     for width, height in [(4000, 4000), (4097, 4096)]:
         solid_rgba16(source, width, height, sample, chunk(b"sRGB", b"\x02"))
-        if width == 4000:
-            report = invoke(binary, "run", "--job", recipe)
-            assert report["outputs"][0]["verified"]
-            assert read_png(dest, False, True) == [[sample] * 125] * 125
-        else:
-            error = invoke(binary, "plan", "--job", recipe, code=1)
-            assert "128 MiB" in error["message"], error
+        report = invoke(binary, "run", "--job", recipe)
+        assert report["outputs"][0]["verified"]
+        assert read_png(dest, False, True) == [[sample] * 125] * 125
+        dest.unlink()
 
 
 if __name__ == "__main__":

@@ -2,20 +2,20 @@ use serde_json::{Value, json};
 
 /// Codec and recipe capabilities shared by the CLI and the local MCP server.
 pub fn capabilities() -> Value {
-    json!({
-        "schema_version": 1, "commands": ["capabilities", "plan", "run"],
+    let mut result = json!({
+        "schema_version": 1, "commands": ["capabilities", "plan", "run", "video", "delivery", "audio"],
         "batch_performance": {
             "automatic": true, "limits": ["threads", "ram_mib"], "ram_unit_bytes": 1_048_576,
             "plan_fields": ["performance", "inputs[].estimated_ram_bytes"],
             "report_fields": ["performance.peak_active_inputs", "performance.peak_reserved_bytes"]
         },
-        "operations": ["copy_original", "edit_copyright", "optimize_png_lossless", "optimize_jpeg_lossless", "optimize_webp_lossless", "reencode_webp_lossy", "convert_png_to_webp_lossless", "convert_png_to_webp_lossy", "resize_to_png_lossless", "resize_to_tiff_lossless", "resize_to_avif_lossless", "resize_to_avif_lossy", "resize_to_heic_lossless", "resize_to_heic_lossy", "resize_to_gif_lossless", "resize_to_gif_lossy", "resize_to_jxl_lossless", "archive_jpeg_to_jxl", "restore_jpeg_from_jxl", "resize_to_jpeg_lossy", "resize_to_webp_lossless", "resize_to_webp_lossy"], "presets": ["fast", "fast_rgba", "thorough", "smallest_pixel_exact", "smallest_pixel_exact_rgba"],
-        "png": {"lossless_search_presets": ["smallest_pixel_exact", "smallest_pixel_exact_rgba"], "exact_palette_max_rgba_values": 256, "require_rgba_preset": "smallest_pixel_exact_rgba", "require_rgba_presets": ["fast_rgba", "smallest_pixel_exact_rgba"]},
+        "operations": ["copy_original", "edit_copyright", "optimize_png_lossless", "optimize_jpeg_lossless", "optimize_webp_lossless", "reencode_webp_lossy", "convert_png_to_webp_lossless", "convert_png_to_webp_lossy", "resize_to_png_lossless", "resize_to_tiff_lossless", "resize_to_avif_lossless", "resize_to_avif_lossy", "resize_to_heic_lossless", "resize_to_heic_lossy", "resize_to_gif_lossless", "resize_to_gif_lossy", "resize_to_jxl_lossless", "archive_jpeg_to_jxl", "restore_jpeg_from_jxl", "resize_to_jpeg_lossy", "resize_to_webp_lossless", "resize_to_webp_lossy"], "presets": ["fast", "fast_rgba", "adaptive", "thorough", "smallest_pixel_exact", "smallest_pixel_exact_rgba"],
+        "png": {"lossless_search_presets": ["adaptive", "smallest_pixel_exact", "smallest_pixel_exact_rgba"], "exact_palette_max_rgba_values": 256, "require_rgba_preset": "smallest_pixel_exact_rgba", "require_rgba_presets": ["fast_rgba", "smallest_pixel_exact_rgba"]},
         "codecs": {"optimize_png_lossless": "oxipng 10.2.1", "optimize_jpeg_lossless": "libjpeg-turbo (turbojpeg 1.5.1)", "optimize_webp_lossless": "libwebp", "reencode_webp_lossy": "libwebp", "convert_png_to_webp_lossless": "libwebp", "convert_png_to_webp_lossy": "libwebp", "resize_to_png_lossless": "oxipng 10.2.1", "resize_to_avif_lossless": "libavif/libaom", "resize_to_avif_lossy": "libavif/libaom", "resize_to_heic_lossless": "heifer-hevc-enc", "resize_to_heic_lossy": "heifer-hevc-enc", "resize_to_gif_lossless": "gif/weezl", "resize_to_gif_lossy": "gif/weezl", "resize_to_jxl_lossless": "libjxl", "archive_jpeg_to_jxl": "libjxl", "restore_jpeg_from_jxl": "libjxl", "resize_to_tiff_lossless": "tiff 0.11.3 (Deflate)", "resize_to_jpeg_lossy": "libjpeg-turbo (turbojpeg 1.5.1)", "resize_to_webp_lossless": "libwebp", "resize_to_webp_lossy": "libwebp"},
         "copyright": {"formats": ["jpeg", "png", "webp"], "modes": ["fill_missing", "replace"], "default_mode": "fill_missing"},
         "webp": {"animated": false, "png_sources": ["Rgb8", "Rgba8"], "metadata": ["ICC", "EXIF", "XMP"], "default_mode": "lossless", "lossless_exact": true, "lossy_quality": {"min": 0, "max": 100}},
         "resize": {
-            "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff", "heic", "gif"],
+            "command_option": "--job", "source_formats": ["png", "jpeg", "webp", "tiff", "heic", "gif", "psd"],
             "jxl": {"bit_depths": [8,16], "lossless": true, "alpha_lossless": true, "icc": true, "exif": true, "xmp": true, "reversible_jpeg": true},
             "gif": {"animated": true, "animation_output_formats": ["gif"], "max_palette_entries": 256, "alpha": "binary", "delay_unit": "centiseconds", "repeat": "absent_infinite_or_finite", "icc": "rgb", "xmp": true, "lossy_quality": {"min": 0, "max": 100}},
             "heic": {"input_only": false, "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "bit_depths": [8], "single_primary_image": true, "sdr": true, "container_orientation": true, "icc": true, "exif": true, "xmp": true},
@@ -42,5 +42,45 @@ pub fn capabilities() -> Value {
         "batch": {"progress_option": "--progress", "progress_stream": "stderr", "cancel": "ctrl_c", "cancelled_exit_code": 130, "reports_blocked_outputs": true,
             "original_actions": ["keep", "replace", "trash", "delete"], "default_original_action": "keep"},
         "max_input_bytes": 134217728, "max_decoded_bytes": 134217728
-    })
+    });
+    result["png"]["decoded_memory_limit"] = json!({
+        "mode": "ram_budget", "operations": ["optimize_png_lossless", "check_image", "visual_preview"],
+        "compressed_input_max_bytes": crate::png_image::MAX_BYTES
+    });
+    result["resize"]["png_source_memory_limit"] = json!("ram_budget");
+    result["resize"]["psd"] = json!({
+        "input_only": true, "version": 1, "color_mode": "rgb", "bit_depths": [8],
+        "image": "merged_composite", "compression": ["raw", "packbits"], "icc": true,
+        "max_axis": 30000, "output_formats": ["webp"], "recipe_default_format": "webp",
+        "copy_original": true
+    });
+    let encoders = crate::media::probe_encoders();
+    result["video"] = crate::video::describe_capabilities(&encoders);
+    result["audio"] = crate::audio::describe_capabilities(&encoders);
+    result["recipe"]["variant_conditions"] = json!({
+        "field": "when", "match": "all",
+        "source_formats": ["png", "jpeg", "webp", "tiff", "gif", "heic", "jxl", "psd"],
+        "transparency": ["opaque", "transparent"],
+        "minimum_display_pixels": ["min_width", "min_height"],
+        "omissions_field": "omitted_variants"
+    });
+    result["recipe"]["series_crop"] = json!({
+        "source_formats": ["png"], "same_display_dimensions": true,
+        "padding_unit": "source_pixels_per_side", "max_padding": 32767,
+        "alpha_rule": "greater_than_zero_at_native_precision",
+        "bounds": "union_of_selected_sources", "all_transparent": "error",
+        "plan_field": "resize.series_crop"
+    });
+    result["delivery"] = json!({
+        "manifest_schema_version": 1,
+        "default_manifest": crate::delivery::MANIFEST_NAME,
+        "export_option": "--manifest",
+        "commands": ["check", "repair"],
+        "approval_option": "--approved-plan",
+        "original_actions": ["keep"],
+        "statuses": ["valid", "missing", "damaged", "outdated", "untracked", "obsolete", "omitted"],
+        "repairable_statuses": ["missing", "damaged", "outdated"],
+        "result_fields": ["repaired", "written", "reverified", "omitted"]
+    });
+    result
 }

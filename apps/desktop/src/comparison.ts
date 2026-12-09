@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { bytes, sizeDifference } from "./file-size";
+import { bytes, sizeDifferenceLabel } from "./file-size";
 
 type Side = "before" | "after";
 type Selection = { id: number; index: number } | { id: number; inputIndex: number; outputIndex: number };
@@ -7,6 +7,8 @@ interface ComparisonTarget {
   source: string;
   destination: string;
   member?: string;
+  inputBytes: number;
+  outputBytes?: number | null;
   orientation: number;
 }
 interface MeasuredLimit {
@@ -19,6 +21,9 @@ type TrialResult = (
   | { status: "ready"; before_bytes: number; after_bytes: number }
   | { status: "skipped"; reason: string }
 ) & { byte_limit?: MeasuredLimit | null };
+type OpeningResult = TrialResult
+  | { status: "measuring"; before_bytes: number; after_bytes?: number | null }
+  | { status: "rendering"; before_bytes: number };
 const sides: Side[] = ["before", "after"];
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -102,6 +107,8 @@ export function createImageComparison() {
     for (const side of sides) {
       const image = canvas(side);
       image.width = image.height = 0;
+      image.style.removeProperty("width");
+      image.style.removeProperty("height");
       byId("compare-" + side + "-size").textContent = "";
       byId("compare-" + side + "-bytes").textContent = "";
     }
@@ -111,6 +118,12 @@ export function createImageComparison() {
     void invoke("release_variant_preview", { ...trial }).catch(() => {});
     trial = undefined;
   }
+  function setStatus(state: "loading" | "measuring" | "loading-after" | "ready" | "closed" | "error" | "skipped", message = "") {
+    status.dataset.state = state;
+    status.classList.toggle("preview-loading", state === "loading" || state === "measuring" || state === "loading-after");
+    status.textContent = message;
+    status.hidden = !message;
+  }
   function close() {
     if (!dialog.open) return;
     releaseTrial(request);
@@ -119,9 +132,7 @@ export function createImageComparison() {
     resolution?.removeEventListener("change", watchResolution);
     resolution = undefined;
     clearImages();
-    status.dataset.state = "closed";
-    status.textContent = "";
-    status.hidden = true;
+    setStatus("closed");
     dialog.close();
   }
   closeButton.onclick = close;
@@ -130,7 +141,24 @@ export function createImageComparison() {
     close();
   };
 
-  async function loadSide(selection: Selection, side: Side, current: number, orientation: number) {
+  function showImages() {
+    const firstDisplay = images.hidden;
+    images.hidden = false;
+    applyZoom();
+    if (firstDisplay) {
+      for (const pane of images.querySelectorAll(".compare-viewport")) pane.scrollTo(0, 0);
+    }
+  }
+
+  function showOriginal(beforeBytes: number, pending: string) {
+    byId("compare-before-bytes").textContent = bytes(beforeBytes);
+    setStatus("loading-after", pending);
+    showImages();
+  }
+
+  async function loadSide(
+    selection: Selection, side: Side, current: number, orientation: number, targets: readonly Side[] = [side],
+  ) {
     const contents = "index" in selection
       ? await invoke<ArrayBuffer>("comparison_image", { ...selection, side })
       : await invoke<ArrayBuffer>("preview_variant_image", { id: selection.id, request: current, side });
@@ -138,9 +166,11 @@ export function createImageComparison() {
     const bitmap = await createImageBitmap(new Blob([contents], { type: mimeType(contents) }), { imageOrientation: "from-image" });
     try {
       if (current !== request) return;
-      const image = canvas(side);
-      showBitmap(image, bitmap, orientation);
-      byId("compare-" + side + "-size").textContent = `${image.width} × ${image.height} px`;
+      for (const target of targets) {
+        const image = canvas(target);
+        showBitmap(image, bitmap, orientation);
+        byId("compare-" + target + "-size").textContent = `${image.width} × ${image.height} px`;
+      }
       return contents.byteLength;
     } finally {
       bitmap.close();
@@ -155,7 +185,7 @@ export function createImageComparison() {
     limit.textContent = "Dateigrößenlimit " + bytes(measured.max_bytes) + " · " + quality;
     limit.hidden = false;
   }
-  async function open({ source, destination, member, orientation }: ComparisonTarget, selection: Selection) {
+  async function open({ source, destination, member, orientation, inputBytes, outputBytes }: ComparisonTarget, selection: Selection) {
     releaseTrial(request);
     const current = ++request;
     const preview = "inputIndex" in selection;
@@ -170,63 +200,89 @@ export function createImageComparison() {
       name.textContent = path.split(/[\\/]/).pop() || path;
       name.title = side === "before" && member ? source + "\n" + member : path;
     }
-    status.dataset.state = "loading";
     const variantName = byId("compare-after-name").textContent;
-    status.textContent = preview ? "Variante „" + variantName + "“ wird im Arbeitsspeicher erzeugt …"
-      : "Bildvergleich für „" + variantName + "“ wird geladen …";
-    status.hidden = false;
+    setStatus("loading", preview ? "Variante „" + variantName + "“ wird im Arbeitsspeicher erzeugt …"
+      : "Bildvergleich für „" + variantName + "“ wird geladen …");
     if (!dialog.open) dialog.showModal();
     closeButton.focus();
     for (const pane of images.querySelectorAll(".compare-viewport")) sizeObserver.observe(pane);
     watchResolution();
     let subject = "Bildvorschau";
     let measured: Extract<TrialResult, { status: "ready" }> | undefined;
-    const lengths = { before: 0, after: 0 };
+    let unreadSides: readonly Side[] = sides;
+    let after = 0;
     try {
       if (preview) {
         trial = { id: selection.id, request: current };
-        const result = await invoke<TrialResult>("preview_variant", { ...selection, request: current });
+        const args = { ...selection, request: current };
+        let result = await invoke<OpeningResult>("preview_variant", args);
         if (current !== request) return;
+        if (result.status === "measuring" || result.status === "rendering") {
+          // Only the native pixel-preserving path can share a source decode across both canvases.
+          const samePixels = result.status === "measuring";
+          unreadSides = samePixels ? [] : ["after"];
+          const beforeBytes = result.before_bytes;
+          const cachedSize = result.status === "measuring" ? result.after_bytes : undefined;
+          const drawing = loadSide(selection, "before", current, orientation, samePixels ? sides : ["before"]).then(length => {
+            if (current !== request || length === undefined) return;
+            if (samePixels) {
+              byId("compare-before-bytes").textContent = bytes(beforeBytes);
+              if (cachedSize == null) {
+                setStatus("measuring", "Die exakte PNG-Dateigröße wird berechnet …");
+              }
+              showImages();
+            } else {
+              showOriginal(beforeBytes, "Die Ausgabevariante wird erzeugt …");
+            }
+          });
+          const measurement = cachedSize == null
+            ? invoke<TrialResult>("measure_preview_variant", args)
+            : Promise.resolve({ status: "ready" as const, before_bytes: beforeBytes, after_bytes: cachedSize });
+          [, result] = await Promise.all([drawing, measurement]);
+          if (current !== request) return;
+        }
         if (result.status === "skipped") {
-          status.dataset.state = "skipped";
-          status.textContent = result.byte_limit && result.byte_limit.selected_quality == null
+          clearImages();
+          setStatus("skipped", result.byte_limit && result.byte_limit.selected_quality == null
             ? "Der Export würde diese Variante überspringen, weil keine getestete Qualitätsstufe ins Limit passt."
-            : result.reason;
+            : result.reason);
           showLimit(result.byte_limit);
           return;
         }
         measured = result;
+        after = measured.after_bytes;
       }
-      for (const side of sides) {
+      for (const side of unreadSides) {
         const label = side === "before" ? "Original" : byId("compare-after-label").textContent;
         subject = label + " „" + byId("compare-" + side + "-name").textContent + "“";
         const length = await loadSide(selection, side, current, side === "before" ? orientation : 1);
         if (current !== request || length === undefined) return;
-        lengths[side] = length;
+        if (side === "after") {
+          after = measured?.after_bytes ?? outputBytes ?? length;
+        } else if (canvas(side).width * canvas(side).height * 4 > 128 * 1024 * 1024) {
+          showOriginal(measured?.before_bytes ?? inputBytes, "Das Ausgabebild wird geladen …");
+        }
       }
     } catch (error) {
       if (current !== request) return;
+      // A failed measurement can race a pending bitmap decode.
+      request++;
       clearImages();
-      status.dataset.state = "error";
       const detail = error instanceof Error ? error.message : String(error);
-      status.textContent = subject + " kann nicht angezeigt werden. " + detail;
+      setStatus("error", subject + " kann nicht angezeigt werden. " + detail);
       return;
     } finally {
       releaseTrial(current);
     }
-    const before = measured?.before_bytes ?? lengths.before;
-    const after = measured?.after_bytes ?? lengths.after;
+    // A PSD is drawn from a PNG of its composite. Show the original file size.
+    const before = measured?.before_bytes ?? inputBytes;
     byId("compare-before-bytes").textContent = bytes(before);
     byId("compare-after-bytes").textContent = bytes(after);
-    difference.textContent = after === before ? "Gleiche Dateigröße"
-      : sizeDifference({ delta_bytes: after - before, delta_percent: before ? 100 * (after - before) / before : null });
+    difference.replaceChildren(after === before ? "Gleiche Dateigröße"
+      : sizeDifferenceLabel({ delta_bytes: after - before, delta_percent: before ? 100 * (after - before) / before : null }));
     showLimit(measured?.byte_limit);
-    status.dataset.state = "ready";
-    status.textContent = "";
-    status.hidden = true;
-    images.hidden = false;
-    applyZoom();
-    for (const pane of images.querySelectorAll(".compare-viewport")) pane.scrollTo(0, 0);
+    setStatus("ready");
+    showImages();
   }
 
   return { open, close, get visible() { return dialog.open; } };

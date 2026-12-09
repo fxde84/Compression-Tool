@@ -4,12 +4,14 @@ use fast_image_resize::{PixelType, images::Image as PixelImage, pixels::U16x4};
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
 
+mod adaptive;
 mod copyright;
 mod palette;
 mod strict;
 pub(crate) use copyright::{copyright_metadata, text_copyright, with_copyright_metadata};
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
+pub(crate) use adaptive::MAX_SEARCH_PIXELS;
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 fn write_chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) -> Result<()> {
@@ -141,6 +143,19 @@ fn permits_recompression(kind: &[u8]) -> bool {
         )
 }
 
+// Raster bytes and compressed-file bytes are different limits. Keep the
+// existing decoder metadata/row bound; budget large caller-owned frames.
+pub(crate) fn check_decode_budget(file_size: usize, raster_bytes: usize) -> Result<()> {
+    if raster_bytes > MAX_BYTES {
+        crate::performance::check_working_set(
+            crate::performance::estimate_read_bytes(file_size as u64)
+                .saturating_add(MAX_BYTES as u64)
+                .saturating_add((raster_bytes as u64).saturating_mul(2)),
+        )?;
+    }
+    Ok(())
+}
+
 pub fn inspect(data: &[u8]) -> Result<Fingerprint> {
     inspect_metadata(data, None)
 }
@@ -170,9 +185,20 @@ fn inspect_metadata(data: &[u8], expected: Option<&Metadata>) -> Result<Fingerpr
     let len = reader
         .output_buffer_size()
         .context("PNG-Abmessungen zu groß")?;
-    ensure!(len <= MAX_BYTES, "Dekodiertes PNG überschreitet 128 MiB");
-    let mut pixels = vec![0; len];
-    let frame = reader.next_frame(&mut pixels)?;
+    check_decode_budget(data.len(), len)?;
+    let (width, height) = reader.info().size();
+    let (color_type, bit_depth) = reader.output_color_type();
+    let mut hash = Sha256::new();
+    if reader.info().interlaced {
+        // Adam7 rows arrive in pass order; compare the reconstructed raster.
+        let mut pixels = vec![0; len];
+        let frame = reader.next_frame(&mut pixels)?;
+        hash.update(&pixels[..frame.buffer_size()]);
+    } else {
+        while let Some(row) = reader.next_row()? {
+            hash.update(row.data());
+        }
+    }
     reader.finish()?;
     if let Some(expected) = expected {
         ensure!(
@@ -182,11 +208,11 @@ fn inspect_metadata(data: &[u8], expected: Option<&Metadata>) -> Result<Fingerpr
         );
     }
     Ok(Fingerprint {
-        width: frame.width,
-        height: frame.height,
-        bit_depth: frame.bit_depth as u8,
-        color_type: frame.color_type,
-        pixels: Sha256::digest(&pixels[..frame.buffer_size()]).into(),
+        width,
+        height,
+        bit_depth: bit_depth as u8,
+        color_type,
+        pixels: hash.finalize().into(),
         metadata,
         icc_digest: reader
             .info()
@@ -303,7 +329,7 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, ResizeInfo, Metadata)> {
     } else {
         PixelType::U8x4
     };
-    crate::resize::check_dimensions(width, height, pixel_type)?;
+    crate::resize::check_png_source_size(width, height, pixel_type, data.len())?;
     ensure!(
         !has_chromaticities || info.srgb.is_some() || has_icc,
         "Größenänderung mit cHRM erfordert eine sRGB-Kennzeichnung oder ein ICC-Profil"
@@ -394,26 +420,18 @@ pub fn for_resize(data: &[u8]) -> Result<(Raster, ResizeInfo, Metadata)> {
     ))
 }
 
-pub fn encode_resized(
-    image: &Raster,
-    png_info: ResizeInfo,
-    icc: Option<&[u8]>,
-    metadata: &Metadata,
-    preset: crate::Preset,
-) -> Result<(Vec<u8>, &'static str)> {
-    let (width, height) = (image.pixels.width(), image.pixels.height());
-    let (depth, color) = (image.depth(), image.color);
-    let packed;
-    let samples = match depth {
-        png::BitDepth::Eight if color == png::ColorType::Rgba => image.pixels.buffer(),
+pub(super) fn packed_samples(image: &Raster) -> Result<std::borrow::Cow<'_, [u8]>> {
+    let color = image.color;
+    Ok(match image.depth() {
+        png::BitDepth::Eight if color == png::ColorType::Rgba => image.pixels.buffer().into(),
         png::BitDepth::Eight => {
             let pixels = image.pixels.buffer().chunks_exact(4);
-            packed = match color {
+            match color {
                 png::ColorType::Grayscale => pixels.map(|p| p[0]).collect(),
                 png::ColorType::GrayscaleAlpha => pixels.flat_map(|p| [p[0], p[3]]).collect(),
                 _ => pixels.flat_map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>(),
-            };
-            &packed
+            }
+            .into()
         }
         png::BitDepth::Sixteen => {
             let channels: &[usize] = match color {
@@ -423,18 +441,29 @@ pub fn encode_resized(
                 png::ColorType::Rgba => &[0, 1, 2, 3],
                 png::ColorType::Indexed => anyhow::bail!("Ungültiger 16-Bit-PNG-Farbtyp"),
             };
-            let mut bytes =
-                Vec::with_capacity(width as usize * height as usize * channels.len() * 2);
+            let mut bytes = Vec::with_capacity(image.pixels.buffer().len() / 4 * channels.len());
             for pixel in image.pixels.typed_image::<U16x4>().unwrap().pixels() {
                 for &channel in channels {
                     bytes.extend_from_slice(&pixel.0[channel].to_be_bytes());
                 }
             }
-            packed = bytes;
-            &packed
+            bytes.into()
         }
         _ => unreachable!("Skalierungsraster erfordert 8 oder 16 Bit"),
-    };
+    })
+}
+
+pub fn encode_resized(
+    image: &Raster,
+    png_info: ResizeInfo,
+    icc: Option<&[u8]>,
+    metadata: &Metadata,
+    preset: crate::Preset,
+) -> Result<(Vec<u8>, &'static str)> {
+    let (width, height) = (image.pixels.width(), image.pixels.height());
+    let (depth, color) = (image.depth(), image.color);
+    let packed = packed_samples(image)?;
+    let samples = packed.as_ref();
     let mut bytes = Vec::new();
     let mut info = png::Info::with_size(width, height);
     info.color_type = color;
@@ -564,10 +593,11 @@ pub fn optimize(
     reference: &Fingerprint,
     preset: crate::Preset,
 ) -> Result<crate::Candidate> {
-    use crate::{Candidate, Preset};
+    use crate::Preset;
     let level = match preset {
         Preset::Fast | Preset::FastRgba => 1,
         Preset::Thorough => 4,
+        Preset::Adaptive => return adaptive::optimize(source_bytes, reference),
         Preset::SmallestPixelExact | Preset::SmallestPixelExactRgba => {
             return strict::smallest(
                 source_bytes,
@@ -576,6 +606,15 @@ pub fn optimize(
             );
         }
     };
+    optimize_level(source_bytes, reference, level)
+}
+
+fn optimize_level(
+    source_bytes: &[u8],
+    reference: &Fingerprint,
+    level: u8,
+) -> Result<crate::Candidate> {
+    use crate::Candidate;
     let candidate = strict::encode_oxipng(source_bytes, level)?;
     if candidate == source_bytes {
         return Ok(Candidate::Original("no_savings"));

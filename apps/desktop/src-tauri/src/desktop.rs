@@ -8,12 +8,17 @@ use compression_core::{
     recipe_source_selection_key, run_job_with_output_digests, with_performance,
 };
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
+mod audio_export;
+mod delivery;
+mod proof_sheet;
+mod video_export;
 mod visual_preview;
 use visual_preview::VisualPreview;
 
@@ -22,7 +27,15 @@ use visual_preview::VisualPreview;
 struct Session {
     id: u64,
     preview: Option<JobPlan>,
+    video_id: u64,
+    video_plan: Option<compression_core::video::VideoPlan>,
+    video_batch_plan: Option<compression_core::video::batch::Plan>,
+    audio_id: u64,
+    audio_plans: Vec<(usize, compression_core::audio::AudioPlan)>,
     comparisons: Vec<Result<ComparisonPair, &'static str>>,
+    proof_context: proof_sheet::ProofContext,
+    delivery_approval: Option<compression_core::delivery::RepairPlan>,
+    proof_sheet: Option<Arc<proof_sheet::Sheet>>,
     visual: VisualPreview,
     active: Option<Arc<AtomicBool>>,
     list_request: u64,
@@ -32,6 +45,22 @@ struct Session {
 type SharedSession = Mutex<Session>;
 
 impl Session {
+    fn begin_media_check(&mut self) -> Result<Arc<AtomicBool>, String> {
+        if self.active.is_some() {
+            return Err("Ein Auftrag läuft bereits.".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.active = Some(cancel.clone());
+        Ok(cancel)
+    }
+
+    fn begin_video_plan(&mut self) -> Result<Arc<AtomicBool>, String> {
+        let cancel = self.begin_media_check()?;
+        self.video_plan = None;
+        self.video_batch_plan = None;
+        Ok(cancel)
+    }
+
     fn begin_export(&mut self, id: u64, cancel: Arc<AtomicBool>) -> Option<JobPlan> {
         if self.active.is_some() || self.id != id {
             return None;
@@ -72,6 +101,7 @@ struct ExportResult {
     #[serde(flatten)]
     report: JobReport,
     completion: Completion,
+    delivery_manifest: Option<Result<PathBuf, String>>,
     comparison_reasons: Vec<Option<&'static str>>,
 }
 
@@ -118,7 +148,6 @@ fn load_recipe(selection: &str, file: Option<&Path>, draft: Option<Value>) -> Re
         "smallest_pixel_exact" => {
             include_str!("../../../../examples/kleinste-pixelgleiche-png.json")
         }
-        "sizes" => include_str!("../../../../examples/mehrgroessen.json"),
         "edges" => include_str!("../../../../examples/fotokanten.json"),
         "editor" => return crate::editor::parse_draft(draft.context("Rezeptentwurf fehlt")?),
         "custom" => {
@@ -162,14 +191,11 @@ fn prepare(
     input: PathBuf,
     files: Option<Vec<PathBuf>>,
     included_sources: Option<Vec<String>>,
-    selection: String,
-    file: Option<PathBuf>,
-    draft: Option<Value>,
+    recipe: Recipe,
     output: Option<PathBuf>,
     cancel: &AtomicBool,
     on_blocked: impl FnMut(&BlockedOutput),
 ) -> Result<Option<JobPlan>> {
-    let recipe = load_recipe(&selection, file.as_deref(), draft)?;
     if let Some(paths) = files {
         ensure!(
             output.as_deref().is_none_or(Path::is_absolute),
@@ -267,7 +293,26 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
     if paths.is_empty() {
         return Err("Bitte mindestens eine Quelle wählen.".into());
     }
+    let videos = paths
+        .iter()
+        .filter(|path| {
+            path.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("mkv")
+            }) && !path.is_dir()
+        })
+        .count();
+    if videos > 0 {
+        return if videos == paths.len() {
+            Ok(json!("video"))
+        } else {
+            Err(
+                "Bitte für den Videoexport ausschließlich MP4- oder MKV-Aufnahmen auswählen."
+                    .into(),
+            )
+        };
+    }
     let mut images = Vec::with_capacity(paths.len());
+    let mut has_audio = false;
     for path in &paths {
         let info = path
             .metadata()
@@ -279,14 +324,18 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
             return if paths.len() == 1 {
                 Ok(json!("container"))
             } else {
-                Err(
-                    "Bitte Bilddateien gemeinsam oder einen einzelnen Ordner bzw. ein ZIP wählen."
-                        .into(),
-                )
+                Err("Bitte einen Ordner oder ein ZIP einzeln öffnen.".into())
             };
         }
+        if info.is_file() && compression_core::audio::is_audio_path(path) {
+            has_audio = true;
+            continue;
+        }
         if !info.is_file() || !is_recipe_image(path) {
-            return Err(format!("Keine unterstützte Bilddatei: {}", path.display()));
+            return Err(format!(
+                "Kein unterstütztes Dateiformat: {}",
+                path.display()
+            ));
         }
         // Match the recipe planner's Windows path comparison, while retaining the
         // selected spelling for names, source reports and original-file actions.
@@ -298,12 +347,56 @@ async fn classify_sources(paths: Vec<PathBuf>) -> Result<Value, String> {
             "input_bytes": info.len(),
         }));
     }
+    if has_audio {
+        if !images.is_empty() {
+            return Err("Bitte für einen Audioexport nur Audiodateien zusammen wählen.".into());
+        }
+        return Ok(json!("audio"));
+    }
     Ok(json!(images))
 }
 
 #[tauri::command]
 fn log_status(log: State<'_, Log>) -> Value {
     log.status()
+}
+
+#[tauri::command]
+fn set_window_appearance(
+    window: tauri::Window,
+    theme: Option<tauri::Theme>,
+    background: [u8; 3],
+    text: [u8; 3],
+) -> Result<(), String> {
+    use windows_sys::Win32::{
+        Foundation::E_INVALIDARG,
+        Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute},
+    };
+
+    window.set_theme(theme).map_err(|error| error.to_string())?;
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    for (attribute, [r, g, b]) in [(DWMWA_CAPTION_COLOR, background), (DWMWA_TEXT_COLOR, text)] {
+        let color = u32::from_le_bytes([r, g, b, 0]);
+        // DWM copies this COLORREF during the call on the window's UI thread.
+        let result = unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0,
+                attribute as u32,
+                (&raw const color).cast(),
+                size_of_val(&color) as u32,
+            )
+        };
+        if result == E_INVALIDARG {
+            // Earlier Windows versions use the native light/dark theme set above.
+            return Ok(());
+        }
+        if result < 0 {
+            return Err(format!(
+                "Windows-Titelleiste einfärben: Fehler {result:#010x}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -346,6 +439,9 @@ async fn preview(
         }
         session.preview = None;
         session.comparisons.clear();
+        session.proof_sheet = None;
+        session.delivery_approval = None;
+        session.proof_context = Default::default();
         session.visual.reset();
         session.active = Some(cancel.clone());
         session.id += 1;
@@ -359,22 +455,26 @@ async fn preview(
         "info",
         json!({"input":input,"files":files,"included_sources":included_sources.as_deref(),"recipe":selection,"recipe_file":file,"draft_outputs":draft.as_ref().and_then(|v| v["outputs"].as_array()).map(Vec::len),"output":output}),
     );
+    let file_count = files.as_ref().map_or(0, Vec::len);
     let container = files.is_none().then(|| input.clone());
     let worker = app.clone();
     let _slot = reader.lock().await;
     let result = tauri::async_runtime::spawn_blocking(move || {
         let log = worker.state::<Log>();
         with_performance(performance.unwrap_or_default(), || {
-            prepare(input, files, included_sources, selection, file, draft, output, &cancel, |row| {
+            let recipe = load_recipe(&selection, file.as_deref(), draft)?;
+            let context = proof_sheet::ProofContext::new(&recipe, files.as_deref());
+            let plan = prepare(input, files, included_sources, recipe, output, &cancel, |row| {
                 log.record(&worker, Some(id), "preview.blocked", "error",
                     json!({"source":row.source,"archive_member":row.archive_member,"destination":row.destination,"message":row.message}));
-            })
+            })?;
+            Ok(plan.map(|plan| (plan, context)))
         })
     })
     .await;
     let mut session = state.lock().unwrap();
     session.active = None;
-    let Some(plan) = result
+    let Some((plan, context)) = result
         .context("Vorschau erstellen")
         .and_then(|v| v)
         .map_err(|error| {
@@ -392,27 +492,19 @@ async fn preview(
         log.record(&app, Some(id), "preview.cancelled", "info", detail.clone());
         return Err(detail);
     };
-    let source_keys = container
-        .map(|root| {
-            plan.inputs
-                .iter()
-                .map(|group| {
-                    let first = group
-                        .outputs
-                        .first()
-                        .context("Ausgabe im Quellenplan fehlt")?;
-                    recipe_source_selection_key(
-                        &root,
-                        &first.source,
-                        first.archive_member.as_deref(),
-                    )
-                })
-                .collect::<Result<Vec<_>>>()
-        })
+    let source_rows = container
+        .map(|root| planned_source_rows(&root, &plan))
         .transpose()
         .map_err(failure)?;
-    log.record(&app, Some(id), "preview.ready", "info",
-        json!({"sources":plan.inputs.len(),"outputs":plan.inputs.iter().map(|i|i.outputs.len()).sum::<usize>(), "output":plan.output_root}));
+    log.record(
+        &app,
+        Some(id),
+        "preview.ready",
+        "info",
+        json!({"sources":source_rows.as_ref().map_or(file_count, Vec::len),
+            "outputs":plan.inputs.iter().map(|i|i.outputs.len()).sum::<usize>(),
+            "omitted_variants":plan.omitted_variants.len(),"output":plan.output_root}),
+    );
     let reasons: Vec<Vec<_>> = plan
         .inputs
         .iter()
@@ -421,8 +513,12 @@ async fn preview(
                 .outputs
                 .iter()
                 .map(|output| {
-                    output
-                        .check_visual_preview()
+                    plan.performance
+                        .as_ref()
+                        .map_or_else(
+                            || output.check_visual_preview(),
+                            |p| output.check_visual_preview_for_limits(&p.limits),
+                        )
                         .err()
                         .map(|error| error.to_string())
                 })
@@ -430,9 +526,54 @@ async fn preview(
         })
         .collect();
     let view =
-        json!({"id":id, "plan":&plan, "source_keys":source_keys, "visual_preview_reasons":reasons});
+        json!({"id":id, "plan":&plan, "source_rows":source_rows, "visual_preview_reasons":reasons});
+    if plan.inputs.is_empty() {
+        session.proof_sheet = Some(Arc::new(context.sheet(
+            &[],
+            &plan.omitted_variants,
+            u64::MAX,
+        )));
+    }
+    session.proof_context = context;
     session.preview = Some(plan);
     Ok(view)
+}
+
+fn planned_source_rows(root: &Path, plan: &JobPlan) -> Result<Vec<RecipeSourceRow>> {
+    let mut sources = BTreeMap::new();
+    for input in &plan.inputs {
+        let output = input
+            .outputs
+            .first()
+            .context("Ausgabe im Quellenplan fehlt")?;
+        sources.insert((&output.source, &output.archive_member), output.input_bytes);
+    }
+    for omitted in &plan.omitted_variants {
+        sources.insert(
+            (&omitted.source, &omitted.archive_member),
+            omitted.input_bytes,
+        );
+    }
+    sources
+        .into_iter()
+        .map(|((source, member), size)| {
+            let name = member
+                .as_deref()
+                .map(Path::new)
+                .unwrap_or(source)
+                .file_name()
+                .context("Dateiname fehlt")?
+                .to_string_lossy()
+                .into_owned();
+            Ok(RecipeSourceRow {
+                name,
+                source: source.clone(),
+                archive_member: member.clone(),
+                input_bytes: size as u64,
+                selection_key: recipe_source_selection_key(root, source, member.as_deref())?,
+            })
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -465,12 +606,13 @@ async fn export(
     id: u64,
     progress: Channel<Value>,
     actions: Option<Actions>,
+    save_manifest: Option<bool>,
     state: State<'_, SharedSession>,
     reader: State<'_, tauri::async_runtime::Mutex<()>>,
     app: AppHandle,
 ) -> Result<ExportResult, Value> {
     let cancel = Arc::new(AtomicBool::new(false));
-    let plan = {
+    let (plan, proof_context) = {
         let mut session = state.lock().unwrap();
         let Some(plan) = session.begin_export(id, cancel.clone()) else {
             let detail = json!({"message":"Bitte die Vorschau neu erstellen."});
@@ -478,7 +620,7 @@ async fn export(
                 .record(&app, Some(id), "export.rejected", "warning", detail.clone());
             return Err(detail);
         };
-        plan
+        (plan, std::mem::take(&mut session.proof_context))
     };
     let log = app.state::<Log>();
     log.record(
@@ -494,6 +636,13 @@ async fn export(
         let log = worker.state::<Log>();
         let output_root = plan.output_root.clone();
         let expected = plan.inputs.iter().map(|input| input.outputs.len()).sum();
+        let manifest_path = if save_manifest.unwrap_or(false) {
+            let path = delivery::path(&plan)?;
+            compression_core::delivery::validate_manifest_export(&path, &plan)?;
+            Some(path)
+        } else {
+            None
+        };
         let report = run_job_with_output_digests(
             plan,
             &cancel,
@@ -533,16 +682,27 @@ async fn export(
             },
             json!({"status":report.status, "outputs":report.outputs.len()}),
         );
+        let delivery_manifest = manifest_path.map(|path| {
+            compression_core::delivery::create_manifest(&path, path.parent().unwrap(), &report)
+                .map(|_| path)
+                .map_err(|error| format!("{error:#}"))
+        });
         let completion = crate::completion::finish(
             &worker,
             id,
             actions.unwrap_or_default(),
             output_root.as_deref(),
             expected,
+            !matches!(delivery_manifest, Some(Err(_))),
             &report,
             &cancel,
         );
         let comparisons = report.comparison_pairs();
+        let proof_sheet = proof_context.sheet(
+            &report.outputs,
+            &report.omitted_variants,
+            report.performance.preview.limits.ram_budget_bytes,
+        );
         let comparison_reasons = comparisons
             .iter()
             .map(|pair| pair.as_ref().err().copied())
@@ -551,9 +711,11 @@ async fn export(
             ExportResult {
                 report,
                 completion,
+                delivery_manifest,
                 comparison_reasons,
             },
             comparisons,
+            proof_sheet,
         ))
     })
     .await;
@@ -562,8 +724,9 @@ async fn export(
     result
         .context("Stapelexport ausführen")
         .and_then(|v| v)
-        .map(|(response, comparisons)| {
+        .map(|(response, comparisons, proof_sheet)| {
             session.comparisons = comparisons;
+            session.proof_sheet = Some(Arc::new(proof_sheet));
             response
         })
         .map_err(|error| {
@@ -593,20 +756,36 @@ fn cancel(app: AppHandle, state: State<'_, SharedSession>) {
     }
 }
 
-pub fn run() {
+pub fn run(portable: Option<crate::startup::PortableData>) -> tauri::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SharedSession::default())
         .manage(tauri::async_runtime::Mutex::new(()))
-        .setup(|app| {
-            let directory = match std::env::var_os("COMPRESSION_TOOL_LOG_DIR") {
-                Some(path) => Ok(PathBuf::from(path)),
+        .setup(move |app| {
+            let log_dir = std::env::var_os("COMPRESSION_TOOL_LOG_DIR").map(PathBuf::from)
+                .or_else(|| portable.as_ref().map(|data| data.logs.clone()));
+            let directory = match log_dir {
+                Some(path) => Ok(path),
                 None => app.path().app_local_data_dir().map(|p| p.join("logs")).map_err(Into::into),
             };
             let log = Log::start(directory);
             log.record(app.handle(), None, "session.start", "info",
                 json!({"version":app.package_info().version.to_string(),"pid":std::process::id(),"exe":std::env::current_exe().ok()}));
             app.manage(log);
+            // Configure the profile before WebView2 creates the first window.
+            let config = &app.config().app.windows[0];
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), config)
+                .and_then(|builder| {
+                    let builder = match portable {
+                        Some(data) => builder.data_directory(data.profile),
+                        None => builder,
+                    };
+                    builder.build()
+                });
+            if let Err(error) = window {
+                crate::startup::show_error(&format!("Das Programmfenster konnte nicht geöffnet werden.\n\nPrüfe die Microsoft Edge WebView2 Runtime und die Schreibrechte des Datenordners.\n\n{error}"));
+                app.handle().exit(1);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -625,9 +804,8 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, visual_preview::preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, cancel, log_status, open_log_folder, log_ui_error, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
+        .invoke_handler(tauri::generate_handler![list_sources, preview, estimate_size, export, comparison_image, proof_sheet::proof_page, proof_sheet::proof_image, delivery::check_delivery, delivery::repair_delivery, visual_preview::preview_variant, visual_preview::measure_preview_variant, visual_preview::preview_variant_image, visual_preview::release_variant_preview, video_export::inspect_video, video_export::inspect_video_batch, video_export::plan_video, video_export::export_video, video_export::plan_video_batch, video_export::export_video_batch, audio_export::plan_audio, audio_export::export_audio, cancel, log_status, open_log_folder, log_ui_error, set_window_appearance, classify_sources, clipboard_files, crate::editor::read_editor_recipe, crate::editor::save_editor_recipe])
         .run(tauri::generate_context!())
-        .expect("Windows-Oberfläche starten");
 }
 
 #[cfg(test)]
@@ -680,6 +858,7 @@ mod completion_session_tests {
                 schema_version: 1,
                 output_root: None,
                 inputs: vec![],
+                omitted_variants: vec![],
                 performance_options: PerformanceOptions::default(),
                 performance: None,
             }),

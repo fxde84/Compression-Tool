@@ -1,3 +1,4 @@
+pub mod audio;
 mod avif_image;
 mod byte_limit;
 pub use byte_limit::ByteLimitReport;
@@ -5,7 +6,8 @@ mod capabilities;
 pub use capabilities::capabilities;
 mod comparison;
 mod copy_original;
-pub use comparison::{ComparisonImage, ComparisonPair};
+pub mod delivery;
+pub use comparison::{ComparisonImage, ComparisonPair, ProofImage};
 mod copyright;
 mod exif;
 mod gif_image;
@@ -15,16 +17,22 @@ mod icc;
 mod inspection;
 pub use inspection::check_image;
 mod job;
+pub use job::series_crop::{SeriesCrop, SeriesCropSettings};
 mod jpeg_image;
 mod jxl_image;
+mod media;
 mod originals;
 pub mod performance;
 pub use performance::{PerformanceLimits, PerformanceOptions, with_performance};
 mod photo;
 mod png_image;
+mod proof_display;
+use proof_display::proof_display_image;
+mod psd_image;
 mod recipe;
 mod resize;
 mod tiff_image;
+pub mod video;
 mod webp_image;
 mod xmp;
 
@@ -34,10 +42,10 @@ pub use xmp::report::{
 
 pub use copyright::{CopyrightAction, CopyrightChange, CopyrightEdit, CopyrightMode};
 pub use job::{
-    BlockedOutput, Input, InputPlan, Job, JobPlan, JobProgress, JobReport, Output, OutputReport,
-    PlanningFailures, PreviewImages, SizeEstimate, SizeTotals, VariantPreview, plan_job,
-    plan_job_cancellable, run_job, run_job_with_diagnostics, run_job_with_output_digests,
-    run_job_with_progress,
+    BlockedOutput, DeferredPreview, Input, InputPlan, Job, JobPlan, JobProgress, JobReport,
+    OmittedVariant, Output, OutputReport, PlanningFailures, PreviewImages, PreviewMeasurement,
+    PreviewStart, SizeEstimate, SizeTotals, VariantPreview, plan_job, plan_job_cancellable,
+    run_job, run_job_with_diagnostics, run_job_with_output_digests, run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
@@ -59,6 +67,27 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
+
+/// The portable Windows package keeps its tools and user data next to the executable.
+#[cfg(windows)]
+pub fn portable_app_dir() -> std::io::Result<Option<PathBuf>> {
+    package_dir("portable.flag")
+}
+
+#[cfg(windows)]
+fn package_dir(marker_name: &str) -> std::io::Result<Option<PathBuf>> {
+    let mut directory = std::env::current_exe()?;
+    directory.pop();
+    match fs::metadata(directory.join(marker_name)) {
+        Ok(marker) if marker.is_file() => Ok(Some(directory)),
+        Ok(_) => Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            format!("{marker_name} muss im Programmordner eine Datei sein."),
+        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
 
 /// Keep structured planning and metadata diagnostics identical across local clients.
 pub fn error_report(cause: &anyhow::Error) -> serde_json::Value {
@@ -86,6 +115,7 @@ pub fn error_report(cause: &anyhow::Error) -> serde_json::Value {
 pub enum Preset {
     Fast,
     FastRgba,
+    Adaptive,
     Thorough,
     SmallestPixelExact,
     SmallestPixelExactRgba,
@@ -95,7 +125,10 @@ impl Preset {
     fn is_png_only(self) -> bool {
         matches!(
             self,
-            Self::FastRgba | Self::SmallestPixelExact | Self::SmallestPixelExactRgba
+            Self::FastRgba
+                | Self::Adaptive
+                | Self::SmallestPixelExact
+                | Self::SmallestPixelExactRgba
         )
     }
 
@@ -481,6 +514,9 @@ fn prepare_original(
             color,
         )
     } else {
+        if let Some(weight) = performance::large_png_header_weight(source_bytes) {
+            performance::check_working_set(weight)?;
+        }
         let image = png_image::inspect(source_bytes)?;
         let (width, height, depth, color) = (
             image.width,
@@ -607,12 +643,13 @@ pub fn reopen(plan: Plan) -> Result<Prepared> {
         )
     } else if let Some(resize) = &plan.resize {
         let image = resize::ResizeSource::read(&source)?;
-        let actual = image.prepare(
+        let actual = image.prepare_with_crop(
             &source,
             Target::from_plan(&plan),
             plan.preset,
             plan.quality,
             resize.settings,
+            resize.series_crop,
         )?;
         (actual, Reference::Resize(Box::new(image)))
     } else {
@@ -753,6 +790,7 @@ enum Publication<'a> {
     Normal,
     WithDigest,
     Replacement(&'a mut NamedTempFile),
+    Delivery(&'a mut NamedTempFile),
     Preview {
         replacing: bool,
         image: Option<&'a mut Vec<u8>>,
@@ -772,13 +810,17 @@ impl Publication<'_> {
     }
 
     fn should_skip(&self, plan: &Plan) -> Result<bool> {
-        Ok(!self.replaces_original()
+        Ok(!matches!(self, Self::Delivery(_))
+            && !self.replaces_original()
             && (plan.destination_exists || entry_exists(&plan.destination)?))
     }
 
     fn output_digest(&self, bytes: &[u8]) -> Option<[u8; 32]> {
-        matches!(self, Self::WithDigest | Self::Replacement(_))
-            .then(|| Sha256::digest(bytes).into())
+        matches!(
+            self,
+            Self::WithDigest | Self::Replacement(_) | Self::Delivery(_)
+        )
+        .then(|| Sha256::digest(bytes).into())
     }
 }
 
@@ -912,7 +954,7 @@ fn publish_or_skip(
         return Ok(None);
     }
     let destination = &plan.destination;
-    if let Publication::Replacement(file) = publication {
+    if let Publication::Replacement(file) | Publication::Delivery(file) = publication {
         write_candidate(file, bytes, plan)?;
         return Ok(None);
     }

@@ -1,0 +1,118 @@
+#proof-open {
+  align-self: flex-start;
+  margin: 10px 16px;
+}
+#proof-sheet {
+  width: min(1120px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  padding: 0;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: var(--dialog-shadow);
+}
+#proof-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+#proof-sheet::backdrop {
+  background: var(--backdrop);
+}
+.proof-toolbar, .proof-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 20px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.proof-toolbar {
+  background: var(--field);
+  border-bottom: 1px solid var(--rule);
+}
+.proof-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.proof-toolbar select { max-width: 13em; }
+#proof-refresh {
+  margin-inline-start: auto;
+}
+#proof-grid {
+  --proof-mat: white;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px;
+}
+#proof-grid[data-background="dark"] {
+  --proof-mat: #111;
+}
+.proof-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.proof-variant { font-size: 14px; }
+.proof-file, .proof-source { font-size: 12px; }
+.proof-source { color: var(--muted); }
+.proof-viewport {
+  display: grid;
+  align-content: safe center;
+  justify-content: safe center;
+  height: clamp(100px, 16vh, 185px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 4px 0;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--proof-mat);
+}
+.proof-mat { height: max-content; width: max-content; }
+.proof-image { display: block; max-width: none; image-rendering: pixelated; cursor: zoom-in; }
+.proof-loading { color: var(--muted); background: var(--surface); font-size: 12px; }
+.proof-card:not([data-status="present"]) .proof-viewport {
+  border-style: dashed;
+  background: repeating-linear-gradient(135deg,
+    var(--preview) 0 6px, var(--rule) 6px 7px);
+}
+.proof-status, .proof-reason {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.proof-status { font-weight: 650; color: var(--success); }
+.proof-card[data-status="omitted"] .proof-status, .proof-reason { color: var(--muted); }
+.proof-card:is([data-status="missing"], [data-status="changed"], [data-status="unreadable"], [data-status="error"]) .proof-status {
+  color: var(--error);
+}
+.proof-card:is([data-status="skipped"], [data-status="cancelled"]) .proof-status { color: var(--warning); }
+.proof-compare {
+  width: fit-content;
+  margin-top: auto;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.proof-reason:empty { display: none; }
+.proof-pages { justify-content: center; border-top: 1px solid var(--rule); }
+#proof-page { font-variant-numeric: tabular-nums; }
+#proof-message { padding: 14px 20px; font-size: 13px; }
+#proof-message.bad { color: var(--error); }
+#proof-grid.single .proof-viewport { height: 45vh; }
+#proof-grid.single .proof-compare { display: none; }
+@media (max-width: 600px) {
+  #proof-grid, .proof-toolbar, .proof-pages { padding-inline: 10px; }
+}

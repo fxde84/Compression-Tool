@@ -1,29 +1,49 @@
 # Funktionskatalog
 
-Erster Planungsstand aus der [Übergabe](../uebergabe-bildkompression.md), 27. November 2026. Die Spalte „Abnahme“ beschreibt die geplante Prüfung. Der bisher ausgeführte WebP-Codec-Versuch ist im [Technikvergleich](technikempfehlung.md) dokumentiert.
+Dieser Katalog beschreibt die Funktionen und Referenztests für FX Compress & Convert 0.1.0. Die Tabellen zur ursprünglichen Planung sind als solche gekennzeichnet. Die Schritt-für-Schritt-Anleitungen stehen im [Windows-Handbuch](handbuch.md).
 
-| Funktionsreferenz | Geplanter Umfang | Abnahme |
+## Audioexport
+
+Die Windows-App, die Kommandozeile (CLI) und der lokale MCP-Server erzeugen FLAC, WAV, MP3, M4A (AAC) und Opus. In der Windows-App lassen sich mehrere Dateien gemeinsam exportieren.
+
+Der Integrationstest verwendet eine Stereo-WAV-Datei mit 24 Bit und einem eigenen Testton pro Kanal. Bei FLAC vergleicht er die dekodierten Abtastwerte mit dem Original. Bei verlustbehafteter Kodierung prüft er beide Kanäle, bei MP3 zusätzlich die Dateigrößen bei verschiedenen Bitraten. Weitere Fälle decken WAV aus MP3, vorhandene Ausgaben, geänderte Quellen, die Ordnerfreigaben des MCP-Servers und den Abbruch ab. [Bedienung](handbuch.md#audiodateien-umwandeln-oder-verkleinern) · [Audio-Integrationstest](../tests/integration/audio_cli.py)
+
+## OBS-Aufnahmen für das Web
+
+Unterstützte OBS-Aufnahmen aus MP4 oder MKV (H.264, SDR) lassen sich einzeln oder im Stapel exportieren. MP4 verwendet H.264 und AAC mit Faststart für die frühe Wiedergabe im Browser. WebM verwendet VP9 und Opus. Hat eine Aufnahme mehrere Tonspuren, wähle vor dem Export die gewünschte AAC-Spur. Name und Spurnummer helfen bei der Zuordnung.
+
+Ein optionales Uploadlimit gilt für die gesamte Datei, einschließlich Bild, Ton und Container. Erst wenn die geprüfte Ausgabe ins Limit passt, erscheint sie im Zielordner. Der Bericht nennt die tatsächliche Dateigröße oder bei verfehltem Limit die kleinste getestete Größe. Diese Regeln gelten in App, CLI und MCP. [Bedienung und Voraussetzungen](handbuch.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren)
+
+Ein Videostapel verwendet einen gemeinsamen Zielordner und ein Ausgabeformat. Tonspur, optionales Uploadlimit und Größenvergleich gelten für jede Aufnahme einzeln. Bei belegtem Ziel, defekter Quelle oder überschrittenem Limit arbeitet der Stapel die übrigen Aufnahmen weiter ab. [Stapel im Desktop bedienen](handbuch.md#mehrere-obs-aufnahmen-auf-einmal-exportieren)
+
+Die lokale Referenz ist eine von OBS Studio 33.0.3 finalisierte Hybrid-MP4 mit zwei unterscheidbaren Sinustönen. Die Abnahme prüft beide Spurwahlen bei MP4 und WebM anhand des dekodierten Tons, die Ausgabe eines stummen MKV, Zielkonflikte, geänderte Quellen und die Planung eines Clips über 128 MiB. Der Windows-Fenstertest prüft Dateiauswahl, Drag-and-drop und den angezeigten Bytevergleich. [Referenzaufnahme](../tests/fixtures/README.md#obs-hybrid-mp4) · [CLI und MCP](../tests/integration/video_cli.py) · [Windows-Fenster](../tests/integration/desktop_obs_video.py)
+
+## Bildverarbeitung
+
+Die drei Vergleichsprogramme dienten am 27. November 2026 als Vorbilder für den ursprünglichen Funktionsplan. Die Spalte „Abnahme“ nennt die Kriterien aus diesem Plan. Die folgenden Abschnitte dokumentieren, welche Formate und Abläufe umgesetzt und geprüft sind. [Projektauftrag](../uebergabe-bildkompression.md) · [Erster Codec-Versuch](technikempfehlung.md#erster-versuch)
+
+| Vorbild | Ursprünglicher Funktionsplan | Abnahme |
 | --- | --- | --- |
 | Caesium · Komprimieren und Konvertieren | Originalgröße und verlustfreie Optimierung als Standard. Opt-in für Qualität und Ziel-Dateigröße. Vorschau und Ergebnis je Ausgabe. | Einen 4000 × 4000-PNG-Export optimieren, Originalmaße und Kanäle vergleichen. Bei unerreichbarem Byte-Ziel das beste erreichte Ergebnis melden. Abmessungen nur bei erlaubter Änderung anpassen. |
-| PNGGauntlet · vertiefte PNG-Optimierung | Schnell, gründlich und „Kleinste pixelgleiche PNG“ in CLI und Desktop. Die Suche vergleicht geprüfte Kodierungen je Ausgabegröße. RGBA-Master können den Farbtyp fest vorgeben. | Grenzfälle mit 256 und 257 RGBA-Werten, unsichtbare Farben, 16 Bit, Metadaten, mehrere Zielgrößen und unveränderte Originalkopien prüfen. [CLI-Vertrag](cli.md#kleinste-pixelgleiche-png) · [Abnahmetest](../tests/integration/png_pixel_exact_cli.py) |
+| PNGGauntlet · vertiefte PNG-Optimierung | Schnelle und gründliche PNG-Komprimierung sowie die Suche nach der kleinsten geprüften Datei. Bei der Suche bleiben Pixelmaße, Farbwerte und Transparenz der jeweiligen Ausgabe erhalten. RGBA-Master können den Farbtyp fest vorgeben. | Grenzfälle mit 256 und 257 RGBA-Werten, unsichtbare Farben, 16 Bit, Metadaten, mehrere Zielgrößen und unveränderte Originalkopien prüfen. [CLI-Vertrag](cli.md#kleinste-pixelgleiche-png) · [Abnahmetest](../tests/integration/png_pixel_exact_cli.py) |
 | XnConvert · Stapel und Rezepte | Reihenfolge, mehrere Ausgaben, freie Maße, Namensmuster, Unterordner, Metadaten und Ausnahmen je Quelle. | Einen rechteckigen Fotoordner mit mehreren Zielgrößen und Formaten aus den jeweiligen Originalen ausgeben. In einem gemischten Auftrag Überschreibungen je Quelle, Konflikte und Teilfehler prüfen. |
 | XnConvert · Ausbau der Aktionen | Weitere Transformationen wie Drehen, Spiegeln und freies Zuschneiden, außerdem Farbkorrekturen, Filter und Wasserzeichen. | Pro Aktion Ein- und Ausgabe, Reihenfolge und Wechselwirkung mit Transparenz anhand von Referenzen belegen. |
 
 [Caesium](https://saerasoft.com/caesium/) · [PNGGauntlet](https://pnggauntlet.com/) · [XnConvert](https://www.xnview.com/en/xnconvert/)
 
-## Geplante Formatunterstützung
+## Unterstützte Bildformate
 
 Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. JSON-Aufträge können mehrere explizit angegebene Quellen mit frei gewählten Zielgrößen, Formaten und Presets kombinieren. Der Integrationstest prüft einen Ordner mit Hoch- und Querformat, gemischte Formate und Einstellungen, Transparenz, Kollisionen und Teilfehler. Die Metadaten- und Farbtiefenunterstützung für Größenänderungen ist im CLI-Vertrag aufgeführt. [CLI-Funktionsumfang und Prüfverfahren](cli.md)
 
-| Format | Eingabe und Ausgabe für die erste Version | Grenzen und Qualität |
+| Format | Lesen und Schreiben | Grenzen und Qualität |
 | --- | --- | --- |
-| PNG | Statische PNGs lesen und verlustfrei schreiben. Originaloptimierung mit mehreren Aufwandsstufen. | Farbtyp, Farbtiefe einschließlich 16 Bit, ICC und Alpha nach Vorgabe prüfen. APNG separat erfassen. |
+| PNG | Statische PNGs lesen und verlustfrei schreiben. In Originalgröße stehen mehrere Kompressionsstufen zur Wahl. | Farbtyp, Farbtiefe bis 16 Bit, ICC-Profil und Transparenz werden je nach gewähltem Modus geprüft. Die Planung meldet animierte PNGs (APNG) als ungeeignet. |
 | JPEG | Vorhandene DCT-JPEGs ohne neue Quantisierung optimieren. Neue JPEGs nach expliziter Wahl verlustbehaftet schreiben. | ICC und Orientierung berücksichtigen. JPEG besitzt keinen Alphakanal. Bei gefordertem Alpha bereits in der Planung ablehnen. |
 | WebP | Statische WebP-Bilder lesen. Exakte verlustfreie RGBA8-Ausgabe und bewusst gewählte verlustbehaftete Ausgabe anbieten. | Unsichtbare RGB-Werte, ICC, EXIF und XMP nach gewähltem Profil prüfen. Bei gefordertem Erhalt von 16 Bit oder mehreren Frames ungeeignete Ausgaben ablehnen. |
 
 ### Abnahme für transparente PNGs
 
-Bei „Verlustfrei optimieren“ in Originalgröße müssen alle Farb- und Alphawerte exakt erhalten bleiben, auch die schwächste Deckkraft an einer Kante und die Farbe vollständig transparenter Pixel. Ein indiziertes PNG behält seine Palette mit Transparenz, ein RGBA-PNG seinen Farbtyp. Die Ausgabe muss kleiner oder bytegleich mit der Eingabe sein. Das gilt auch bei einem zweiten Durchlauf. Der CLI-Test prüft beide Darstellungen desselben 256er-Motivs mit weicher Kante in beiden Optimierungsstufen. [PNG-Integrationstest](../tests/integration/png_cli.py)
+Bei den PNG-Presets `fast` und `thorough` in Originalgröße bleiben alle Farb- und Alphawerte exakt erhalten, auch die schwächste Deckkraft an einer Kante und die Farbe vollständig transparenter Pixel. Ein indiziertes PNG behält seine Palette mit Transparenz, ein RGBA-PNG seinen Farbtyp. Die Ausgabe muss kleiner oder bytegleich mit der Eingabe sein. Das gilt auch bei einem zweiten Durchlauf. Der CLI-Test prüft beide Darstellungen desselben 256er-Motivs mit weicher Kante in beiden Optimierungsstufen. Bei `adaptive` und `smallest_pixel_exact` ist zusätzlich eine exakte Palette zulässig, wenn sie alle Farb- und Alphawerte erhält. [PNG-Integrationstest](../tests/integration/png_cli.py)
 
 Beim Verkleinern berechnet der Kern jede frei gewählte Zielgröße direkt aus der Quelle. Die geglättete Skalierung gewichtet Farben mit der Deckkraft und filtert in linearem Licht. Der PNG-Encoder sichert die neu berechneten Pixel verlustfrei. Ein Testauftrag erzeugt aus einem 512er-Motiv mit weicher Rundung und einem dünnen Strich die Beispielgrößen 256, 128 und 64. Für jede Größe prüft er die Deckkraft gegen eine unabhängig direkt aus dem Master skalierte Maske. Unsichtbares Magenta darf die blaue Motivkante nirgends verfärben. Indizierte und RGBA-Quellen mit identischen Bildwerten müssen pixelgleiche Ausgaben liefern. [Skalierungstest](../tests/integration/resize_cli.py)
 
@@ -33,9 +53,7 @@ Für den späteren Rückimport mit freigegebener Referenz soll die Prüfung neu 
 
 ### Beschlossene Reihenfolge für weitere Formate
 
-Diese fünf Formate sind für den Ausbau vorgesehen. Die Reihenfolge beginnt bei Einzelbildern, für die bereits Referenzen zu Farbtiefe, Farbprofilen und Transparenz vorliegen. Animationen erfordern zusätzlich eine Vorschau und Prüfung des gesamten zeitlichen Ablaufs.
-
-Jeder Schritt wird mit den vereinbarten Referenzen über die öffentliche CLI geprüft. Abweichungen in einem zugesagten Modus werden behoben und auf Windows und Ubuntu erneut geprüft, bevor die Umsetzung des nächsten Formats beginnt.
+Die folgende Tabelle dokumentiert die ursprünglich vereinbarte Reihenfolge und die Prüfkriterien für fünf weitere Formate. Die Bildgrößen, Farbtiefen und Metadaten der umgesetzten Verfahren stehen unter der Tabelle. Für Animationen werden zusätzlich die Reihenfolge der Einzelbilder, ihre Dauer und die Wiederholung geprüft.
 
 | Reihenfolge | Geplanter Umfang | Reproduzierbare Abnahme |
 | --- | --- | --- |
@@ -45,7 +63,9 @@ Jeder Schritt wird mit den vereinbarten Referenzen über die öffentliche CLI ge
 | 4. JPEG XL | Fotos als JPEG XL ausgeben. Für bestehende JPEG-Archive zusätzlich die reversible Umwandlung in Originalgröße vorsehen. | Bei einem verlustfrei kodierten Referenzbild die dekodierten Pixel vergleichen. Beim Archivmodus ein geeignetes JPEG samt Metadaten rekonstruieren und die vollständige Datei bytegenau mit der Quelle vergleichen. |
 | 5. GIF | Statische und animierte GIFs ausgeben. Für Animationen Bildfolge, Einzelbilddauer und Wiederholung durch die Verarbeitung führen. | Eine kurze Referenzanimation mit Transparenz, Teilbildern und unterschiedlichen Standzeiten skalieren. Alle zusammengesetzten Einzelbilder, ihre Dauer und die Schleifeneinstellung unabhängig auslesen und mit den Sollwerten vergleichen. |
 
-Die Formatmatrix weist Lesen und Schreiben je Plattform getrennt aus. Unterstützte Farbtiefen, Profile, Metadaten, Seiten und Einzelbilder werden je Richtung nach ihrem Referenztest eingetragen. Für Photoshop dienen zunächst exportierte Bilder als Quelle.
+Version 0.1.0 liest und schreibt unterstützte TIFF-, HEIC/HEIF-, JPEG-XL- und GIF-Dateien. AVIF steht als Ausgabeformat zur Verfügung. Beim PSD-Import dient das gespeicherte Gesamtbild als Quelle. Farbtiefe, Transparenz, Metadaten und Animation haben je nach Format eigene Grenzen. [Formatübersicht der CLI](cli.md#formate-bei-größenänderungen)
+
+**Photoshop-Gesamtbild.** Desktop, CLI und MCP lesen RGB8-PSD v1 mit RAW- oder RLE-Gesamtbild. Die lokale Abnahme vergleicht verlustfreie WebP-Ausgaben mit unabhängig gezeichneten Referenzen auf hellem und dunklem Grund sowie mit gespeicherten Photoshop-Dokumenten. Sie prüft außerdem separate Auswahlkanäle, ICC-Profile, Größenvarianten und Dateien ohne verwendbares Gesamtbild. [Formatgrenzen](cli.md#photoshop-dateien-als-webp) · [PSD-Abnahme](../tests/integration/psd_cli.py)
 
 **TIFF im Bildkern und in der CLI.** Einseitige Graustufen- und RGB-Dateien lassen sich mit 8 und 16 Bit pro Kanal lesen, skalieren und mit Deflate schreiben. Der Referenztest verwendet acht Varianten eines gedrehten, rechteckigen Bildes. Er prüft mit unabhängigen Decodern die PNG- und TIFF-Ausgaben einschließlich ICC-Profil, niedriger Bits und Farbwerten unter transparenten Pixeln. Ein zweiseitiger Scan prüft die Meldung vor dem Schreiben. [TIFF-Test und Referenzbilder](../tests/integration/tiff_cli.py) · [Formate und Grenzen der CLI](cli.md#formate-bei-größenänderungen)
 
@@ -76,29 +96,41 @@ Die Tauri-Oberfläche nimmt einzelne Bilder, einen Ordner oder ein ZIP per Drag-
 
 Das lokale Sitzungsprotokoll ist bereits während der Vorschau lesbar. Jede blockierte Variante erhält einen Eintrag mit Quelle, Ziel und Ursache. Beim Export werden die einzelnen Ausgaben, Originalaktionen und das Gesamtergebnis mit derselben Auftragsnummer protokolliert. Die Windows-Abnahme liest die Datei bei geöffnetem Fenster, nach einer blockierten Vier-Breiten-Vorschau, nach einem Teilfehler und nach dem Beenden der App.
 
-Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordnern. Sie prüft das Anhängen nach der ersten Vorschau, die Mehrfachauswahl, Ordner und ZIPs sowie Zielkollisionen, die Bindung an die Vorschau und den Fall einer nachträglich geänderten Quelle. [Bedienung und Build](../README.md#windows-oberfläche-starten) · [Windows-Test](../tests/integration/desktop_windows.py)
+Die Abnahme verwendet gleichnamige Hoch- und Querformatbilder in zwei Unterordnern. Sie prüft das Anhängen nach der ersten Vorschau, die Mehrfachauswahl, Ordner und ZIPs sowie Zielkollisionen, die Bindung an die Vorschau und den Fall einer nachträglich geänderten Quelle. [Bedienung und Build](handbuch.md#windows-oberfläche-starten) · [Windows-Test](../tests/integration/desktop_windows.py)
 
-In der Karte „Auftrag“ öffnet „Dateien oder ZIP öffnen“ mehrere Bilddateien oder ein einzelnes ZIP-Archiv. „Ordner wählen“ übernimmt einen Fotoordner. Die Liste lässt sich schon vor der Vorschau nach Dateiname, Quellpfad und Eingangsgröße auf- und absteigend sortieren. Bei Bildern im ZIP zeigt die Liste die Größe der Bilddatei sowie den Archivpfad und den vollständigen Namen im Archiv. Die Sortierung ändert nur die Ansicht. Rezeptnummern und Zielpfade folgen weiter der Reihenfolge des Auftrags.
+Im Reiter **Bilder** unter **Quelldateien** öffnet **Dateien oder ZIP öffnen** mehrere Bilddateien oder ein einzelnes ZIP-Archiv. **Ordner wählen** übernimmt einen Fotoordner. Die Liste lässt sich schon vor der Vorschau nach Dateiname, Quellpfad und Eingangsgröße auf- und absteigend sortieren. Bei Bildern im ZIP zeigt die Liste die Größe der Bilddatei sowie den Archivpfad und den vollständigen Namen im Archiv. Die Sortierung ändert nur die Ansicht. Rezeptnummern und Zielpfade folgen weiter der Reihenfolge des Auftrags.
+
+#### Bedingungen pro Rezeptvariante
+
+Für jede Variante lassen sich Quellformate, tatsächliche Transparenz und Mindestmaße kombinieren. Die Vorschau nennt das betroffene Bild, die Variante und den Grund, falls eine Bedingung nicht erfüllt ist. Sie zählt ausgelassene Varianten getrennt von den geplanten Ausgaben. Die Abnahme verwendet einen Foto- und Grafikordner und dasselbe Material als ZIP. Sie vergleicht Plan und Ausgabebytes zwischen Windows-App, CLI und MCP, einschließlich vollständig entfallener Aufträge. [Bedienung und Rezept](cli.md#bedingungen-pro-rezeptvariante) · [Integrationstest](../tests/integration/variant_conditions.py)
 
 #### Visueller Bildvergleich
 
-Schon im Plan öffnet **Bildvorschau** den Vergleich für ein einzelnes Bild und eine einzelne Ausgabevariante. Die App liest die beim Planen geprüfte Quelle und verwendet den Exportencoder samt Metadaten, Qualitätswahl und Größenregeln. Sie zeigt die gemessenen Dateigrößen von Original und Variante und ihre Differenz. Ein unerreichbares Byte-Limit wird mit der kleinsten getesteten Größe ausgewiesen. Änderungen am Rezept erfordern eine neue Vorschau. Die Probe arbeitet im Speicher, auch bei einer vorgesehenen Originalaktion.
+Öffne in der Exportvorschau für ein Bild und eine Variante die **Bildvorschau**. Die App liest die beim Planen geprüfte Quelle und verwendet den Exportencoder samt Metadaten, Qualitätswahl und Größenregeln. Sie zeigt die gemessenen Dateigrößen von Original und Variante und ihre Differenz. Ein unerreichbares Byte-Limit wird mit der kleinsten getesteten Größe ausgewiesen. Änderungen am Rezept erfordern eine neue Vorschau. Die Probe arbeitet im Speicher, auch bei einer vorgesehenen Originalaktion.
+
+Bei einer verlustfreien PNG-Optimierung in Originalgröße ab acht Megapixeln ohne Metadatenänderung genügt eine Dekodierung für beide Ansichten. Wenn Anzeige und Encoder gemeinsam ins RAM-Budget passen, beginnt die Sichtprüfung schon während der Größenmessung. Beim erneuten Öffnen derselben Variante im aktuellen Plan prüft die App Quelle und Ziel. Passen beide noch zum Plan, kann sie die letzte vollständige Größenmessung verwenden. Bei einer großen statischen PNG-, JPEG- oder WebP-Quelle mit geänderten Maßen oder geändertem Format lädt links das Original. Rechts erscheint die separat kodierte Variante mit ihrer eigenen Dateigröße.
 
 Nach einem Export lassen sich die Originaldatei bzw. der ursprüngliche ZIP-Eintrag und die gewählte Ausgabe nebeneinander auf weißem, schwarzem oder kariertem Hintergrund ansehen. Beide Ansichten verwenden denselben Zoom. Der Maßstab 1:1 berücksichtigt die Skalierung des Bildschirms. Die Ansicht zeigt die Namen und die tatsächlich dargestellten Maße beider Bilder.
 
-Der Vergleich unterstützt geprüfte Ausgaben aus statischen PNG-, JPEG- und WebP-Bildern. Die App liest die Dateien bei Bedarf und gleicht ihre SHA-256 mit dem Export ab. Für ein beim Export ersetztes, gelöschtes oder in den Papierkorb verschobenes Original steht die Ursache an der Ausgabe. Wie beim Bildkern gelten für die Datei und ihren berechneten RGBA-Pixelpuffer je Bild 128 MiB als Obergrenze. Die Windows-Ansicht zeichnet die Bilder auf einer sRGB-Zeichenfläche mit 8 Bit je Kanal. Der Exportbericht beschreibt die tatsächlich gespeicherte Bittiefe.
+Der Vergleich unterstützt statische PNG-, JPEG- und WebP-Bilder sowie ein PSD-Gesamtbild und seinen unterstützten WebP-Export. Die App liest die Dateien bei Bedarf und gleicht ihre SHA-256-Prüfsummen mit dem Export ab. Für ein beim Export ersetztes, gelöschtes oder in den Papierkorb verschobenes Original steht die Ursache an der Ausgabe. Komprimierte Bilddateien sind auf je 128 MiB begrenzt. Bei großen PNGs berücksichtigt der Vergleich das RAM-Budget für die Bildanzeige. Für die anderen Formate gilt zusätzlich die Anzeigegrenze von 128 MiB je dekodiertem Bild. Die Windows-Ansicht zeichnet die Bilder auf einer sRGB-Zeichenfläche mit 8 Bit je Kanal. Der Exportbericht beschreibt die tatsächlich gespeicherte Bittiefe.
 
 Der Fenstertest vergleicht die angezeigten Pixel mit dem Original und einer separaten CLI-Ausgabe. Er prüft Teiltransparenz auf Weiß und Schwarz, den Schachbretthintergrund, Zoom, Tastaturbedienung sowie geänderte und fehlende Dateien. Gleichnamige Bilder in verschiedenen Ordnern eines ZIPs müssen der richtigen Ergebniszeile zugeordnet bleiben. [Windows-Abnahme](../tests/integration/desktop_comparison.py)
 
+#### Prüfbogen für ganze Stapel
+
+Der Prüfbogen zeigt die tatsächlichen Exporte in Originalgröße auf hellem oder dunklem Grund. Die Reihenfolge folgt den Quellen und ihren Rezeptvarianten. Ganze Seiten, einzelne Varianten sowie bewusst ausgelassene und fehlende Ausgaben lassen sich sichten. Die Originale dürfen für die Kontrolle der exportierten Bilder inzwischen verschoben oder entfernt worden sein.
+
+Die Windows-Abnahme verarbeitet sieben Bilder mit zwei Rezeptvarianten als Ordner und ZIP. In beiden Fällen vergleicht sie elf Exportbilder mit der CLI und prüft die drei begründeten Auslassungen. Sie kontrolliert den Maßstab auf hellem und dunklem Grund und entfernt, verändert und restauriert gezielt einzelne Zieldateien. Eine zweite Serie vergleicht die angezeigten Pixel von TIFF, JPEG XL, WebP, GIF, AVIF und HEIC mit einer gemeinsamen Referenz. [Bedienung](handbuch.md#einen-ganzen-stapel-im-prüfbogen-ansehen) · [Fenstertest](../tests/integration/desktop_proof.py)
+
 #### Dateigrößen im Exportergebnis
 
-Der Bericht zeigt je geschriebener Ausgabe und für den Auftrag die Größe vorher und nachher sowie die Differenz in Byte und Prozent. Bei Skalierung und Formatwechsel steht die ausgeführte Änderung bei der Variante. Für die Stapelsumme zählt jedes Original mit mindestens einer geschriebenen Ausgabe einmal. Bei ZIPs zählt jedes verwendete Bild mit seiner entpackten Dateigröße. Jede geschriebene Variante geht einmal in die Ausgangssumme ein. Übersprungene, fehlgeschlagene und abgebrochene Ausgaben behalten ihren Status.
+Der Bericht zeigt je geschriebener Ausgabe und für den Auftrag die Größe vorher und nachher sowie die Differenz in Byte und Prozent. Bei Skalierung und Formatwechsel steht die ausgeführte Änderung bei der Variante. Für die Stapelsumme zählt jedes Original mit mindestens einer geschriebenen Ausgabe einmal. Bei ZIPs zählt jedes verwendete Bild mit seiner entpackten Dateigröße. Für die Größe nach dem Export werden alle geschriebenen Varianten addiert. Übersprungene, fehlgeschlagene und abgebrochene Ausgaben behalten ihren Status.
 
 Die Abnahme verwendet echte PNGs mit je 1.000 Byte. Eine Ausgabe von 750 Byte ergibt 250 Byte bzw. 25 % Ersparnis. Zwei Varianten zu je 600 Byte ergeben insgesamt 200 Byte bzw. 20 % Zuwachs. Der Test vergleicht die Anzeigen mit den geschriebenen Dateien und dem CLI-Bericht. [Windows-Fenstertest](../tests/integration/desktop_windows.py) · [CLI-Abnahme](../tests/integration/output_options_cli.py)
 
 ### Copyright für Fotostapel
 
-In der Windows-App lassen sich einzelne Fotos, ein Ordner oder ein ZIP mit dem Rezept „Copyright in Fotos eintragen“ bearbeiten. Der Anwender gibt den Vermerk einmal ein. Beim Export in Originalgröße bleiben Bilddaten, individuelle Bildtitel und Aufnahmezeiten erhalten. Die CLI unterstützt dieselbe Einstellung im JSON-Rezept.
+Im Rezepteditor lässt sich ein Copyright-Vermerk für einzelne Fotos, einen Ordner oder ein ZIP festlegen. Dazu unter **Weitere Rezeptoptionen** die Einstellung **Copyright-Vermerk bearbeiten** aktivieren. Bei einem reinen Metadatenexport bleiben Bilddaten, individuelle Bildtitel und Aufnahmezeiten erhalten. Die CLI unterstützt dieselbe Einstellung im JSON-Rezept.
 
 Standardmäßig ergänzt der Export nur fehlende Vermerke. Wer vorhandene Vermerke ersetzen möchte, wählt dies ausdrücklich aus. Die Vorschau zeigt je Foto den bisherigen und den geplanten Wert sowie die Aktion.
 
@@ -112,9 +144,9 @@ Der Abnahmetest erzeugt 1.000 JPEGs in zehn Ordnern, darunter Fotos mit fehlende
 
 **Im Bildkern und in der CLI umgesetzt.** Der Referenztest prüft die Zielpfade und Pixel zweier gleichnamiger Bilder in verschiedenen Unterordnern. Er verwendet den Eingabeordner und einen separat gewählten Ausgabeordner. Für Ordner und ZIP werden kleinere, bytegleiche und größere Varianten desselben Fotos mit dem Bericht verglichen. Ein weiterer Fall prüft die Größenregel bei der Wiederherstellung eines JPEGs aus JPEG XL. [CLI-Beispiel](cli.md#mehrgrößen-rezepte-für-ordner-und-zip) · [Referenztest](../tests/integration/output_options_cli.py)
 
-**Abnahme der Originalaktionen.** Entbehrliche Fotokopien prüfen die drei Aktionen, die Pixelwerte aller Varianten und den Rückweg aus dem Systempapierkorb bis zum bytegleichen Foto. Weitere Tests entfernen eine fertige Ausgabe, verändern sie bei gleicher Dateigröße oder ändern die Quelle vor der Abschlussprüfung. [CLI-Referenztest](../tests/integration/original_actions_cli.py) · [Prüfungen am Dateisystem](../crates/core/src/originals.rs)
+**Abnahme der Originalaktionen.** Der Test arbeitet mit eigens angelegten Fotokopien. Er prüft für die drei Originalaktionen die Pixelwerte aller Varianten. Beim Verschieben in den Systempapierkorb kontrolliert er außerdem, ob sich das ursprüngliche Foto bytegenau wiederherstellen lässt. Weitere Tests entfernen eine fertige Ausgabe, verändern sie bei gleicher Dateigröße oder ändern die Quelle vor der Abschlussprüfung. [CLI-Referenztest](../tests/integration/original_actions_cli.py) · [Prüfungen am Dateisystem](../crates/core/src/originals.rs)
 
-**Windows-Rezepteditor.** Zielbasis, Größenregel und Originalaktion lassen sich im Fenster einstellen, als CLI-Rezept speichern und wieder öffnen. Eine Variante kann die Größenregel des Rezepts übernehmen oder ausdrücklich überschreiben. Die Vorschau zeigt die Zielbasis, die wirksame Größenregel je Ausgabe und die gewählte Originalaktion. [Bedienung](../README.md#ausgabeordner-dateigröße-und-originale-im-rezept) · [Vergleich von Fenster und CLI](../tests/integration/desktop_windows.py)
+**Windows-Rezepteditor.** Zielbasis, Größenregel und Originalaktion lassen sich im Fenster einstellen, als CLI-Rezept speichern und wieder öffnen. Eine Variante kann die Größenregel des Rezepts übernehmen oder ausdrücklich überschreiben. Die Vorschau zeigt die Zielbasis, die wirksame Größenregel je Ausgabe und die gewählte Originalaktion. [Bedienung](handbuch.md#ausgabeordner-dateigröße-und-originale-im-rezept) · [Vergleich von Fenster und CLI](../tests/integration/desktop_windows.py)
 
 **Regel für unvollständige Exporte.** Erst wenn alle gewünschten Varianten einer Quelle geschrieben und geprüft sind, wird die gewählte Aktion am Original ausgeführt. Bei Abbruch, übersprungenen Zielen oder Fehlern bleibt die betroffene Quelle erhalten.
 
@@ -147,7 +179,7 @@ Für jede Ausgabe lässt sich die gewünschte Länge der kürzeren oder der län
 
 ### Bestätigte Anforderung für Mehrgrößen-Exporte
 
-Im grafischen Rezepteditor erhält jede Ausgabegröße ihren eigenen Zielunterordner. Anwender können Varianten hinzufügen und entfernen, die Namensvorlage festlegen und das Rezept als JSON speichern und erneut bearbeiten. Windows-App und CLI planen die Zielpfade und verarbeiten neue Einzeldateien, Ordner und ZIPs mit demselben Rezept. [Rezepteditor bedienen](../README.md#eigene-ausgabegrößen-im-rezepteditor) · [Rezept und CLI-Aufruf](cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
+Im grafischen Rezepteditor erhält jede Ausgabegröße ihren eigenen Zielunterordner. Anwender können Varianten hinzufügen und entfernen, die Namensvorlage festlegen und das Rezept als JSON speichern und erneut bearbeiten. Windows-App und CLI planen die Zielpfade und verarbeiten neue Einzeldateien, Ordner und ZIPs mit demselben Rezept. [Rezepteditor bedienen](handbuch.md#eigene-ausgabegrößen-im-rezepteditor) · [Rezept und CLI-Aufruf](cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
 
 Beim Website-Export aus dem Icon Maker liefert ein Pack beispielsweise 512 × 512 Pixel große Originale. Das Rezept erzeugt daraus komprimierte PNGs mit 256, 128, 64 und 32 Pixeln Kantenlänge, jede Größe direkt aus dem jeweiligen Original. Die Liste der Größen ist frei konfigurierbar. Im Website-Rezept bleibt der Dateiname erhalten. Größenordner und relative Motivordner unterscheiden gleichnamige Dateien. Wer andere Namen braucht, kann eine Vorlage mit Originalnamen, Größe, Datum oder Uhrzeit verwenden. Ein bereits nach Größen sortiertes Pack lässt sich auch in seinen vorhandenen Größen komprimieren und mit gleicher Ordnerstruktur ausgeben. Vor dem Start zeigt die Vorschau die Zielpfade und etwaige Überschneidungen.
 
@@ -173,7 +205,7 @@ Updates können die Auswahl der Namensbausteine erweitern. Ein gespeichertes Rez
 
 Erstellungsdatum, letzter Zugriff und Größe der Quelldatei sind in den Namensrezepten verfügbar. Die Größe lässt sich als Bytezahl, als dezimale Kilobytezahl oder automatisch mit Einheit einsetzen. Die Abnahme umfasst sieben Referenzgrößen an den Einheitenwechseln, feste Zeitangaben im ZIP und den Export aus einem gespeicherten Plan nach geändertem Zugriffsdatum. [Bausteine und Beispiel](cli.md#mehrgrößen-rezepte-für-ordner-und-zip) · [Referenztest](../tests/integration/file_recipe_cli.py)
 
-**Geplante Abnahme**
+**Beispiele für die Abnahme der Dateinamen**
 
 Zwei Kamerafotos erhalten den gemeinsamen Stapeltitel „Sommerreise“. Ihre Metadatentitel lauten „Steg“ und „Hafen“, das frei eingetragene Stichwort lautet „Web“. Die Vorlage aus Stapeltitel, Bildtitel und Stichwort mit Unterstrichen ergibt bei JPEG-Ausgabe `Sommerreise_Steg_Web.jpg` und `Sommerreise_Hafen_Web.jpg`. Nach dem Speichern und erneuten Öffnen wird die Reihenfolge geändert und ein Datumsbaustein ergänzt. An Fotos mit unterschiedlichem Aufnahmedatum und gleichem Exportdatum müssen Vorschau und Ausgabe jeweils das gewählte Datum zeigen.
 

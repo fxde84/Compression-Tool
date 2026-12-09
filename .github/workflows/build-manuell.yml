@@ -39,12 +39,28 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo build --release --locked --workspace
       - run: cargo test --release --locked --workspace
+      - name: Audioformate, PCM-Erhalt und Abbruch über CLI und MCP prüfen
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          python tests/integration/audio_cli.py target/release/compression-tool target/release/compression-mcp
       - name: MCP-Auftragsablauf, Ordnerfreigaben und Bildprüfsummen prüfen
         run: python tests/integration/mcp_jobs.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Lieferprüfung und gezielte Reparatur mit Ordner und ZIP über CLI prüfen
+        run: python tests/integration/lieferpruefung.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Liefermanifest und Freigabe über MCP prüfen
+        run: python tests/integration/delivery_mcp.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: MCP-Bericht mit 5.408 Ausgaben, Seitenabruf und SHA-256 prüfen
         run: python tests/integration/mcp_large_report.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Verbindliche Dateigrößen für JPEG und WebP über CLI und MCP prüfen
         run: python tests/integration/byte_limit.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Gemeinsamen Serienzuschnitt mit Ordner und ZIP pixelgenau prüfen
+        run: python tests/integration/series_crop.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Rezeptbedingungen mit Ordner und ZIP über CLI und MCP prüfen
+        run: python tests/integration/variant_conditions.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Icon-Katalog-Test mit 16 Ausgaben und gezieltem Nachtrag über MCP und CLI
         run: python tests/integration/icon_mcp.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }} target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: PNG-Auftrag ausführen und unabhängig prüfen
@@ -125,91 +141,7 @@ jobs:
       - name: XMP-Konfliktbericht und Vorrang mit den exportierten Werten vergleichen
         run: python tests/integration/xmp_conflict_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Lizenzhinweise, MCP-Anleitung und Katalogrezepte zum Build beilegen
-        shell: python
-        run: |
-          import json, shutil, subprocess
-          from pathlib import Path
-          for relative in (Path("docs/mcp.md"), Path("docs/mcp-bericht-comic-look.md"), Path("docs/rgba-stapel.md"), *sorted(Path("examples").glob("icon-katalog*.json"))):
-              dest = Path("target/release") / relative
-              dest.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(relative, dest)
-          packages = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version=1", "--locked"]))["packages"]
-          roots = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
-          for name in ("rmcp", "rmcp-macros", "schemars", "schemars_derive", "tokio", "tokio-macros",
-                       "tokio-util", "pastey", "serde_derive_internals", "unicode-general-category",
-                       "unicode-normalization", "tracing", "tracing-attributes", "tracing-core",
-                       "futures", "futures-channel", "futures-core", "futures-executor", "futures-io",
-                       "futures-macro", "futures-sink", "futures-task", "futures-util"):
-              dest = Path("target/release/licenses") / name
-              for file in roots[name].iterdir():
-                  if file.is_file() and file.name.lower().startswith(("license", "copying", "notice")):
-                      dest.mkdir(parents=True, exist_ok=True)
-                      shutil.copyfile(file, dest / file.name)
-          shutil.copytree("licenses/heifer", "target/release/licenses/heifer", dirs_exist_ok=True)
-          shutil.copytree("licenses/gamut", "target/release/licenses/gamut", dirs_exist_ok=True)
-          dest = Path("target/release/licenses/zopfli")
-          dest.mkdir(parents=True, exist_ok=True)
-          shutil.copyfile(roots["zopfli"] / "COPYING", dest / "COPYING")
-          native = roots["jpegxl-src"] / "libjxl"
-          for sub in ("", "third_party/brotli", "third_party/highway", "third_party/skcms"):
-              dest = Path("target/release/licenses/libjxl") / sub
-              dest.mkdir(parents=True, exist_ok=True)
-              for name in ("LICENSE", "LICENSE-BSD3", "PATENTS", "AUTHORS"):
-                  if (native / sub / name).is_file():
-                      shutil.copyfile(native / sub / name, dest / name)
-          for pkg in roots:
-              if pkg.startswith("jxl-") or pkg in ("bitstream-io", "no_std_io2", "brotli-decompressor", "alloc-no-stdlib", "alloc-stdlib"):
-                  dest = Path("target/release/licenses") / pkg
-                  dest.mkdir(parents=True, exist_ok=True)
-                  for source in roots[pkg].glob("LICENSE*"):
-                      if source.is_file():
-                          shutil.copyfile(source, dest / source.name)
-          for package, native in (("libavif-sys", "libavif"), ("libaom-sys", "vendor")):
-              dest = Path("target/release/licenses") / package
-              dest.mkdir(parents=True, exist_ok=True)
-              for name in ("LICENSE", "PATENTS"):
-                  source = roots[package] / native / name
-                  if source.is_file():
-                      shutil.copyfile(source, dest / name)
-          for package in ("gif", "color_quant", "tiff", "weezl", "half", "zerocopy", "zerocopy-derive", "crunchy", "quick-error",
-                            "zip", "time", "time-core", "deranged", "num-conv", "powerfmt", "constant_time_eq", "typed-path", "zeroize", "zeroize_derive",
-                            "trash", "same-file", "winapi-util", "scopeguard", "percent-encoding", "urlencoding", "jiff", "jiff-core", "jiff-static",
-                            "portable-atomic", "portable-atomic-util", "windows", "windows-collections", "windows-core", "windows-future", "windows-implement",
-                            "windows-interface", "windows-numerics", "windows-result", "windows-strings", "windows-threading"):
-              dest = Path("target/release/licenses") / package
-              for license_file in roots[package].glob("[Ll][Ii][Cc][Ee][Nn][Ss][Ee]*"):
-                  if license_file.is_file():
-                      dest.mkdir(parents=True, exist_ok=True)
-                      shutil.copyfile(license_file, dest / license_file.name)
-          dest = Path("target/release/licenses/lcms2")
-          dest.mkdir(parents=True, exist_ok=True)
-          shutil.copyfile(roots["lcms2"] / "LICENSE", dest / "rust-lcms2-LICENSE")
-          shutil.copyfile(roots["lcms2-sys"] / "vendor/LICENSE", dest / "LittleCMS-LICENSE")
-          dest = Path("target/release/licenses/md5")
-          dest.mkdir(parents=True, exist_ok=True)
-          shutil.copyfile(roots["md5"] / "LICENSE.md", dest / "LICENSE.md")
-          native = roots["turbojpeg-sys"] / "libjpeg-turbo"
-          dest = Path("target/release/licenses/jpeg")
-          dest.mkdir(parents=True, exist_ok=True)
-          for name in ("LICENSE.md", "README.ijg"):
-              shutil.copyfile(native / name, dest / name)
-          shutil.copyfile(roots["turbojpeg"] / "LICENSE", dest / "rust-turbojpeg-LICENSE")
-          (dest / "NOTICE.txt").write_text("This software is based in part on the work of the Independent JPEG Group.\n", encoding="utf-8")
-          dest = Path("target/release/licenses/webp")
-          dest.mkdir(parents=True, exist_ok=True)
-          native = roots["libwebp-sys"] / "vendor"
-          for name in ("COPYING", "PATENTS"):
-              shutil.copyfile(native / name, dest / name)
-          for package in ("webp", "libwebp-sys"):
-              for path in roots[package].glob("LICENSE*"):
-                  if path.is_file():
-                      shutil.copyfile(path, dest / f"{package}-{path.name}")
-          for package in ("fast_image_resize", "ctrlc", "nix", "roxmltree", "oxiri"):
-              dest = Path("target/release/licenses") / package
-              dest.mkdir(parents=True, exist_ok=True)
-              names = ("LICENSE",) if package == "nix" else ("LICENSE-APACHE", "LICENSE-MIT")
-              for name in names:
-                  shutil.copyfile(roots[package] / name, dest / name)
+        run: python apps/cli/package_files.py
       - uses: actions/upload-artifact@v4
         with:
           name: compression-tool-${{ runner.os }}-x64

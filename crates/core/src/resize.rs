@@ -161,6 +161,9 @@ pub struct Resize {
     pub xmp_conflicts: Option<Vec<XmpConflictDetail>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xmp_orientation_conflict: Option<XmpOrientationConflict>,
+    // Append optional fields to preserve positionally encoded schema-v1 data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_crop: Option<crate::SeriesCrop>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,7 +193,17 @@ impl Geometry {
     }
 }
 
-const MAX_AXIS: u32 = 65_535;
+fn crop_color(color: png::ColorType, padding: u32) -> png::ColorType {
+    match (padding, color) {
+        (0, original) => original,
+        (_, png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha) => {
+            png::ColorType::GrayscaleAlpha
+        }
+        _ => png::ColorType::Rgba,
+    }
+}
+
+pub(crate) const MAX_AXIS: u32 = 65_535;
 
 pub(crate) fn check_dimensions(width: u32, height: u32, pixel_type: PixelType) -> Result<()> {
     check_axis(width)?;
@@ -201,6 +214,18 @@ pub(crate) fn check_dimensions(width: u32, height: u32, pixel_type: PixelType) -
         "RGBA-Pixelpuffer für die Größenänderung überschreitet 128 MiB"
     );
     Ok(())
+}
+
+pub(crate) fn check_png_source_size(
+    width: u32,
+    height: u32,
+    pixel_type: PixelType,
+    file_size: usize,
+) -> Result<()> {
+    check_axis(width)?;
+    check_axis(height)?;
+    let bytes = u64::from(width) * u64::from(height) * pixel_type.size() as u64;
+    png_image::check_decode_budget(file_size, usize::try_from(bytes)?)
 }
 
 fn check_axis(value: u32) -> Result<()> {
@@ -239,7 +264,8 @@ impl ResizeSettings {
         {
             return None;
         }
-        (tiff_image::has_signature(source)
+        (crate::psd_image::has_signature(source)
+            || tiff_image::has_signature(source)
             || crate::gif_image::has_signature(source)
             || crate::heic_image::has_signature(source)
             || matches!(
@@ -387,7 +413,10 @@ impl Raster {
     }
 }
 
+type AlphaBounds = (u32, u32, u32, u32);
+
 pub(crate) struct ResizeSource {
+    visible_bounds: std::sync::OnceLock<Option<AlphaBounds>>,
     gif: Option<crate::gif_image::Info>,
     image: Raster,
     source_orientation: Option<u8>,
@@ -430,6 +459,9 @@ impl ResizeSource {
             } else if crate::heic_image::has_signature(bytes) {
                 let (image, metadata) = crate::heic_image::decode(bytes)?;
                 (image, "heic", metadata)
+            } else if crate::psd_image::has_signature(bytes) {
+                let (image, metadata) = crate::psd_image::decode(bytes)?;
+                (image, "psd", metadata)
             } else if tiff_image::has_signature(bytes) {
                 let (image, metadata, orientation) = tiff_image::decode(bytes)?;
                 tiff_orientation = orientation;
@@ -459,6 +491,7 @@ impl ResizeSource {
             .map(|bytes| IccProfile::new(bytes, gray, image.depth() == png::BitDepth::Sixteen))
             .transpose()?;
         Ok(Self {
+            visible_bounds: Default::default(),
             gif,
             image,
             source_orientation: exif_orientation,
@@ -468,6 +501,139 @@ impl ResizeSource {
             icc,
             tags,
         })
+    }
+
+    /// Bounds use display coordinates, with exclusive right and bottom edges.
+    pub(crate) fn series_bounds(&self) -> Result<((u32, u32), Option<AlphaBounds>)> {
+        ensure!(
+            self.format == "png",
+            "Serienzuschnitt erfordert statische PNG-Master"
+        );
+        ensure!(
+            self.source_orientation.is_some()
+                || self
+                    .tags
+                    .xmp
+                    .as_ref()
+                    .is_none_or(|x| x.orientation_conflict().is_none()),
+            "Serienzuschnitt benötigt eine eindeutige Bildausrichtung"
+        );
+        let pixels = &self.image.pixels;
+        let size = (pixels.width(), pixels.height());
+        let bounds = self.visible_bounds.get_or_init(|| {
+            if !self.image.has_alpha() {
+                return Some((0, 0, size.0, size.1));
+            }
+            let bytes = pixels.pixel_type().size();
+            let alpha = bytes - bytes / 4;
+            let mut extent = (size.0, size.1, 0, 0);
+            for (y, row) in pixels
+                .buffer()
+                .chunks_exact(size.0 as usize * bytes)
+                .enumerate()
+            {
+                for (x, pixel) in row.chunks_exact(bytes).enumerate() {
+                    if pixel[alpha..].iter().any(|&byte| byte != 0) {
+                        extent.0 = extent.0.min(x as u32);
+                        extent.1 = extent.1.min(y as u32);
+                        extent.2 = extent.2.max(x as u32 + 1);
+                        extent.3 = y as u32 + 1;
+                    }
+                }
+            }
+            (extent.2 != 0).then_some(extent)
+        });
+        Ok((size, *bounds))
+    }
+
+    fn validate_series_crop(&self, frame: crate::SeriesCrop) -> Result<(u32, u32)> {
+        let ((w, h), bounds) = self.series_bounds()?;
+        ensure!(
+            frame.width > 0
+                && frame.height > 0
+                && frame
+                    .x
+                    .checked_add(frame.width)
+                    .is_some_and(|right| right <= w)
+                && frame
+                    .y
+                    .checked_add(frame.height)
+                    .is_some_and(|bottom| bottom <= h),
+            "Serienrahmen liegt außerhalb der Quelle. Auftrag neu planen"
+        );
+        ensure!(
+            frame.empty == bounds.is_none()
+                && bounds.is_none_or(|(left, top, right, bottom)| frame.x <= left
+                    && frame.y <= top
+                    && frame.x + frame.width >= right
+                    && frame.y + frame.height >= bottom),
+            "Serienrahmen passt nicht zu den sichtbaren Pixeln. Auftrag neu planen"
+        );
+        let (width, height) = frame.canvas_size()?;
+        check_dimensions(width, height, self.image.pixels.pixel_type())?;
+        Ok((width, height))
+    }
+
+    fn render(
+        &self,
+        geometry: &Geometry,
+        settings: ResizeSettings,
+        applied: Option<u8>,
+        frame: Option<crate::SeriesCrop>,
+    ) -> Result<Raster> {
+        let cropped = if let Some(frame) = frame {
+            let (width, height) = self.validate_series_crop(frame)?;
+            let pixel_type = self.image.pixels.pixel_type();
+            let mut canvas = Image::new(width, height, pixel_type);
+            let bytes = pixel_type.size();
+            let offset = frame.padding as usize * bytes;
+            let length = frame.width as usize * bytes;
+            let dst_rows = canvas
+                .buffer_mut()
+                .chunks_exact_mut(width as usize * bytes)
+                .skip(frame.padding as usize);
+            let src_rows = self
+                .image
+                .pixels
+                .buffer()
+                .chunks_exact(self.image.pixels.width() as usize * bytes)
+                .skip(frame.y as usize)
+                .take(frame.height as usize);
+            let left = frame.x as usize * bytes;
+            for (dst, src) in dst_rows.zip(src_rows) {
+                dst[offset..offset + length].copy_from_slice(&src[left..left + length]);
+            }
+            let raster = Raster {
+                pixels: canvas,
+                color: crop_color(self.image.color, frame.padding),
+            };
+            if geometry.content == (width, height) && geometry.output == geometry.content {
+                return Ok(raster);
+            }
+            Some(raster)
+        } else {
+            None
+        };
+        resize_pixels(
+            cropped.as_ref().unwrap_or(&self.image),
+            self.pending_rotation(applied),
+            geometry,
+            settings.resampling,
+            self.icc.as_ref(),
+            self.png.gamma,
+        )
+    }
+
+    /// WebViews can display this lossless representation of the merged PSD pixels.
+    pub(crate) fn psd_preview_png(&self) -> Result<Vec<u8>> {
+        ensure!(
+            self.format == "psd",
+            "PSD-Gesamtbild für die Vorschau erforderlich"
+        );
+        crate::proof_display::psd_raster_png(
+            &self.image,
+            self.icc.as_ref().map(|p| p.bytes.as_slice()),
+        )
     }
 
     fn pending_rotation(&self, applied: Option<u8>) -> u8 {
@@ -506,6 +672,7 @@ impl ResizeSource {
         geometry: &Geometry,
         settings: ResizeSettings,
         applied: Option<u8>,
+        frame: Option<crate::SeriesCrop>,
         mut show: impl FnMut(&Raster) -> Result<()>,
     ) -> Result<()> {
         if let Some(info) = &self.gif
@@ -523,14 +690,7 @@ impl ResizeSource {
                 show(&rendered)
             });
         }
-        show(&resize_pixels(
-            &self.image,
-            self.pending_rotation(applied),
-            geometry,
-            settings.resampling,
-            self.icc.as_ref(),
-            self.png.gamma,
-        )?)
+        show(&self.render(geometry, settings, applied, frame)?)
     }
 
     fn output_metadata(
@@ -563,7 +723,23 @@ impl ResizeSource {
         quality: Option<u8>,
         settings: ResizeSettings,
     ) -> Result<Plan> {
+        self.prepare_with_crop(source, target, preset, quality, settings, None)
+    }
+
+    pub(crate) fn prepare_with_crop(
+        &self,
+        source: &Source,
+        target: Target<'_>,
+        preset: Preset,
+        quality: Option<u8>,
+        settings: ResizeSettings,
+        frame: Option<crate::SeriesCrop>,
+    ) -> Result<Plan> {
         let ext = extension(target.path);
+        ensure!(
+            self.format != "psd" || ext == "webp",
+            "Für das zusammengesetzte PSD-Bild WebP als Ausgabeformat wählen"
+        );
         let range = crate::recipe::limit_qualities(
             Some(&ext),
             target.max_bytes,
@@ -600,14 +776,29 @@ impl ResizeSource {
             pixels.height(),
             self.pending_rotation(applied_orientation),
         );
-        let geometry = settings.geometry(width, height, pixels.pixel_type(), self.icc.is_some())?;
+        let working_size = if let Some(frame) = frame {
+            ensure!(
+                self.pending_rotation(applied_orientation) == 1,
+                "Serienzuschnitt benötigt eine eindeutige Bildausrichtung"
+            );
+            self.validate_series_crop(frame)?
+        } else {
+            (width, height)
+        };
+        let working_color = crop_color(self.image.color, frame.map_or(0, |f| f.padding));
+        let geometry = settings.geometry(
+            working_size.0,
+            working_size.1,
+            pixels.pixel_type(),
+            self.icc.is_some(),
+        )?;
         let (output_width, output_height) = geometry.output;
         let photo = target.photo_values(source, &self.tags, settings.metadata.xmp_conflict)?;
         let (destination, destination_exists) =
             target.resolve(source, (width, height), geometry.output, &photo)?;
         let (metadata, conflicts) =
             self.output_metadata(settings.metadata, output_width, output_height)?;
-        if settings.resampling != Resampling::Nearest && geometry.content != (width, height) {
+        if settings.resampling != Resampling::Nearest && geometry.content != working_size {
             ensure!(
                 self.icc.as_ref().is_none_or(IccProfile::can_filter),
                 "ICC-Profil unterstützt die Rücktransformation für {} nicht. Nearest ist möglich",
@@ -662,9 +853,14 @@ impl ResizeSource {
                 if let Some(info) = self.original_gif(&geometry, applied_orientation, quality) {
                     crate::gif_image::visit(&source.bytes, info, false, |_| Ok(()))?;
                 } else {
-                    self.visit_gif_frames(source, &geometry, settings, applied_orientation, |r| {
-                        crate::gif_image::check_pixels(r, reserve, quality)
-                    })?;
+                    self.visit_gif_frames(
+                        source,
+                        &geometry,
+                        settings,
+                        applied_orientation,
+                        frame,
+                        |r| crate::gif_image::check_pixels(r, reserve, quality),
+                    )?;
                 }
                 gif_timing = Some(timing);
                 mode
@@ -705,7 +901,10 @@ impl ResizeSource {
                     "ICC-Profil für JPEG zu groß"
                 );
                 ensure!(
-                    !self.image.has_alpha() && geometry.output == geometry.content,
+                    !matches!(
+                        working_color,
+                        png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
+                    ) && geometry.output == geometry.content,
                     "JPEG-Ausgabe unterstützt keinen Alphakanal oder transparenten Rand"
                 );
                 ensure!(
@@ -730,7 +929,7 @@ impl ResizeSource {
         };
         preset.validate_output(
             operation,
-            geometry.output_color(self.image.color) == png::ColorType::Rgba,
+            geometry.output_color(working_color) == png::ColorType::Rgba,
         )?;
         if matches!(
             operation,
@@ -769,6 +968,7 @@ impl ResizeSource {
             color_type: format!("{:?}", self.image.color),
             destination_exists,
             resize: Some(Resize {
+                series_crop: frame,
                 settings,
                 gif_timing,
                 output_width,
@@ -815,20 +1015,23 @@ impl ResizeSource {
             return Ok(skipped(plan));
         }
         let resize = plan.resize.as_ref().expect("Größenplan");
+        let working_size = resize
+            .series_crop
+            .map(|frame| frame.canvas_size())
+            .transpose()?
+            .unwrap_or((plan.width, plan.height));
         let geometry = resize.settings.geometry(
-            plan.width,
-            plan.height,
+            working_size.0,
+            working_size.1,
             self.image.pixels.pixel_type(),
             self.icc.is_some(),
         )?;
         let render = || {
-            resize_pixels(
-                &self.image,
-                self.pending_rotation(resize.applied_orientation),
+            self.render(
                 &geometry,
-                resize.settings.resampling,
-                self.icc.as_ref(),
-                self.png.gamma,
+                resize.settings,
+                resize.applied_orientation,
+                resize.series_crop,
             )
         };
         let (output_width, output_height) = geometry.output;
@@ -856,6 +1059,7 @@ impl ResizeSource {
                                 &geometry,
                                 resize.settings,
                                 resize.applied_orientation,
+                                resize.series_crop,
                                 show,
                             )
                         },

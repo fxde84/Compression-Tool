@@ -26,3 +26,10 @@ export function sizeDifference(change: SizeChange) {
   if (change.delta_bytes > 0) return comparison + " Zuwachs";
   return comparison;
 }
+
+export function sizeDifferenceLabel(change: SizeChange) {
+  const label = document.createElement("span");
+  label.textContent = sizeDifference(change);
+  label.toggleAttribute("data-savings", change.delta_bytes < 0);
+  return label;
+}

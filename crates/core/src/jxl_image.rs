@@ -26,7 +26,7 @@ fn encoder(preset: Preset) -> JxlEncoder {
         })
 }
 
-fn read(bytes: &[u8]) -> Result<JxlImage> {
+pub(super) fn read(bytes: &[u8]) -> Result<JxlImage> {
     let mut reader = JxlImage::builder()
         .alloc_tracker(AllocTracker::with_limit(4 * MAX_BYTES))
         .build_uninit();
@@ -65,6 +65,39 @@ pub(super) fn naming_metadata(bytes: &[u8]) -> Result<Metadata> {
         xmp,
         ..Default::default()
     })
+}
+
+pub(super) fn has_transparent_pixels(bytes: &[u8]) -> Result<bool> {
+    let header = header(bytes)?;
+    if header.alpha_bits == 0 {
+        return Ok(false);
+    }
+    ensure!(
+        header.alpha_bits <= 16 && header.alpha_exponent_bits == 0,
+        "JPEG-XL-Transparenzprüfung unterstützt ganzzahliges Alpha bis 16 Bit"
+    );
+    let image = read(bytes)?;
+    let format = image.pixel_format();
+    ensure!(
+        format.has_alpha(),
+        "JPEG-XL-Alphakanal fehlt im dekodierten Raster"
+    );
+    let render = image.render_frame(0).map_err(Error::from_boxed)?;
+    let mut stream = render.stream();
+    let channels = format.channels();
+    let mut buffer = vec![0u16; channels * 1024];
+    loop {
+        let count = stream.write_to_buffer(&mut buffer);
+        if count == 0 {
+            return Ok(false);
+        }
+        if buffer[..count]
+            .chunks_exact(channels)
+            .any(|pixel| pixel[channels - 1] < u16::MAX)
+        {
+            return Ok(true);
+        }
+    }
 }
 
 pub fn archive(jpeg: &[u8], preset: Preset) -> Result<Vec<u8>> {

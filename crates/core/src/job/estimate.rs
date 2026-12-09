@@ -130,7 +130,8 @@ impl JobPlan {
         scheduler::check_entry()?;
         check_cancelled(cancelled)?;
         ensure!(
-            self.schema_version == 1 && !self.inputs.is_empty(),
+            self.schema_version == 1
+                && (!self.inputs.is_empty() || !self.omitted_variants.is_empty()),
             "Vorschau fehlt"
         );
         let mut source_keys = HashMap::new();
@@ -163,8 +164,12 @@ impl JobPlan {
         });
         let total_sources = sources.len();
         let sampled_sources = SAMPLE_LIMIT.min(total_sources);
-        let reference = &sources[0][0].outputs;
+        let reference = self
+            .inputs
+            .first()
+            .map_or(&[][..], |i| i.outputs.as_slice());
         let mut can_project = total_sources > sampled_sources
+            && self.omitted_variants.is_empty()
             && sources.iter().all(|groups| {
                 groups.len() == 1
                     && groups[0].outputs.len() == reference.len()

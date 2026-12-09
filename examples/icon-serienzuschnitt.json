@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "series_crop": { "padding": 2 },
+  "outputs": [
+    { "folder": "Zuschnitt", "format": "png" }
+  ]
+}

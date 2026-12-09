@@ -1,0 +1,21 @@
+#delivery-options { margin-top: 8px; }
+#delivery-options summary { cursor: pointer; }
+#delivery-options .completion-check { margin: 8px 0; }
+#delivery-saved { margin: 8px 16px; overflow-wrap: anywhere; }
+#delivery-review {
+  width: min(840px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+#delivery-review[open] { display: flex; flex-direction: column; }
+#delivery-review::backdrop { background: var(--backdrop); }
+#delivery-review .delivery-content { overflow: auto; padding: 14px 20px; }
+#delivery-path { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+#delivery-table { width: 100%; margin-top: 12px; }
+#delivery-table :is(td, th) { text-align: left; padding: 6px 8px; overflow-wrap: anywhere; }
+#delivery-review footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#delivery-summary { flex: 1 1 200px; overflow-wrap: anywhere; }

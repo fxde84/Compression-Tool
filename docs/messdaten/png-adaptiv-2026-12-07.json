@@ -1,0 +1,603 @@
+{
+  "timestamp_utc": "2026-12-07T19:58:28+00:00",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+  "logical_cpus": 16,
+  "versions": {
+    "python": "3.12.14",
+    "pillow": "13.0.0",
+    "pypng": "0.20220715.0",
+    "numpy": "2.5.5",
+    "cli_sha256": "418e3f0c3aca109b58f0912f1fe36c83d66d83ddabdf83d8bbc0f51c731cda40"
+  },
+  "method": {
+    "threads": 1,
+    "ram_mib": 1024,
+    "repetitions": 6,
+    "warmup": "One unmeasured run per group and preset; OS filesystem cache not flushed.",
+    "time": "Whole CLI process per group including planning, reading, encoding, verification and writing.",
+    "size": "Actual final PNG file lengths, identical hashes on all repeats.",
+    "pixels": "PyPNG expands palette/tRNS to RGBA without compositing or sBIT truncation. Compare all four channels at native precision normalized to 16 bits, including hidden RGB.",
+    "metadata": "Compare ordered ancillary chunk bytes including CRC; tRNS is compared as decoded alpha."
+  },
+  "sources": {
+    "icons": [
+      "One original desktop app icon and three generated reference icons including RGBA16.",
+      "Three unmodified 512 px RGBA masters from Soft Pastell r002."
+    ],
+    "screenshots": "Original Windows test proof sheet plus two generated sample UI layouts (table, terminal).",
+    "photos": [
+      "tests/fixtures/avif-astronaut.png (NASA/scikit-image)",
+      "turbojpeg-1.5.1/examples/parrots.jpg (JPEG SHA-256 7807e42caca9fa1d2679ef05f6b19f828996b0959ad47544ad4652604ae895b0)",
+      "webp-0.3.1/assets/lake.jpg (JPEG SHA-256 363f47ad3e6772b9023e9e0bad510ad000dd9866aae3f8d2119b11eb214888c4)"
+    ]
+  },
+  "groups": {
+    "icons": {
+      "inputs": 7,
+      "input_bytes": 433442,
+      "presets": {
+        "fast": {
+          "median_seconds": 0.50233775,
+          "seconds": [
+            0.5037792,
+            0.5033659,
+            0.4971266,
+            0.5013096,
+            0.4947042,
+            0.5043167
+          ],
+          "bytes": 215158
+        },
+        "adaptive": {
+          "median_seconds": 1.4454113,
+          "seconds": [
+            1.4726601,
+            1.4358824,
+            1.4465077,
+            1.4581442,
+            1.4315657,
+            1.4443149
+          ],
+          "bytes": 206564
+        },
+        "thorough": {
+          "median_seconds": 1.9329279499999998,
+          "seconds": [
+            1.9334219,
+            1.9234001,
+            1.9422367,
+            1.9135384,
+            1.932434,
+            1.9422649
+          ],
+          "bytes": 205237
+        }
+      },
+      "files": [
+        {
+          "file": "app.png",
+          "width": 256,
+          "height": 256,
+          "source_bit_depth": 8,
+          "source_bytes": 2469,
+          "source_sha256": "7d9c07ee67f4b15037b76874096e7481a65b09faacb1131455e55fa6d0f239f7",
+          "rgba16le_sha256": "0f7c4d25b5bf05b2254eacd3a7b9a3f56e8ba6240404414d4f643af97a426408",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 0,
+          "partial_alpha_pixels": 0,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 2443,
+              "sha256": "e4cfa313cc4f495e1288e2044a52e117ff0e8002db59da335bedda526a2125fe",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "adaptive": {
+              "bytes": 1085,
+              "sha256": "c8e5f318b0ec428ae978a842edba125674215b3248c087f03ecccdd08f12d427",
+              "png_bit_depth": 2,
+              "png_color_type": 3
+            },
+            "thorough": {
+              "bytes": 1394,
+              "sha256": "1939e8a493f82c919f541ba952974119b7f1780688473e53e6e101d4eafa3ce7",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            }
+          }
+        },
+        {
+          "file": "arrow.png",
+          "width": 64,
+          "height": 64,
+          "source_bit_depth": 8,
+          "source_bytes": 584,
+          "source_sha256": "4587de38dfafd433fa78780e0dfb6c7797445024306619d7e49a3944d25d328c",
+          "rgba16le_sha256": "dd24305c728c26e111b27446a7f1dcc1355ee723312ceb36c3e776caca8ce7ad",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 1543,
+          "partial_alpha_pixels": 2087,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 429,
+              "sha256": "6886da04284747077f685dbd4f2ec4a621dd991748db851dbcc1a05c52752a82",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "adaptive": {
+              "bytes": 325,
+              "sha256": "1abc2ae1abaee43aadd43166f7deb5f1e2722e9cfc6e91c40c45e3601b2428d3",
+              "png_bit_depth": 2,
+              "png_color_type": 3
+            },
+            "thorough": {
+              "bytes": 365,
+              "sha256": "638a93275d31c88175410dfba0561ed52444857da2c543ddd8f22d6d03a67802",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            }
+          }
+        },
+        {
+          "file": "badge16.png",
+          "width": 128,
+          "height": 128,
+          "source_bit_depth": 16,
+          "source_bytes": 104088,
+          "source_sha256": "54c06345ef02d7a2e1b0fcfadf6e609b31a451eb25a33b9d721599b902658277",
+          "rgba16le_sha256": "4f4befe044bc6470bb811a0494759b3f96505deaaeb9968db3bfd7436de016a6",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 9174,
+          "partial_alpha_pixels": 7209,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 3550,
+              "sha256": "d016f4b4322e1aac43011a9e7663f9992a5da28750e097ce4e4bf5e33ae0a00d",
+              "png_bit_depth": 16,
+              "png_color_type": 6
+            },
+            "adaptive": {
+              "bytes": 2769,
+              "sha256": "c714e51dfe21a8e6ef1c1f988b072ae25bd7c183f5192179466e7d2799f78286",
+              "png_bit_depth": 16,
+              "png_color_type": 6
+            },
+            "thorough": {
+              "bytes": 2613,
+              "sha256": "8131f4bd4051277a2dd781f800202a198416a1659983108d73c60ff3d0f68cc5",
+              "png_bit_depth": 16,
+              "png_color_type": 6
+            }
+          }
+        },
+        {
+          "file": "catalog-1.png",
+          "width": 512,
+          "height": 512,
+          "source_bit_depth": 8,
+          "source_bytes": 84277,
+          "source_sha256": "fafe2498a481102eb3bfe549648d6a54a59fed6ba3c3c791e0cf529273894080",
+          "rgba16le_sha256": "f0fb337d8e48ceef7832c43a036643918adae82ca7f52875b995b82fbaa30cad",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 60515,
+          "partial_alpha_pixels": 201277,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 56132,
+              "sha256": "ca33e063c9bc36d5939fb97d863c0f31034adc324d3606b9a8923b231a01f0e6",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "adaptive": {
+              "bytes": 53454,
+              "sha256": "4da7aff7ac1d4630875a8f7b132dbde768a6bd3e4c11f4571131dbe0e053f021",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "thorough": {
+              "bytes": 53127,
+              "sha256": "567d0c347af1488a3399bb27729620aab360ef34805ef65abb648bb9061ab9b1",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            }
+          }
+        },
+        {
+          "file": "catalog-2.png",
+          "width": 512,
+          "height": 512,
+          "source_bit_depth": 8,
+          "source_bytes": 133016,
+          "source_sha256": "75d6166c0b7dec1a9717de477b924e6128cff6434cec677fa1331bc569a1f3db",
+          "rgba16le_sha256": "eb03f1fa2ae8435ffce5dbf207fc5484cdf154868c133c85c4b365a0dda0e844",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 60515,
+          "partial_alpha_pixels": 201277,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 79646,
+              "sha256": "afa585c3ca8344784b6ba6bd0c0c64a3901da2455f196bd5796edb860b7eddaf",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "adaptive": {
+              "bytes": 78651,
+              "sha256": "3bedd233834f63b3d5df505fd7d57345f105692deeb63902d4436cd73e5a89e9",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "thorough": {
+              "bytes": 78387,
+              "sha256": "2ebbbdb2aa8a280e303e87139f3c5f3d5bae170cb45760c88becdfb8d36df6ce",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            }
+          }
+        },
+        {
+          "file": "catalog-3.png",
+          "width": 512,
+          "height": 512,
+          "source_bit_depth": 8,
+          "source_bytes": 97977,
+          "source_sha256": "45d08c68d24cf6f311c8b2fbd07b1543ef0ec0a08f5d8328e03bc08beb1344cb",
+          "rgba16le_sha256": "70b26206eb2fbedcd8f0a3fec09cbfec7dfc78531aed7124fde3b034d3798f52",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 60514,
+          "partial_alpha_pixels": 201277,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 63282,
+              "sha256": "075aa8bd5586962ec7363e544468c81de04504108597de43754032e01be2ea05",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "adaptive": {
+              "bytes": 61336,
+              "sha256": "d0bc95f62f3ec6f115af42630c79904db96b175b21c9cd681546d23a66c5a139",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "thorough": {
+              "bytes": 60845,
+              "sha256": "638922224b5c79461e3c7c0fcc77d5fe21006e940912afb089239b48da101a75",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            }
+          }
+        },
+        {
+          "file": "glow.png",
+          "width": 256,
+          "height": 256,
+          "source_bit_depth": 8,
+          "source_bytes": 11031,
+          "source_sha256": "f93373866caf9d4611277dd1ec66f39a708d152bb4b117cfc932cc314928dbe8",
+          "rgba16le_sha256": "d2f99370728070b54082942f08b6c24f68d5ab9cd62c6f80520eafc5f514c32a",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 25099,
+          "partial_alpha_pixels": 40432,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 9676,
+              "sha256": "8c3b37edfce3b9692c045690ad6757369a523e6b72a5dd8059ed3e94f52f977a",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "adaptive": {
+              "bytes": 8944,
+              "sha256": "2128168dcf4c60c89f7d5872629a41baf91bd115e71d23d3c04778a7b8e71d67",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            },
+            "thorough": {
+              "bytes": 8506,
+              "sha256": "297feb2ed893fdd66d83b1f500303fcc0b0f6aaeb6dfe5ee52ecb7ecbb4e8a44",
+              "png_bit_depth": 8,
+              "png_color_type": 6
+            }
+          }
+        }
+      ]
+    },
+    "screenshots": {
+      "inputs": 3,
+      "input_bytes": 280025,
+      "presets": {
+        "fast": {
+          "median_seconds": 0.2360312,
+          "seconds": [
+            0.23889,
+            0.2345345,
+            0.2381489,
+            0.236818,
+            0.2338008,
+            0.2352444
+          ],
+          "bytes": 211350
+        },
+        "adaptive": {
+          "median_seconds": 0.44302495,
+          "seconds": [
+            0.4438904,
+            0.4421595,
+            0.4397073,
+            0.4461149,
+            0.4461231,
+            0.4410929
+          ],
+          "bytes": 209558
+        },
+        "thorough": {
+          "median_seconds": 1.0808052,
+          "seconds": [
+            1.0779787,
+            1.0836317,
+            1.091979,
+            1.0709362,
+            1.0700715,
+            1.1008625
+          ],
+          "bytes": 199589
+        }
+      },
+      "files": [
+        {
+          "file": "file-table.png",
+          "width": 880,
+          "height": 546,
+          "source_bit_depth": 8,
+          "source_bytes": 58258,
+          "source_sha256": "254d47c90a9becd67524a8f5ad26dd4ad1bd075efc4187b0d0d539fee03b628a",
+          "rgba16le_sha256": "4430510c097d33448113eae133c11c4848ebbd0b68797d1c8d754763cd10ac8b",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 0,
+          "partial_alpha_pixels": 0,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 44121,
+              "sha256": "2e6b02e4f82b2df2087d24609d33ccd5572d6b7f1eec3c5b9aad0892965189c6",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "adaptive": {
+              "bytes": 43277,
+              "sha256": "ffdfe5c9ebcf58f33099f2d20b3f559c08253aeb78be2aca35bb0f18b6480f00",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "thorough": {
+              "bytes": 42677,
+              "sha256": "42103489f881c2b0622473f1dc764d1af635c4d9cefb9598be6a0ca8d24b05db",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            }
+          }
+        },
+        {
+          "file": "proof-sheet.png",
+          "width": 1120,
+          "height": 748,
+          "source_bit_depth": 8,
+          "source_bytes": 99971,
+          "source_sha256": "c71375a1c4e8a7f23449b260e0e4be089f26f18cbded9a11758103d8cbe0d214",
+          "rgba16le_sha256": "94b03743312fe95e0ae23cf9a8c2a28ea587dd3b6471b822d6a93417ed49c441",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 0,
+          "partial_alpha_pixels": 0,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 76315,
+              "sha256": "00843f5515a116bd1bb1c95dbc84a345447e78137224d735c1fb11a7bc22105d",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "adaptive": {
+              "bytes": 76315,
+              "sha256": "00843f5515a116bd1bb1c95dbc84a345447e78137224d735c1fb11a7bc22105d",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "thorough": {
+              "bytes": 68368,
+              "sha256": "5d8155d8675a40e27de6e916e9f644f91a7728eff3628620c80f51e79a99f55c",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            }
+          }
+        },
+        {
+          "file": "terminal.png",
+          "width": 976,
+          "height": 578,
+          "source_bit_depth": 8,
+          "source_bytes": 121796,
+          "source_sha256": "55c566d88da0e25516e76cf3dd9d9b1ae1b03815ceae53b383bfacdd1d5ba35c",
+          "rgba16le_sha256": "30ff85039651d89091f57df235e41450442a8ce9e3bc76eaf16da555413a9ab0",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 0,
+          "partial_alpha_pixels": 0,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 90914,
+              "sha256": "5bbb0905f61bc4f1859c6d676fc0130c6ee9c47d97d1fdd4d12576492ed0c3a7",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "adaptive": {
+              "bytes": 89966,
+              "sha256": "c8ce8609a798c5c6070ac99adac236c359c8fb0b8a139189388c633443e80b3a",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "thorough": {
+              "bytes": 88544,
+              "sha256": "88f2971e4e8a294566117c900f6e2e6481d38ab70f2259d4bd0c74f816f6d0e3",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            }
+          }
+        }
+      ]
+    },
+    "photos": {
+      "inputs": 3,
+      "input_bytes": 1173087,
+      "presets": {
+        "fast": {
+          "median_seconds": 0.4769072,
+          "seconds": [
+            0.4829053,
+            0.4785304,
+            0.4747094,
+            0.475284,
+            0.4742277,
+            0.534746
+          ],
+          "bytes": 1079778
+        },
+        "adaptive": {
+          "median_seconds": 0.5430642,
+          "seconds": [
+            0.5430457,
+            0.5394743,
+            0.5404314,
+            0.5430827,
+            0.5512138,
+            0.5777955
+          ],
+          "bytes": 1078989
+        },
+        "thorough": {
+          "median_seconds": 1.8983456,
+          "seconds": [
+            1.9334476,
+            1.8839821,
+            1.9032739,
+            1.8765999,
+            1.8934173,
+            1.9552302
+          ],
+          "bytes": 1070672
+        }
+      },
+      "files": [
+        {
+          "file": "astronaut.png",
+          "width": 192,
+          "height": 192,
+          "source_bit_depth": 8,
+          "source_bytes": 67843,
+          "source_sha256": "7856c4356775616ca8c961853e6b1dea50e6b0223adc05783d82da4775878530",
+          "rgba16le_sha256": "216af88bfb77de68e159e9fafce7520f87800f648a4f4474a189ecb10c06b2b3",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 0,
+          "partial_alpha_pixels": 0,
+          "ancillary_chunks_equal": [],
+          "outputs": {
+            "fast": {
+              "bytes": 66650,
+              "sha256": "694c6a8b1353051bc1d59842c4cf0f9f37e0196670e68e2723b16da18b214615",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "adaptive": {
+              "bytes": 66650,
+              "sha256": "694c6a8b1353051bc1d59842c4cf0f9f37e0196670e68e2723b16da18b214615",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "thorough": {
+              "bytes": 66582,
+              "sha256": "906a53ec279521a5c54ada8a72ab40921c83a64abfbea17c57a6145177e9fd3f",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            }
+          }
+        },
+        {
+          "file": "lake.png",
+          "width": 1280,
+          "height": 720,
+          "source_bit_depth": 8,
+          "source_bytes": 974972,
+          "source_sha256": "54119b483364df09a528943bcf547ed40ae74ce1806c8cd86ed44234fc40fe4e",
+          "rgba16le_sha256": "0304c6552003fdeb84872a6c78852f5d914428360e405375f30a3f7d168d91b9",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 0,
+          "partial_alpha_pixels": 0,
+          "ancillary_chunks_equal": [
+            "tEXt"
+          ],
+          "outputs": {
+            "fast": {
+              "bytes": 892109,
+              "sha256": "68a708501c0d9abe107931e41e80ed155f58a815774b9b71ac313e3e28adf5ba",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "adaptive": {
+              "bytes": 892109,
+              "sha256": "68a708501c0d9abe107931e41e80ed155f58a815774b9b71ac313e3e28adf5ba",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "thorough": {
+              "bytes": 886234,
+              "sha256": "c8d4e599ce49ee2f09ec95427a0b221c1138bbfcf7d5576d681b2d101a220413",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            }
+          }
+        },
+        {
+          "file": "parrots.png",
+          "width": 384,
+          "height": 256,
+          "source_bit_depth": 8,
+          "source_bytes": 130272,
+          "source_sha256": "edd28faf4d8db3d5f65a3f0682dc43e4056b50f182358c30732595ef58e2a705",
+          "rgba16le_sha256": "bebb67d443c2f4fccba2a388fe86b840721593490763a68409fc95420968f672",
+          "rgba_equal_all_presets": true,
+          "transparent_pixels_with_nonzero_rgb": 0,
+          "partial_alpha_pixels": 0,
+          "ancillary_chunks_equal": [
+            "iCCP",
+            "tEXt"
+          ],
+          "outputs": {
+            "fast": {
+              "bytes": 121019,
+              "sha256": "1ae8b527422db70545185708b34fd3bd95c73f047c3d6321e93e1fa540cafe97",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "adaptive": {
+              "bytes": 120230,
+              "sha256": "d88b0e79d3f581bee41065db8dbac306291084789309199c4d0902bc6ff6c2aa",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            },
+            "thorough": {
+              "bytes": 117856,
+              "sha256": "c24ce0cd085fd3d79713adb73bb6043cfe3328b586305b118ccfa8fea9319284",
+              "png_bit_depth": 8,
+              "png_color_type": 2
+            }
+          }
+        }
+      ]
+    }
+  }
+}

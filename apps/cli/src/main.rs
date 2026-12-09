@@ -1,24 +1,29 @@
+mod recipe_command;
+
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
-    JobPlan, PerformanceOptions, Plan, Preset, Recipe, plan_job, plan_job_cancellable,
-    plan_recipe_files_with_diagnostics, plan_recipe_selection_with_diagnostics,
-    prepare_with_quality, reopen, run, run_job_with_progress, with_performance,
+    JobPlan, JobReport, PerformanceOptions, Plan, Preset, plan_job, plan_job_cancellable,
+    prepare_with_quality, reopen, run, run_job_with_output_digests, with_performance,
 };
+use compression_core::{audio, video};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|fast_rgba|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit --recipe, --job oder --plan erlauben [--threads N] [--ram-mib M]. Ohne Angaben gelten automatische Obergrenzen.\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|fast_rgba|adaptive|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|fast_rgba|adaptive|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit --recipe, --job oder --plan erlauben [--threads N] [--ram-mib M]. Ohne Angaben gelten automatische Obergrenzen.\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nPSD-Gesamtbilder (RGB8) lassen sich als WebP ausgeben.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum SavedPlan {
     Single(Plan),
     Batch(JobPlan),
+    Video(video::VideoPlan),
+    Audio(audio::AudioPlan),
+    VideoBatch(video::batch::Plan),
 }
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -29,13 +34,24 @@ fn handle_interrupt() -> Result<()> {
 }
 
 fn run_batch(plan: JobPlan, progress: bool) -> Result<Value> {
+    Ok(serde_json::to_value(run_batch_report(
+        plan, progress, false,
+    )?)?)
+}
+
+fn run_batch_report(plan: JobPlan, progress: bool, digests: bool) -> Result<JobReport> {
     let mut err = io::stderr().lock();
-    let report = run_job_with_progress(plan, &CANCELLED, |event| {
-        if progress && serde_json::to_writer(&mut err, &event).is_ok() {
-            let _ = writeln!(err);
-        }
-    })?;
-    Ok(serde_json::to_value(report)?)
+    run_job_with_output_digests(
+        plan,
+        &CANCELLED,
+        digests,
+        |event| {
+            if progress && serde_json::to_writer(&mut err, &event).is_ok() {
+                let _ = writeln!(err);
+            }
+        },
+        |_| {},
+    )
 }
 
 fn progress_option(options: &[OsString]) -> Result<bool> {
@@ -48,6 +64,14 @@ fn progress_option(options: &[OsString]) -> Result<bool> {
 
 fn dispatch(args: &[OsString]) -> Result<Value> {
     let tail = match args {
+        [cmd, action, flag, _, source, _, ..]
+            if cmd == "delivery"
+                && (action == "check" || action == "repair")
+                && flag == "--recipe"
+                && (source == "--input" || source == "--file") =>
+        {
+            6
+        }
         [cmd, kind, _, source, _, ..]
             if (cmd == "plan" || cmd == "run")
                 && kind == "--recipe"
@@ -85,7 +109,16 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
         } else {
             command.push(flag.clone());
             // These flags consume one argument even when its filename starts with "--".
-            if flag == "--output" || flag == "--include-source" || flag == "--file" {
+            if [
+                "--output",
+                "--include-source",
+                "--file",
+                "--manifest",
+                "--approved-plan",
+            ]
+            .iter()
+            .any(|name| flag == *name)
+            {
                 command.push(options.next().context(USAGE)?.clone());
             }
         }
@@ -97,81 +130,46 @@ fn dispatch(args: &[OsString]) -> Result<Value> {
 fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     match args {
         [cmd] if cmd == "capabilities" => Ok(compression_core::capabilities()),
+        [cmd, rest @ ..] if cmd == "video" => video_command(rest),
+        [cmd, args @ ..] if cmd == "delivery" => recipe_command::delivery(args),
+        [cmd, rest @ ..] if cmd == "audio" => match audio_command(rest) {
+            Err(_) if CANCELLED.load(Ordering::Relaxed) => {
+                Ok(json!({"schema_version":1,"status":"cancelled"}))
+            }
+            result => result,
+        },
         [cmd, flag, path, source_flag, first, rest @ ..]
-            if (cmd == "plan" || cmd == "run")
-                && flag == "--recipe"
-                && (source_flag == "--input" || source_flag == "--file") =>
+            if (cmd == "plan" || cmd == "run") && flag == "--recipe" =>
         {
-            let mut args = rest;
-            let mut files = Vec::new();
-            let mut selected = Vec::new();
-            let mut output = None;
-            let mut progress = false;
-            if source_flag == "--file" {
-                files.push(PathBuf::from(first));
-            }
-            while !args.is_empty() {
-                args = match args {
-                    [flag, path, tail @ ..] if flag == "--file" && source_flag == "--file" => {
-                        files.push(PathBuf::from(path));
-                        tail
-                    }
-                    [flag, key, tail @ ..] if flag == "--include-source" => {
-                        ensure!(
-                            source_flag == "--input",
-                            "--include-source erfordert --input mit einem Ordner oder ZIP"
-                        );
-                        selected.push(
-                            key.to_str()
-                                .context("Quellenschlüssel ist kein Unicode-Text")?
-                                .to_owned(),
-                        );
-                        tail
-                    }
-                    [flag, dir, tail @ ..] if flag == "--output" && output.is_none() => {
-                        output = Some(Path::new(dir));
-                        tail
-                    }
-                    [flag, tail @ ..] if flag == "--progress" && !progress => {
-                        progress = true;
-                        tail
-                    }
-                    _ => bail!(USAGE),
-                };
-            }
-            ensure!(cmd == "run" || !progress, "--progress erfordert run");
-            let recipe: Recipe =
-                serde_json::from_reader(std::fs::File::open(path).context("Rezept öffnen")?)
-                    .context("Rezept lesen")?;
-            handle_interrupt()?;
-            let plan = if files.is_empty() {
-                let input = Path::new(first);
-                let output = recipe.output_directory(input, output)?;
-                let keys = (!selected.is_empty()).then_some(selected.as_slice());
-                plan_recipe_selection_with_diagnostics(
-                    recipe,
-                    input,
-                    &output,
-                    keys,
-                    &CANCELLED,
-                    |_| {},
-                )?
+            let action = if cmd == "plan" {
+                recipe_command::Action::Plan
             } else {
-                let output = recipe.files_output_directory(&files, output)?;
-                plan_recipe_files_with_diagnostics(recipe, &files, &output, &CANCELLED, |_| {})?
+                recipe_command::Action::Run
             };
-            match plan {
-                Some(plan) if cmd == "plan" => Ok(serde_json::to_value(plan)?),
-                Some(plan) => run_batch(plan, progress),
-                None => Ok(
-                    json!({"schema_version":1,"status":"cancelled","phase":"planning","outputs":[]}),
-                ),
-            }
+            recipe_command::execute(action, Path::new(path), source_flag, first, rest)
         }
         [cmd, flag, path, options @ ..] if cmd == "run" && flag == "--plan" => {
             let progress = progress_option(options)?;
             let file = std::fs::File::open(path).context("Plandatei öffnen")?;
-            match serde_json::from_reader(file).context("Plandatei lesen")? {
+            let saved = serde_json::from_reader(file).context("Plandatei lesen")?;
+            if matches!(saved, SavedPlan::Video(_) | SavedPlan::Audio(_)) {
+                ensure!(
+                    !explicit_limits && !progress,
+                    "Stapeloptionen erfordern einen Bildstapel"
+                );
+                handle_interrupt()?;
+            }
+            match saved {
+                SavedPlan::Video(plan) => Ok(serde_json::to_value(video::run(&plan, &CANCELLED)?)?),
+                SavedPlan::Audio(plan) => Ok(serde_json::to_value(audio::run(&plan, &CANCELLED)?)?),
+                SavedPlan::VideoBatch(plan) => {
+                    ensure!(
+                        !explicit_limits,
+                        "--threads und --ram-mib erfordern einen Bildstapel"
+                    );
+                    handle_interrupt()?;
+                    run_video_batch(&plan, progress)
+                }
                 SavedPlan::Single(plan) => {
                     ensure!(!progress, "--progress erfordert einen Stapelplan");
                     ensure!(
@@ -219,6 +217,7 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
                         preset = Some(match name.to_str() {
                             Some("fast") => Preset::Fast,
                             Some("fast_rgba") => Preset::FastRgba,
+                            Some("adaptive") => Preset::Adaptive,
                             Some("thorough") => Preset::Thorough,
                             Some("smallest_pixel_exact") => Preset::SmallestPixelExact,
                             Some("smallest_pixel_exact_rgba") => Preset::SmallestPixelExactRgba,
@@ -296,17 +295,163 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
     }
 }
 
+const VIDEO_USAGE: &str = "compression-tool video inspect QUELLE\ncompression-tool video plan|run QUELLE (ZIEL.mp4|ZIEL.webm) [--audio-stream INDEX] [--max-bytes N]\ncompression-tool video plan|run --batch AUFTRAG.json [--progress bei run]\ncompression-tool run --plan VIDEOPLAN.json [--progress bei Stapelplänen]";
+
+fn run_video_batch(plan: &video::batch::Plan, progress: bool) -> Result<Value> {
+    let report = video::batch::run(plan, &CANCELLED, |index, row| {
+        if progress {
+            let item = &plan.items[index];
+            let status = row.map_or("started", |row| row.status.as_str());
+            let event = json!({"schema_version":1, "index":index + 1, "total":plan.items.len(), "source":item.source,
+                "destination":item.destination, "status":status});
+            let mut err = io::stderr().lock();
+            if serde_json::to_writer(&mut err, &event).is_ok() {
+                let _ = writeln!(err);
+            }
+        }
+    })?;
+    Ok(serde_json::to_value(report)?)
+}
+
+fn video_batch(action: &OsString, path: &Path, options: &[OsString]) -> Result<Value> {
+    let progress = progress_option(options)?;
+    ensure!(action == "run" || !progress, "--progress erfordert run");
+    let path = std::path::absolute(path)?;
+    let base = path.parent().context("Auftragsordner fehlt")?;
+    let file = std::fs::File::open(&path).context("Videostapeldatei öffnen")?;
+    let mut request: video::batch::Request =
+        serde_json::from_reader(file).context("Videostapeldatei lesen")?;
+    ensure!(
+        !request.output_root.as_os_str().is_empty(),
+        "Bitte einen Zielordner wählen"
+    );
+    for item in &mut request.items {
+        item.source = base.join(&item.source);
+    }
+    request.output_root = base.join(&request.output_root);
+    handle_interrupt()?;
+    let planned = video::batch::plan(&request, &CANCELLED);
+    if CANCELLED.load(Ordering::Relaxed) {
+        return Ok(
+            json!({"schema_version":1,"kind":"video_batch","status":"cancelled",
+            "phase":"planning","items":[]}),
+        );
+    }
+    let plan = planned?;
+    if action == "plan" {
+        Ok(serde_json::to_value(plan)?)
+    } else {
+        run_video_batch(&plan, progress)
+    }
+}
+
+fn video_command(args: &[OsString]) -> Result<Value> {
+    match args {
+        [action, source] if action == "inspect" => {
+            Ok(serde_json::to_value(video::inspect(Path::new(source))?)?)
+        }
+        [action, flag, path, options @ ..]
+            if (action == "plan" || action == "run") && flag == "--batch" =>
+        {
+            video_batch(action, Path::new(path), options)
+        }
+        [action, source, destination, options @ ..] if action == "plan" || action == "run" => {
+            let mut audio_stream = None;
+            let mut max_bytes = None;
+            for option in options.chunks(2) {
+                match option {
+                    [flag, index] if flag == "--audio-stream" && audio_stream.is_none() => {
+                        audio_stream = Some(
+                            index
+                                .to_str()
+                                .and_then(|value| value.parse::<u32>().ok())
+                                .context(
+                                    "--audio-stream erwartet einen nichtnegativen Streamindex",
+                                )?,
+                        );
+                    }
+                    [flag, bytes] if flag == "--max-bytes" && max_bytes.is_none() => {
+                        max_bytes = Some(
+                            bytes
+                                .to_str()
+                                .and_then(|value| value.parse::<u64>().ok())
+                                .filter(|value| *value > 0)
+                                .context("--max-bytes erwartet eine positive ganze Zahl in Byte")?,
+                        );
+                    }
+                    _ => bail!(VIDEO_USAGE),
+                }
+            }
+            let plan = video::plan_with_limit(
+                Path::new(source),
+                Path::new(destination),
+                audio_stream,
+                max_bytes,
+            )?;
+            if action == "plan" {
+                Ok(serde_json::to_value(plan)?)
+            } else {
+                handle_interrupt()?;
+                Ok(serde_json::to_value(video::run(&plan, &CANCELLED)?)?)
+            }
+        }
+        _ => bail!(VIDEO_USAGE),
+    }
+}
+
+const AUDIO_USAGE: &str = "compression-tool audio inspect QUELLE\ncompression-tool audio plan|run QUELLE (ZIEL.flac|ZIEL.wav|ZIEL.mp3|ZIEL.m4a|ZIEL.opus) [--bitrate-kbps 64|96|128|192|256]\n    Bitrate nur für MP3, M4A und Opus (Standard 128 kbit/s).\ncompression-tool run --plan AUDIOPLAN.json";
+
+fn audio_command(args: &[OsString]) -> Result<Value> {
+    match args {
+        [action, source] if action == "inspect" => {
+            handle_interrupt()?;
+            Ok(serde_json::to_value(audio::inspect_cancellable(
+                Path::new(source),
+                &CANCELLED,
+            )?)?)
+        }
+        [action, source, destination, options @ ..] if action == "plan" || action == "run" => {
+            let bitrate = match options {
+                [] => None,
+                [flag, value] if flag == "--bitrate-kbps" => Some(
+                    value
+                        .to_str()
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .context("--bitrate-kbps erwartet eine ganze Zahl in kbit/s")?,
+                ),
+                _ => bail!(AUDIO_USAGE),
+            };
+            handle_interrupt()?;
+            let plan = audio::plan_cancellable(
+                Path::new(source),
+                Path::new(destination),
+                bitrate,
+                &CANCELLED,
+            )?;
+            if action == "plan" {
+                Ok(serde_json::to_value(plan)?)
+            } else {
+                Ok(serde_json::to_value(audio::run(&plan, &CANCELLED)?)?)
+            }
+        }
+        _ => bail!(AUDIO_USAGE),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-        println!("{USAGE}");
+        println!(
+            "{USAGE}\n{VIDEO_USAGE}\n{AUDIO_USAGE}\n{}",
+            recipe_command::DELIVERY_USAGE
+        );
         return ExitCode::SUCCESS;
     }
     let (value, code) = match dispatch(&args) {
         Ok(value) => {
             let code = match value["status"].as_str() {
                 Some("cancelled") => ExitCode::from(130),
-                Some("partial" | "error") => ExitCode::FAILURE,
+                Some("partial" | "failed" | "error" | "byte_limit_unmet") => ExitCode::FAILURE,
                 _ => ExitCode::SUCCESS,
             };
             (value, code)

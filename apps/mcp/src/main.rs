@@ -4,7 +4,7 @@ mod report_file;
 
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{PerformanceOptions, with_performance};
-use jobs::{Jobs, ReportArgs};
+use jobs::{DeliveryMode, Jobs, ReportArgs};
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -19,6 +19,64 @@ use std::{path::PathBuf, sync::Arc};
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MediaFile {
+    /// Path to the media file relative to the source root.
+    source: PathBuf,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoTarget {
+    /// Video path relative to the source root.
+    source: PathBuf,
+    /// File path relative to the output root. The .mp4 or .webm extension selects the container and codecs.
+    destination: PathBuf,
+    /// Absolute stream index from inspect_video. Required when the source has multiple audio tracks.
+    audio_stream: Option<u32>,
+    /// Maximum total file size in bytes. If no candidate fits, the report returns byte_limit_unmet.
+    #[schemars(range(min = 1))]
+    max_bytes: Option<u64>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AudioTarget {
+    /// Audio file path relative to the source root.
+    source: PathBuf,
+    /// File path relative to the output root. Choose .flac, .wav (PCM), .mp3, .m4a (AAC), or .opus.
+    destination: PathBuf,
+    /// Target bitrate in kbit/s for MP3, AAC or Opus. Choose 64, 96, 128 (default), 192 or 256. Omit for FLAC and WAV.
+    #[schemars(extend("enum" = [64, 96, 128, 192, 256, null]))]
+    bitrate_kbps: Option<u32>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoBatchItem {
+    /// Recording path relative to the source root.
+    source: PathBuf,
+    /// Absolute stream index from inspect_video for this recording.
+    audio_stream_index: Option<u32>,
+    /// Maximum total bytes for this recording's finished file.
+    #[schemars(range(min = 1))]
+    max_bytes: Option<u64>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VideoBatchArgs {
+    /// Destination folder relative to the configured output root. Use "." for the root itself.
+    output_root: PathBuf,
+    /// Common output container.
+    #[schemars(with = "String", extend("enum" = ["mp4", "webm"]))]
+    format: compression_core::video::batch::Format,
+    /// Recordings in export order, with their individual audio track and upload limit.
+    #[schemars(length(min = 1))]
+    items: Vec<VideoBatchItem>,
+}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +96,8 @@ struct PlanArgs {
     input: Option<PathBuf>,
     /// Destination directory relative to the configured output root.
     output: PathBuf,
+    /// record writes bildlieferung.json for a fresh export. check previews only repairs against an existing manifest.
+    delivery_mode: Option<DeliveryMode>,
     /// Optional maximum number of compute threads for this batch.
     #[schemars(range(min = 1))]
     threads: Option<usize>,
@@ -51,6 +111,15 @@ struct PlanArgs {
 struct PlanId {
     /// ID returned by plan_job in this server session.
     plan_id: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DeliveryPage {
+    plan_id: String,
+    offset: usize,
+    #[schemars(range(min = 1, max = 100))]
+    limit: Option<usize>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -103,7 +172,7 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "List supported formats, recipe operations, exact PNG presets and the configured roots.",
+        description = "List supported image formats, recipe operations, available video and audio export profiles, and the configured roots.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn get_capabilities(&self, Parameters(_): Parameters<Empty>) -> CallToolResult {
@@ -111,7 +180,63 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, planned outputs, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch."
+        description = "Inspect a local video before export. Lists image dimensions, duration and the absolute indices of its audio streams.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn inspect_video(&self, Parameters(args): Parameters<MediaFile>) -> CallToolResult {
+        self.execute(move |jobs| jobs.inspect_video(&args.source))
+            .await
+    }
+
+    #[tool(
+        description = "Plan a local video export to MP4 (H.264/AAC) or WebM (VP9/Opus) using the destination extension and selected audio stream, with optional max_bytes for the entire output file. Review the plan before passing its plan_id to run_job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn plan_video(&self, Parameters(args): Parameters<VideoTarget>) -> CallToolResult {
+        self.execute(move |jobs| {
+            jobs.plan_video(
+                &args.source,
+                &args.destination,
+                args.audio_stream,
+                args.max_bytes,
+            )
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Inspect an audio file under the source root. Returns codec, duration, sample rate, channel count and file size.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn inspect_audio(&self, Parameters(args): Parameters<MediaFile>) -> CallToolResult {
+        self.execute(move |jobs| jobs.inspect_audio(&args.source))
+            .await
+    }
+
+    #[tool(
+        description = "Plan a local audio export to FLAC, WAV (PCM), MP3, M4A (AAC) or Ogg Opus. The destination extension selects the encoder. Review the plan before passing its plan_id to run_job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn plan_audio(&self, Parameters(args): Parameters<AudioTarget>) -> CallToolResult {
+        self.execute(move |jobs| {
+            jobs.plan_audio(&args.source, &args.destination, args.bitrate_kbps)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Plan a batch of OBS recordings as MP4 or WebM, with per-recording audio stream selection and maximum file size. Review each row's plan or error before run_job.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn plan_video_batch(
+        &self,
+        Parameters(args): Parameters<VideoBatchArgs>,
+    ) -> CallToolResult {
+        self.execute(move |jobs| jobs.plan_video_batch(args)).await
+    }
+
+    #[tool(
+        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, matching outputs, reasons for variants excluded by recipe conditions, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch. delivery_mode=record creates a manifest on export. delivery_mode=check reads that manifest and previews repairs. Review the repair rows before run_job."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
         self.execute(move |jobs| {
@@ -125,6 +250,7 @@ impl CompressionServer {
                     args.files,
                     args.input,
                     args.output,
+                    args.delivery_mode,
                 )
             })
         })
@@ -132,7 +258,19 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Start exporting a previously reviewed plan and return its job ID for progress and reporting."
+        description = "Read the next page of a previously checked delivery's repair plan before approving it.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_delivery_page(
+        &self,
+        Parameters(args): Parameters<DeliveryPage>,
+    ) -> CallToolResult {
+        self.execute(move |jobs| jobs.delivery_page(&args.plan_id, args.offset, args.limit))
+            .await
+    }
+
+    #[tool(
+        description = "Execute the reviewed export or explicitly approve a delivery repair plan. Repair replaces only previously checked affected outputs. Returns a job ID for progress and reporting."
     )]
     async fn run_job(&self, Parameters(args): Parameters<PlanId>) -> CallToolResult {
         self.execute(move |jobs| jobs.run_job(&args.plan_id)).await
@@ -178,7 +316,7 @@ impl ServerHandler for CompressionServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
-            .with_instructions("Plan image exports with plan_job. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
+            .with_instructions("Plan image exports with plan_job, video exports with plan_video or plan_video_batch and audio exports with plan_audio. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
     }
 }
 

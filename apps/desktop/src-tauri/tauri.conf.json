@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Compression Tool",
+  "productName": "FX Compress & Convert",
   "version": "0.1.0",
   "identifier": "de.fxde84.compressiontool",
   "build": { "frontendDist": "../dist" },
@@ -8,7 +8,8 @@
     "windows": [
       {
         "label": "main",
-        "title": "Compression Tool",
+        "create": false,
+        "title": "FX Compress & Convert",
         "width": 1180,
         "height": 780,
         "minWidth": 760,
@@ -16,7 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self'"
     }
   },
   "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
