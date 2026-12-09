@@ -39,3 +39,7 @@ Beide Downloads enthalten FFmpeg und FFprobe. Die Oberfläche benötigt die **Mi
 - [Kommandozeile für Windows und Linux](docs/cli.md) – dieselben Aufträge in Skripten ausführen und Berichte auswerten.
 - [Lokalen MCP-Server einrichten](docs/mcp.md) – einem kompatiblen Assistenten Zugriff auf ausgewählte Arbeitsordner geben.
 - [Windows-App bauen](docs/handbuch.md#windows-app-bauen-und-prüfen) und [lokal testen](docs/handbuch.md#lokal-testen) – vom Quellcode zur geprüften Anwendung.
+
+## Lizenz
+
+Der eigene Programmcode von FX Compress & Convert steht unter der [MIT-Lizenz](LICENSE). Die Lizenzhinweise für mitgelieferte Komponenten wie FFmpeg und FFprobe findest du im Ordner `licenses` der Windows-Version.
