@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { additionalMediaPaths, mediaFolder, mediaPathKey } from "./media-paths";
 import type { SingleVideoSelection } from "./video-export";
-import { bytes, sizeDifference } from "./file-size";
+import { bytes, sizeDifferenceLabel } from "./file-size";
 import { fillAudioTracks, profiles, uploadBytes, type VideoReport, type VideoSource } from "./video-settings";
 
 interface Row {
@@ -54,8 +54,8 @@ function showOutcome(row: Row, outcome: Outcome) {
   switch (outcome.status) {
     case "written":
       if (report && report.output_bytes !== null && report.saved_bytes !== null) {
-        const change = sizeDifference({ delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent });
-        rowResult(row, "Gespeichert · " + bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · " + change);
+        rowResult(row, "Gespeichert · " + bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · ");
+        row.result.append(sizeDifferenceLabel({ delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent }));
       }
       break;
     case "byte_limit_unmet": {

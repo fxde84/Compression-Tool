@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { mediaPathKey } from "./media-paths";
-import { bytes, compactBytes, sizeDifference } from "./file-size";
+import { bytes, compactBytes, sizeDifferenceLabel } from "./file-size";
 import { durationLabel, fillAudioTracks, profiles, trackName, uploadBytes, type VideoReport, type VideoSource } from "./video-settings";
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -148,9 +148,9 @@ export function createVideoExport(onStateChange: () => void) {
           written = true;
           byId("video-before").textContent = bytes(report.input_bytes);
           byId("video-after").textContent = bytes(report.output_bytes);
-          byId("video-difference").textContent = sizeDifference({
+          byId("video-difference").replaceChildren(sizeDifferenceLabel({
             delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent,
-          });
+          }));
           byId("video-sizes").hidden = false;
           message("Gespeichert unter " + report.destination);
         } else if (report.status === "byte_limit_unmet") {

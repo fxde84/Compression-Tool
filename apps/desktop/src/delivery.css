@@ -12,7 +12,7 @@
   border-radius: 12px;
 }
 #delivery-review[open] { display: flex; flex-direction: column; }
-#delivery-review::backdrop { background: light-dark(#14251eb3, var(--backdrop)); }
+#delivery-review::backdrop { background: var(--backdrop); }
 #delivery-review .delivery-content { overflow: auto; padding: 14px 20px; }
 #delivery-path { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 #delivery-table { width: 100%; margin-top: 12px; }

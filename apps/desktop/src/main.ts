@@ -1,7 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { createRecipeEditor, pngPresets, readEditorRecipe, resamplingFilters, type OriginalAction } from "./editor";
 import { createDeliveryReview } from "./delivery";
@@ -11,7 +10,7 @@ import { sourceFormat as canonicalSourceFormat } from "./variant-conditions";
 import { createVideoBatch } from "./video-batch";
 import { createVideoExport } from "./video-export";
 import { createAudioExport } from "./audio-export";
-import { bytes, compactBytes, mib, sizeDifference, type SizeChange } from "./file-size";
+import { bytes, compactBytes, mib, sizeDifferenceLabel, type SizeChange } from "./file-size";
 import "./style.css";
 import "./media-settings.css";
 import { addAppHelp } from "./help";
@@ -24,21 +23,29 @@ try {
   if (saved === "dark" || saved === "light") appearance.value = saved;
 } catch { /* The system setting also works without access to local storage. */ }
 
-function updateColors() {
-  const dark = appearance.value === "dark" || (appearance.value === "system" && systemDark.matches);
-  document.documentElement.style.colorScheme = dark ? "dark" : "light";
-}
+const appbar = document.querySelector<HTMLElement>(".appbar")!;
+let nativeAppearance = Promise.resolve();
+
 function applyAppearance() {
-  updateColors();
   const theme = appearance.value === "dark" || appearance.value === "light" ? appearance.value : null;
-  void getCurrentWindow().setTheme(theme).catch(logUiError);
+  const effective = theme ?? (systemDark.matches ? "dark" : "light");
+  document.documentElement.style.colorScheme = effective;
+  document.documentElement.dataset.theme = effective;
+
+  // The resolved header colors come from the same CSS palette as the rest of the window.
+  const header = getComputedStyle(appbar);
+  const channels = (color: string) => color.match(/\d+/g)?.map(Number);
+  const colors = { theme, background: channels(header.backgroundColor), text: channels(header.color) };
+  nativeAppearance = nativeAppearance.then(() => invoke<void>("set_window_appearance", colors)).catch(logUiError);
 }
 appearance.addEventListener("change", () => {
   applyAppearance();
   try { localStorage.setItem(appearanceKey, appearance.value); }
   catch { /* Keep the choice active for the current session. */ }
 });
-systemDark.addEventListener("change", updateColors);
+systemDark.addEventListener("change", () => {
+  if (appearance.value === "system") applyAppearance();
+});
 applyAppearance();
 
 addAppHelp();
@@ -971,9 +978,10 @@ button("estimate").onclick = async () => {
       ? "Gemessen für " + (total === 1 ? "1 Quelle" : total + " Quellen")
       : (estimate.sample_only ? "Nur Stichprobe" : "Hochrechnung") + " · " + measured + " von " + total + " Quellen gemessen";
     const sizes = totals.input_bytes
-      ? bytes(totals.input_bytes) + " → " + bytes(totals.output_bytes) + " · " + sizeDifference(totals)
+      ? bytes(totals.input_bytes) + " → " + bytes(totals.output_bytes)
       : "Alle gemessenen Varianten würden übersprungen.";
     result.textContent = label + ". " + sizes;
+    if (totals.input_bytes) result.append(" · ", sizeDifferenceLabel(totals));
   } catch (error) {
     if (reviewed?.id === id) result.textContent = String(error);
   } finally {
@@ -1017,7 +1025,9 @@ function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
   cell.append(line);
   if (row.size_change && row.output_bytes != null) {
     line.append(original, " → ", part("span", bytes(row.output_bytes), "size-output"));
-    cell.append(part("div", sizeDifference(row.size_change), "size-change"));
+    const changeLine = part("div", "", "size-change");
+    changeLine.append(sizeDifferenceLabel(row.size_change));
+    cell.append(changeLine);
     const change = variantChange(row);
     if (change) tr.cells[0].append(part("div", change, "variant-change"));
     if (row.png_output) {
@@ -1043,7 +1053,7 @@ function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
 function showSizeTotals(totals: SizeTotals, written: number) {
   el("total-input").textContent = bytes(totals.input_bytes);
   el("total-output").textContent = bytes(totals.output_bytes);
-  el("total-change").textContent = written ? sizeDifference(totals) : "—";
+  el("total-change").replaceChildren(written ? sizeDifferenceLabel(totals) : "—");
   el("size-count").textContent = written
     ? (written === 1 ? "1 geschriebene Ausgabe" : written + " geschriebene Ausgaben") + " · jede Quelle einmal"
     : "Keine Ausgabe geschrieben.";

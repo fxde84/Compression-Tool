@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { sep } from "@tauri-apps/api/path";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { additionalMediaPaths, mediaFolder } from "./media-paths";
-import { bytes, sizeDifference } from "./file-size";
+import { bytes, sizeDifferenceLabel } from "./file-size";
 
 interface PreviewRow {
   destination: string;
@@ -32,6 +32,7 @@ function addDetail(item: HTMLElement, text: string, error = false) {
   line.textContent = text;
   line.toggleAttribute("data-error", error);
   item.append(line);
+  return line;
 }
 const profileNotes: Record<string, string> = {
   flac: "Für WAV, FLAC und ALAC mit ganzzahligen Samples bis 24 Bit.",
@@ -128,8 +129,8 @@ export function createAudioExport(onStateChange: () => void) {
       if (error) addDetail(outputItem, error, true);
       else if (row.destination_exists || report?.status === "skipped_existing") addDetail(outputItem, "Übersprungen · Zieldatei existiert bereits.");
       else if (report?.status === "written" && report.output_bytes !== null && report.saved_bytes !== null) {
-        addDetail(outputItem, bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · " +
-          sizeDifference({ delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent }));
+        const sizes = addDetail(outputItem, bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · ");
+        sizes.append(sizeDifferenceLabel({ delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent }));
       } else if (cancelled || report?.status === "cancelled") addDetail(outputItem, "Abgebrochen");
       else addDetail(outputItem, "Bereit zum Export");
       return item;
