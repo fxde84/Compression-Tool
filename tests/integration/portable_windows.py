@@ -161,6 +161,7 @@ def main(archive):
         exe, = source.rglob("compression-desktop.exe")
         relative = exe.relative_to(source)
         assert (exe.parent / "portable.flag").is_file()
+        assert (exe.parent / "LICENSE").read_bytes() == (Path(__file__).resolve().parents[2] / "LICENSE").read_bytes()
         assert not (exe.parent / "Daten").exists()
         env = os.environ.copy()
         env["PATH"] = str(Path(env["SYSTEMROOT"]) / "System32")

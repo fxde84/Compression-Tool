@@ -165,6 +165,16 @@ def main(setup, reference=None):
             refused = subprocess.run([setup, *SILENT, f"/DIR={portable}"], timeout=120)
             assert refused.returncode != 0 and list(portable.iterdir()) == [marker]
             assert registration() is None and not shortcuts.exists()
+            install.mkdir()
+            other_license = install / "LICENSE"
+            original = b"License for another application\n"
+            other_license.write_bytes(original)
+            refused = subprocess.run([setup, *SILENT, f"/DIR={install}"], timeout=120)
+            assert refused.returncode != 0 and list(install.iterdir()) == [other_license]
+            assert other_license.read_bytes() == original
+            assert registration() is None and not shortcuts.exists()
+            other_license.unlink()
+            install.rmdir()
             subprocess.run([setup, *SILENT, f"/DIR={install}"], check=True, timeout=200)
             info = registration()
             assert info and info["DisplayName"] == PRODUCT and info["DisplayVersion"] == "0.1.0", info
@@ -175,6 +185,7 @@ def main(setup, reference=None):
             assert shortcut.is_file(), (shortcut, list(shortcuts.glob("*")), info.get("Inno Setup: Icon Group"))
             assert exe.is_file() and not (install / "portable.flag").exists(), list(install.iterdir())
             assert (install / "installed.flag").is_file()
+            assert (install / "LICENSE").read_bytes() == (Path(__file__).resolve().parents[2] / "LICENSE").read_bytes()
             assert (install / "licenses/FFmpeg/Herkunft.txt").is_file()
             if reference is not None:
                 compare_bundled_files(install, reference)
