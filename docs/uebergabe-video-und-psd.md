@@ -2,6 +2,20 @@
 
 Entwicklungsübergabe vom 7. Dezember 2026 auf Basis von `0a632e5`. Der Nutzer möchte OBS-Aufnahmen für Web-Uploads verkleinern und Photoshop-Dateien direkt als WebP ausgeben. Vorbereitet sind zwei lokal ausgeführte Codecproben und die folgenden Arbeitspakete. Profile, unterstützte Teilmengen und Reihenfolge sind Vorschläge für die Umsetzung.
 
+## Ergebnis der lokalen Prüfungen am 9. Dezember 2026
+
+Beide Codecproben aus dieser Übergabe liefen unter Windows und Debian Linux (x86-64) erfolgreich. Die ursprüngliche Planung und die ersten Messwerte stehen weiter unten. Die Produktprüfungen beziehen sich auf den Stand `9aa9804`. Unter Windows und Linux wurden CLI und MCP frisch aus diesem Stand gebaut und mit echten OBS- und Photoshop-Dateien getestet. Die grafischen Tests liefen in der Windows-App. Die aktuelle Bedienung beschreibt das [Handbuch](handbuch.md).
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| OBS-Aufnahmen | Die Windows-App exportierte eine regulär beendete OBS-Hybrid-MP4 mit zwei Tonspuren als MP4 und WebM. Die dekodierten Töne bestätigten die gewählte Spur. Auch das MKV und das separat fragmentierte MP4 aus der Codecprobe ließen sich mit der CLI in beide Formate umwandeln. [OBS-Referenz und Herkunft](../tests/fixtures/README.md#obs-hybrid-mp4) |
+| Wiedergabe und gespeicherter Auftrag | Chrome und Firefox spielten Anfang und Ende beider Exporte ab. CLI und MCP erzeugten mit demselben gespeicherten Auftrag identische dekodierte Bilder und Audiodaten. Die Zeitstempel von Bild und Ton wichen an den Endpunkten gegenüber der OBS-Quelle um höchstens 1,5 ms ab. [CLI- und MCP-Test](../tests/integration/video_cli.py) |
+| Stapel und Uploadlimit | Getestet wurden unter anderem eine Datei über 128 MiB, stumme und beschädigte Quellen, belegte Zielnamen und der Abbruch während eines Exports. Beim erneuten Start desselben Plans blieb die fertige Datei bytegleich und der ausstehende Export wurde abgeschlossen. Ein 30-Sekunden-Clip blieb mit beiden Profilen unter dem Limit von 1.000.000 Byte. [Stapeltest](../tests/integration/video_batch.py) |
+| Photoshop und WebP | Die RGB- und Alphawerte einer echten Photoshop-Grafik mit Textebenen und Ebeneneffekten stimmten für alle 3.150.000 Pixel mit dem Referenz-PNG überein. Das WebP enthielt das Farbprofil der PSD. An einer weiteren Datei wurde ein farbiges, halbtransparentes Motiv auf schwarzem und weißem Hintergrund geprüft. [Text- und Effektreferenz](https://github.com/Agamnentzar/ag-psd/tree/f34bb69701c98f2af7f6ef2255c76b46798dccb0/test/read/text-path-26) · [Weitere Photoshop-Referenzen](../tests/fixtures/README.md#photoshop-referenzen) |
+| Fehlende PSD-Bilddaten | Fehlte der gesamte Bilddatenabschnitt, lehnten Planung und Export die Datei mit einem Hinweis auf die Photoshop-Kompatibilitätseinstellung ab. Es entstand keine WebP-Datei. Geprüft wurden auch RAW- und RLE-Daten, Platzhalter und zusätzliche Kanäle. [PSD-Integrationstest](../tests/integration/psd_cli.py) |
+
+In der Windows-Oberfläche wurden zusätzlich Dateiauswahl, Drag-and-drop, der Vorher-nachher-Vergleich für PSD und die Größenanzeige geprüft. Bestehende Bildrezepte und die Größenlimits für Bilder bestanden ihre Regressionstests.
+
 ## 1. Erster Auftrag für den Technik-Chat
 
 Beginne mit einem vollständigen lokalen Export einer OBS-Aufnahme. Der Nutzer zieht einen Clip hinein, sieht Laufzeit, Bildmaße und Tonspuren, wählt **MP4 für Web und Social Media** und erhält eine separat gespeicherte Datei mit Größenvergleich. Auflösung und Bildrate der unterstützten Quelle sind der Ausgangspunkt. Eine Verkleinerung der Bildmaße wählt der Nutzer ausdrücklich. Die Wahl des Web-Profils macht die verlustbehaftete Neukodierung sichtbar.
@@ -40,7 +54,7 @@ python tests/codec/probe_psd_composite.py
 
 **PSD.** Der Windows-Versuch mit einem künstlichen RGB8-Dokument belegt ein pixelgleiches 2 × 2-Raster einschließlich halber und vollständiger Transparenz bis zum verlustfreien WebP. Ein viertes Kanalbild ohne Kennzeichnung als Gesamtbildtransparenz bleibt beim Referenzexport opak. Eine zweite PSD mit `hasRealMergedData=false` lässt sich trotz des unbrauchbaren Gesamtbilds dekodieren. Dieser Fall muss im Import eine Meldung mit dem Hinweis auf „PSD- und PSB-Dateien maximal kompatibel speichern“ ergeben. Fehlt der gesamte Bilddatenabschnitt, liefert der Decoder einen Fehler. Die Probe legt noch keinen Produktdecoder fest. [PSD-Probe](../tests/codec/probe_psd_composite.py) · [Adobe zum gespeicherten Gesamtbild](https://helpx.adobe.com/photoshop/desktop/save-and-export/export-files-to-different-formats/image-file-formats-supported-in-photoshop.html)
 
-## 4. Abnahme vor Freigabe
+## 4. Ursprünglicher Abnahmeplan
 
 | Fall | Nachweis |
 | --- | --- |
