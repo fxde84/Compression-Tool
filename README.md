@@ -1,4 +1,4 @@
-# Compression-Tool
+# FX Compress & Convert
 
 Lokales Werkzeug zum Optimieren, Skalieren und Konvertieren von Bildstapeln, zum Komprimieren und Umwandeln von Audiodateien sowie zum Einzel- und Stapelexport von OBS-Aufnahmen als MP4 oder WebM. Die Windows-Oberfläche und die CLI für Windows und Linux verwenden denselben Verarbeitungskern.
 
