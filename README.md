@@ -26,13 +26,12 @@ Beim Beispielbild „Abendlicht“ sinkt die Dateigröße durch den verlustfreie
 
 Links wählst du die Dateien, in der Mitte legst du Format und Ziel fest, rechts prüfst und startest du den Export. Wenn du zwischen den drei Bereichen wechselst, bleiben deine Auswahl und Einstellungen erhalten.
 
-## Portable Version unter Windows starten
+## Unter Windows starten
 
-1. Wähle im gewünschten Release das ZIP mit **Windows-x64-portabel** im Dateinamen.
-2. Entpacke das gesamte ZIP in einen beschreibbaren Ordner auf deinem PC oder USB-Stick und öffne `compression-desktop.exe`.
-3. Ziehe deine Dateien ins Fenster. Die App öffnet den passenden Bereich.
+- **Setup für den eigenen PC.** Lade im Release die Datei mit der Endung `Windows-x64-Setup.exe` herunter und führe sie aus. Sie installiert die App für dein Windows-Konto. Danach öffnest du **FX Compress & Convert** über das Startmenü. Unter **Einstellungen → Apps** kannst du sie deinstallieren. Deine Einstellungen und Exporte bleiben erhalten.
+- **Portables ZIP für einen Ordner oder USB-Stick.** Entpacke die Datei mit der Endung `Windows-x64-portabel.zip` vollständig in einen beschreibbaren Ordner und öffne `compression-desktop.exe`. Zum Mitnehmen beendest du die App und kopierst den ganzen Ordner. Einstellungen und Protokolle liegen darin unter `Daten`.
 
-FFmpeg und FFprobe für die Audio- und Videoverarbeitung liegen bei. Die Oberfläche benötigt die **Microsoft Edge WebView2 Runtime**. Fehlt sie, führt dich der Hinweis beim Start zur Downloadseite von Microsoft. Wenn du die App auf einen anderen Rechner mitnehmen möchtest, beende sie und kopiere den ganzen Ordner. Einstellungen und Protokolle liegen darin unter `Daten`.
+Beide Downloads enthalten FFmpeg und FFprobe. Die Oberfläche benötigt die **Microsoft Edge WebView2 Runtime**. Fehlt sie, führt dich der Hinweis beim Start zur Downloadseite von Microsoft. Ziehe deine Dateien ins Fenster, um den passenden Arbeitsbereich zu öffnen.
 
 ## Anleitungen und Entwicklung
 
