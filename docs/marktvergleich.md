@@ -2,11 +2,11 @@
 
 Stand 4. Dezember 2026 · Untersuchte App-Version `9c07933` · Die Entwicklungsprioritäten sind Vorschläge.
 
-Nachtrag vom 7. Dezember 2026. Das verbindliche Dateigrößenlimit ist für JPEG und WebP in Windows-App, CLI und MCP umgesetzt. Auch der visuelle Probeexport aus Rang 2 ist in der Windows-App für statische PNG-, JPEG- und WebP-Bilder verfügbar. Der folgende Vergleich beschreibt den Stand der ursprünglichen Messung. [Dateigrößenlimit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe) · [Bildvorschau](../README.md#original-und-variante-vor-dem-export-vergleichen)
+Nachtrag vom 7. Dezember 2026. Das verbindliche Dateigrößenlimit ist für JPEG und WebP in Windows-App, CLI und MCP umgesetzt. Auch der visuelle Probeexport aus Rang 2 ist in der Windows-App für statische PNG-, JPEG- und WebP-Bilder verfügbar. Der folgende Vergleich beschreibt den Stand der ursprünglichen Messung. [Dateigrößenlimit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe) · [Bildvorschau](handbuch.md#original-und-variante-vor-dem-export-vergleichen)
 
 Die [ergänzende Recherche zu Rezepten und Einstellungen](rezeptideen.md) enthält drei mit Ordner und ZIP geprüfte Beispielrezepte sowie einen JPEG-Versuch mit zwei unterschiedlichen Farbauflösungen.
 
-**Als nächste Produktfunktion empfehle ich ein verbindliches Dateigrößenlimit pro Ausgabe.** „Dieses Shopfoto muss bei 1.600 Pixeln unter 500 kB bleiben“ ist ein vollständiger Auftrag. Unser Tool kann heute die Größe schätzen und mit einer gewählten Qualität exportieren. Den passenden Qualitätswert muss der Anwender selbst finden. Danach lohnen sich ein visueller Probeexport und eine PNG-Suche, die ihren Rechenaufwand an das Bild anpasst. [Entwicklungsauftrag](../uebergabe-bildkompression.md) · [Heutige Bedienung](../README.md)
+**Als nächste Produktfunktion empfehle ich ein verbindliches Dateigrößenlimit pro Ausgabe.** „Dieses Shopfoto muss bei 1.600 Pixeln unter 500 kB bleiben“ ist ein vollständiger Auftrag. Unser Tool kann heute die Größe schätzen und mit einer gewählten Qualität exportieren. Den passenden Qualitätswert muss der Anwender selbst finden. Danach lohnen sich ein visueller Probeexport und eine PNG-Suche, die ihren Rechenaufwand an das Bild anpasst. [Entwicklungsauftrag](../uebergabe-bildkompression.md) · [Heutige Bedienung](handbuch.md#windows-oberfläche-starten)
 
 ## Wo wir heute stehen
 
@@ -78,7 +78,7 @@ PyPNG dekodierte Ein- und Ausgaben unabhängig und verglich die auf 16 Bit normi
 
 Bei der PNG-Suche sind zwei Wünsche auseinanderzuhalten. Für reproduzierbare Kataloglieferungen kann das Rezept Anzahl und Reihenfolge der Versuche festlegen. Für einen einmaligen Webexport darf ein optionales Zeitlimit die Suche früher beenden. Im zweiten Fall können zwei Rechner auf unterschiedliche Dateibytes kommen. Der Bericht sollte den tatsächlich gewählten Kandidaten festhalten.
 
-**Vor einem öffentlichen Release** würde ich einen Windows-Installer mit dauerhaftem Programmpfad, einen zweiten Windows-Testrechner mit weniger RAM und eine geprüfte Linux-Oberfläche vorziehen. Für den Support wären eine Erkennung abgebrochener Sitzungen und ein vom Anwender einsehbarer Fehlerbericht ohne ungefragt weitergegebene lokale Pfade sinnvoll. JSONL-Protokolle gibt es bereits. Für GPU-Beschleunigung lohnt zunächst eine Messung, wie viel Zeit auf Dekodierung, Skalierung, Kodierung und Prüfung entfällt. [Projektauftrag](../uebergabe-bildkompression.md) · [Heutiges Protokoll](../README.md#sitzungsprotokoll) · [Durchsatz und tatsächlicher Prozess-RAM](leistung-stapel.md)
+**Vor einem öffentlichen Release** würde ich einen Windows-Installer mit dauerhaftem Programmpfad, einen zweiten Windows-Testrechner mit weniger RAM und eine geprüfte Linux-Oberfläche vorziehen. Für den Support wären eine Erkennung abgebrochener Sitzungen und ein vom Anwender einsehbarer Fehlerbericht ohne ungefragt weitergegebene lokale Pfade sinnvoll. JSONL-Protokolle gibt es bereits. Für GPU-Beschleunigung lohnt zunächst eine Messung, wie viel Zeit auf Dekodierung, Skalierung, Kodierung und Prüfung entfällt. [Projektauftrag](../uebergabe-bildkompression.md) · [Heutiges Protokoll](handbuch.md#sitzungsprotokoll) · [Durchsatz und tatsächlicher Prozess-RAM](leistung-stapel.md)
 
 ## Wie wir Fortschritt belegen
 

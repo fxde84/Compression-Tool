@@ -1,8 +1,8 @@
 # Was dem Rezepteditor und dem Bildkern noch fehlt
 
-Recherche vom 5. Dezember 2026 zum Projektstand `2938475`. Inzwischen sind die bytegleiche Masterkopie und die Dateinamen pro Variante im Windows-Editor umgesetzt. [Bedienung und Beispiel](../README.md#eigene-ausgabegrößen-im-rezepteditor)
+Recherche vom 5. Dezember 2026 zum Projektstand `2938475`. Inzwischen sind die bytegleiche Masterkopie und die Dateinamen pro Variante im Windows-Editor umgesetzt. [Bedienung und Beispiel](handbuch.md#eigene-ausgabegrößen-im-rezepteditor)
 
-JPEG- und WebP-Varianten können eine feste Byteobergrenze einhalten. In der Windows-App lassen sich Original und Variante vor der Lieferung mit ihren tatsächlichen Dateigrößen vergleichen. Für gemischte Foto- und Grafikstapel stehen Bedingungen pro Variante für Quellformat, Transparenz und Mindestmaße zur Verfügung. [Rezept mit Byteobergrenze](../examples/shopfoto-500kb.json) · [Bildvorschau](../README.md#original-und-variante-vor-dem-export-vergleichen) · [Bedingungen](cli.md#bedingungen-pro-rezeptvariante)
+JPEG- und WebP-Varianten können eine feste Byteobergrenze einhalten. In der Windows-App lassen sich Original und Variante vor der Lieferung mit ihren tatsächlichen Dateigrößen vergleichen. Für gemischte Foto- und Grafikstapel stehen Bedingungen pro Variante für Quellformat, Transparenz und Mindestmaße zur Verfügung. [Rezept mit Byteobergrenze](../examples/shopfoto-500kb.json) · [Bildvorschau](handbuch.md#original-und-variante-vor-dem-export-vergleichen) · [Bedingungen](cli.md#bedingungen-pro-rezeptvariante)
 
 ## Drei Rezepte zum Ausprobieren
 
@@ -53,7 +53,7 @@ Der gemeinsame Zuschnitt für Icon-Serien ist umgesetzt. Im Windows-Rezepteditor
 
 ## Empfohlene Reihenfolge
 
-Stand 7. Dezember 2026 sind die Originalkopie, die Variantennamen, das Dateigrößenlimit für JPEG und WebP, die Bildvorschau, die Bedingungen pro Variante und der Prüfbogen in der Windows-App verfügbar. [Prüfbogen bedienen](../README.md#einen-ganzen-stapel-im-prüfbogen-ansehen)
+Stand 7. Dezember 2026 sind die Originalkopie, die Variantennamen, das Dateigrößenlimit für JPEG und WebP, die Bildvorschau, die Bedingungen pro Variante und der Prüfbogen in der Windows-App verfügbar. [Prüfbogen bedienen](handbuch.md#einen-ganzen-stapel-im-prüfbogen-ansehen)
 
 1. **Für die nächste Lieferung** die geprüfte Originalkopie ergänzen und Namen pro Variante im Windows-Editor freigeben. Das spart direkt Handarbeit bei bestehenden Rezepten.
 2. **Für den allgemeinen Einsatz** Byteobergrenze und visuellen Probeexport aus dem ersten Marktvergleich mit Bedingungen pro Variante verbinden. Der Plan kann dann auch bei gemischten Ordnern sagen, was entsteht und weshalb eine Ausgabe entfällt.
