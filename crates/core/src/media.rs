@@ -27,14 +27,25 @@ pub(super) fn check_cancel(cancel: &AtomicBool) -> Result<()> {
 
 fn media_executable(filename: &str) -> Result<PathBuf> {
     #[cfg(windows)]
-    if let Some(directory) = crate::portable_app_dir()? {
-        let path = directory.join("tools").join("ffmpeg").join(filename);
-        ensure!(
-            path.is_file(),
-            "Im portablen Paket fehlt {}. Bitte das ZIP erneut vollständig entpacken.",
-            path.display()
-        );
-        return Ok(path);
+    for (marker, advice) in [
+        (
+            "portable.flag",
+            "Bitte das ZIP erneut vollständig entpacken.",
+        ),
+        (
+            "installed.flag",
+            "Bitte das Windows-Setup erneut ausführen.",
+        ),
+    ] {
+        if let Some(directory) = crate::package_dir(marker)? {
+            let path = directory.join("tools").join("ffmpeg").join(filename);
+            ensure!(
+                path.is_file(),
+                "Im Programmpaket fehlt {}. {advice}",
+                path.display()
+            );
+            return Ok(path);
+        }
     }
 
     let search = std::env::var_os("PATH").unwrap_or_default();

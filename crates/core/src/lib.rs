@@ -71,13 +71,18 @@ use tempfile::NamedTempFile;
 /// The portable Windows package keeps its tools and user data next to the executable.
 #[cfg(windows)]
 pub fn portable_app_dir() -> std::io::Result<Option<PathBuf>> {
+    package_dir("portable.flag")
+}
+
+#[cfg(windows)]
+fn package_dir(marker_name: &str) -> std::io::Result<Option<PathBuf>> {
     let mut directory = std::env::current_exe()?;
     directory.pop();
-    match fs::metadata(directory.join("portable.flag")) {
+    match fs::metadata(directory.join(marker_name)) {
         Ok(marker) if marker.is_file() => Ok(Some(directory)),
         Ok(_) => Err(std::io::Error::new(
             ErrorKind::InvalidData,
-            "portable.flag muss eine Datei sein. Bitte das portable ZIP vollständig entpacken.",
+            format!("{marker_name} muss im Programmordner eine Datei sein."),
         )),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),

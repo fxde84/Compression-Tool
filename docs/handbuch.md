@@ -10,6 +10,8 @@ Die Windows-App führt dich von der Dateiauswahl über die Einstellungen bis zur
 
 ## Windows-Oberfläche starten
 
+**Windows-Setup (x64).** Die Datei mit der Endung `Windows-x64-Setup.exe` ausführen. Die App wird für das aktuelle Windows-Konto installiert und ist über **FX Compress & Convert** im Startmenü erreichbar. Die Deinstallation unter **Einstellungen → Apps** entfernt die Programmdateien. Exporte, Einstellungen und Protokolle im Benutzerprofil bleiben erhalten.
+
 **Portable Windows-Version (x64).** Das ZIP vollständig in einen beschreibbaren Ordner auf dem PC oder USB-Stick entpacken und `compression-desktop.exe` öffnen. FFmpeg und FFprobe liegen mit ihren DLLs in `tools/ffmpeg`. Die Datei `portable.flag` neben der EXE aktiviert den portablen Modus. Einstellungen und WebView2-Profil liegen unter `Daten/WebView2`, die Anwendungsprotokolle unter `Daten/Logs`. Die App vor dem Umzug schließen und den ganzen Ordner mitnehmen.
 
 Die Oberfläche nutzt die auf dem Rechner installierte **Microsoft Edge WebView2 Runtime**. Beim Start prüft die App deren Verfügbarkeit. Fehlt sie, lässt sich direkt aus dem Windows-Hinweis die offizielle Downloadseite öffnen. [WebView2 von Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/#download)
@@ -160,7 +162,7 @@ Get-Content -LiteralPath $sitzung.FullName -Encoding utf8 -Tail 20 -Wait
 4. Wenn eine Plattform die Dateigröße begrenzt, trage das **Uploadlimit in MB** ein. Für 25 MB gib `25` ein, für 1,5 MB `1,5`. Ein MB entspricht 1.000.000 Byte. Passt der erste Export nicht, senkt die App bei weiteren Versuchen die Datenrate für Bild und Ton. Bleibt die Datei zu groß, zeigt sie die kleinste getestete Größe an. Ein leeres Feld verwendet das Standardprofil.
 5. Die App schlägt eine separate Zieldatei mit `-web.webm` oder `-web.mp4` vor. **Export prüfen** und anschließend **WebM exportieren** bzw. **MP4 exportieren** anklicken. Das Ergebnis zeigt Original- und Ausgabegröße sowie Ersparnis oder Zuwachs in Byte und Prozent.
 
-Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. Im portablen Windows-Paket sind FFmpeg und FFprobe enthalten. Bei der regulären App und der CLI müssen sie im Suchpfad verfügbar sein. WebM nutzt libvpx-vp9 und libopus, MP4 nutzt libx264 oder libopenh264 und AAC. [CLI-Aufrufe](cli.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [MCP-Werkzeuge](mcp.md#mp4-oder-webm-aus-einer-obs-aufnahme-erzeugen)
+Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtastung, geraden Bildmaßen und konstanter Bildrate. Für Ton wird eine AAC-Spur gewählt. Windows-Setup und portables ZIP enthalten FFmpeg und FFprobe. Bei einem ungepackten Entwicklungsbuild und der CLI müssen beide im Suchpfad verfügbar sein. WebM nutzt libvpx-vp9 und libopus, MP4 nutzt libx264 oder libopenh264 und AAC. [CLI-Aufrufe](cli.md#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [MCP-Werkzeuge](mcp.md#mp4-oder-webm-aus-einer-obs-aufnahme-erzeugen)
 
 ## Mehrere OBS-Aufnahmen auf einmal exportieren
 
@@ -175,7 +177,7 @@ Unterstützt werden progressive H.264-SDR-Aufnahmen in 8 Bit mit 4:2:0-Farbabtas
 2. Für eine verlustfrei komprimierte Kopie einer geeigneten Aufnahme **FLAC** wählen. Für kleinere Dateien **MP3**, **M4A (AAC)** oder **Opus** und die gewünschte Bitrate wählen. Bei gleicher Spieldauer ergibt eine niedrigere Bitrate üblicherweise eine kleinere Datei. **WAV** erzeugt unkomprimiertes PCM zur Weiterbearbeitung und kann deutlich größer ausfallen.
 3. Für eine Einzeldatei den Zielpfad wählen, für mehrere Dateien den Zielordner. **Export prüfen** zeigt die geplanten Ausgaben. Mit **Export starten** beginnt die Verarbeitung. Im Ergebnis stehen die tatsächlichen Größen einschließlich Ersparnis oder Zuwachs.
 
-Die portable Windows-App verwendet das beiliegende FFmpeg und FFprobe. Die reguläre App und die CLI suchen beide Programme im Suchpfad. Der Export übernimmt die Tonspur. Tags, Kapitel und Cover entfallen. Vorhandene Zieldateien werden übersprungen. [Formate, Bitraten und CLI-Beispiele](cli.md#audiodateien-umwandeln) · [MCP-Werkzeuge](mcp.md#audiodateien-exportieren)
+Windows-Setup und portables ZIP verwenden das beiliegende FFmpeg und FFprobe. Ein ungepackter Entwicklungsbuild und die CLI suchen beide Programme im Suchpfad. Der Export übernimmt die Tonspur. Tags, Kapitel und Cover entfallen. Vorhandene Zieldateien werden übersprungen. [Formate, Bitraten und CLI-Beispiele](cli.md#audiodateien-umwandeln) · [MCP-Werkzeuge](mcp.md#audiodateien-exportieren)
 
 ## Projektstand
 
@@ -210,6 +212,15 @@ Der Paketierer prüft das Originalarchiv per SHA-256 und legt das versionierte Z
 ```powershell
 python tests/integration/portable_windows.py target/portable-windows/FX-Compress-Convert-0.1.0-Windows-x64-portabel.zip
 ```
+
+Für das Windows-Setup denselben Desktop-Build, dieselben Codec-Lizenzen und dasselbe FFmpeg-Archiv verwenden. Der Paketierer benötigt den Compiler `ISCC.exe` aus Inno Setup 6 (getestet mit 6.7.4). Liegt der Compiler bereits im Suchpfad, kann `--iscc` entfallen.
+
+```powershell
+python apps/desktop/package_installer.py --ffmpeg-archive "C:\Downloads\ffmpeg-n9.0.2-17-g2a571b6068-win64-lgpl-shared-9.0.zip" --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+python tests/integration/installer_windows.py target/installer-windows/FX-Compress-Convert-0.1.0-Windows-x64-Setup.exe
+```
+
+Der Paketierer legt das Setup und seine SHA-256-Datei nebeneinander unter `target/installer-windows` ab. Der Integrationstest benötigt ein normales Windows-Testkonto mit WebView2 und den Abhängigkeiten des Fenstertests. Dort installiert er das Setup, startet die Anwendung über die Startmenü-Verknüpfung, prüft Medienexporte und deinstalliert die Anwendung wieder. Bei einer bestehenden Installation stoppt der Test vor dem ersten Eingriff. Mit `--reference-portable <Pfad-zum-ZIP>` vergleicht der Test außerdem die installierten Medienwerkzeuge und Lizenzdateien mit der portablen Ausgabe.
 
 Der Windows-Abnahmetest startet die gebaute EXE mit einem eigenen WebView2-Testprofil. Er ergänzt ein Foto nach der ersten Vorschau um ein zweites aus einem anderen Ordner und vergleicht Zielpfade, Bildmaße, exportierte Bytes und dekodierte Pixel mit der CLI. Er prüft auch Mehrfachauswahl, Ordner, ZIP und Originalaktionen bei einem Teilfehler. Der CI-Test prüft Strg+V mit kopierten Dateipfaden in der Windows-Zwischenablage. Alle Bilder sind temporäre Testkopien. [Abnahmetest](../tests/integration/desktop_windows.py)
 
