@@ -1,5 +1,7 @@
 # Funktionskatalog
 
+**Deutsch** · [English](en/technical-notes.md#feature-catalog)
+
 Dieser Katalog beschreibt die Funktionen und Referenztests für FX Compress & Convert 0.1.0. Die Tabellen zur ursprünglichen Planung sind als solche gekennzeichnet. Die Schritt-für-Schritt-Anleitungen stehen im [Windows-Handbuch](handbuch.md).
 
 ## Audioexport

@@ -1,0 +1,21 @@
+FX Compress & Convert for Windows x64 – portable edition
+
+1. Extract the entire ZIP into a writable folder on your PC or USB drive.
+2. Open compression-desktop.exe in the extracted folder.
+3. Drop your images, recordings, or audio files into the window. The app opens the matching tab.
+4. Choose export settings and a destination. Preview the planned outputs and start the export.
+
+The app requires the Microsoft Edge WebView2 Runtime. If it is missing, use the
+startup prompt to open Microsoft's download page.
+https://developer.microsoft.com/microsoft-edge/webview2/#download
+
+Audio and video exports use the included FFmpeg and FFprobe tools. Keep the
+tools/ffmpeg subfolder and portable.flag alongside compression-desktop.exe.
+
+The app keeps its settings and WebView2 profile in Daten/WebView2 and its logs
+in Daten/Logs. Close the app before copying or moving the whole folder or
+ejecting the USB drive. Exported files are in the destination you chose.
+
+The licenses folder contains the notices for bundled components. Look in
+licenses/FFmpeg for the source, build configuration, and licenses for FFmpeg
+and FFprobe.

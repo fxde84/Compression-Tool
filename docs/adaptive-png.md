@@ -1,5 +1,7 @@
 # Adaptive verlustfreie PNG-Optimierung
 
+**Deutsch** · [English](en/technical-notes.md#adaptive-png-optimization)
+
 Mit **Adaptiv · verlustfreies PNG** sucht der Windows-Rezepteditor nach einer kleineren PNG-Datei. Bei einem Bild in Originalgröße bleiben Auflösung, Farbwerte und Transparenz erhalten. Änderst du im selben Rezept die Bildgröße, erhält die PNG-Kompression die Pixel des skalierten Bildes. Die Kommandozeile verwendet `--preset adaptive`, ein Rezept für Desktop, CLI oder MCP verwendet `"preset": "adaptive"`.
 
 Die Suche beginnt mit dem Ergebnis von **Schnell** und behält nur kleinere Dateien. Bei geeigneten Bildern mit bis zu 4.194.304 Pixeln prüft sie, ob eine Palette mit höchstens 256 Farben Platz spart. Sie unterscheidet dabei auch Farben vollständig transparenter Pixel. Bringt die Palette keinen Vorteil, versucht die App bei gut komprimierbaren Daten zusätzlich einen anderen PNG-Filter. Bei größeren Bildern verwendet sie das schnelle Ergebnis. Muss die Datei den PNG-Farbtyp RGBA behalten, wähle `fast_rgba` oder `smallest_pixel_exact_rgba`.

@@ -1,5 +1,7 @@
 # Referenznamen für gespeicherte Rezepte
 
+**Deutsch** · [English](README.en.md)
+
 In `referenz.json` steht für jedes Testfoto, welche Zielpfade frühere Windows-Versionen in der Vorschau angezeigt und beim Export verwendet haben. Der Test verwendet diese gespeicherten Ergebnisse als Referenz und läuft offline.
 
 | Rezept | Herkunft und geprüfte Eigenschaften |

@@ -1,5 +1,7 @@
 # Referenzdateien für die Integrationstests
 
+**Deutsch** · [English](README.en.md)
+
 ## Photoshop-Referenzen
 
 Der Standardtest `tests/integration/psd_cli.py` erzeugt eine PSD mit Ebenen und das zugehörige Vergleichsbild in einem temporären Ordner. Für den Zusatztest mit `--photoshop-samples ORDNER` brauchst du drei PSD-Dateien und ein PNG aus dem öffentlichen Testarchiv von psd-tools. Lade die vier unten verlinkten Dateien herunter und speichere sie mit ihren ursprünglichen Namen im selben Ordner. Der Test gleicht ihre SHA-256-Prüfsummen ab und läuft dann offline.
