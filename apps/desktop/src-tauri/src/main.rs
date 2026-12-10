@@ -16,6 +16,8 @@ mod editor;
 
 #[cfg(windows)]
 mod startup;
+#[cfg(windows)]
+mod updates;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {

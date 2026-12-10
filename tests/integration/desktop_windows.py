@@ -2303,6 +2303,7 @@ def main():
     parser.add_argument("--workspace-only", action="store_true", help="Check restored, compact and maximized windows with image, video and audio jobs.")
     parser.add_argument("--preview-loading-only", action="store_true", help="Test preview activity, errors and cancellation.")
     parser.add_argument("--appearance-only", action="store_true", help="Check system, light and dark appearance, saved preference and preview.")
+    parser.add_argument("--updates-only", action="store_true", help="Check stable update notices and the release-page action.")
     parser.add_argument("--language-only", action="store_true", help="Check the desktop language preference and English media workflows.")
     parser.add_argument("--obs-video-only", action="store_true", help="Run the local OBS video export check using FFmpeg.")
     parser.add_argument("--audio-only", action="store_true", help="Run the local single-file and batch audio export checks.")
@@ -2331,6 +2332,10 @@ def main():
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
+            if args.updates_only:
+                from desktop_updates import exercise as check_updates
+                check_updates(page)
+                return
             if args.language_only:
                 from desktop_language import exercise
                 exercise(page, process, root / "Language", native_files, args.screenshot)
@@ -2402,6 +2407,8 @@ def main():
             if args.copy_original_only:
                 copy_original_and_variant_names(page, process, args.cli.resolve(), root / "Masterkopien")
                 return
+            from desktop_updates import exercise as check_updates
+            check_updates(page)
             workspace.exercise(page, process, window, root / "Fensterlayout", check_workspace_columns)
             appearance.exercise(page, root / "Darstellung", check_workspace_columns)
             preview_loading.exercise(page, root / "Vorschauladen")

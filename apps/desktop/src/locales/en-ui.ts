@@ -1,5 +1,9 @@
 export const englishUi: Readonly<Record<string, string>> = {
   "Sprache": "Language",
+  "Version {0} ist verfügbar.": "Version {0} is available.",
+  "Download öffnen": "Open download",
+  "Später": "Later",
+  "Die Release-Seite konnte nicht geöffnet werden.": "The release page could not be opened.",
   "Die Sprachwahl konnte nicht gespeichert werden.": "The language preference could not be saved.",
   "Darstellung": "Appearance",
   "Hell": "Light",
