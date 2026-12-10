@@ -1,5 +1,7 @@
 # Kommandozeile für Bild-, Audio- und Videoexporte
 
+**Deutsch** · [English](en/cli.md)
+
 Mit `compression-tool` kannst du Bilder, Audio und Video per Skript exportieren. Für ein Bild genügen Quell- und Zielpfad. Für mehrere Ausgaben pro Bild kannst du ein Rezept oder eine JSON-Auftragsdatei verwenden.
 
 Die Windows-Downloads von Version 0.1.0 enthalten die Desktop-App. Die Kommandozeile kannst du aus dem Quellcode bauen oder aus dem passenden CLI-Artefakt eines manuellen GitHub-Builds entpacken. Die Beispiele verwenden `compression-tool` im Suchpfad. Nach einem lokalen Build unter Windows kannst du im Projektordner stattdessen `.\target\release\compression-tool.exe` eingeben. [Bauanleitung](handbuch.md#cli-bauen-und-verwenden)

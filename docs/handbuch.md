@@ -1,5 +1,7 @@
 # Handbuch für FX Compress & Convert
 
+**Deutsch** · [English](en/handbook.md)
+
 Die Windows-App führt dich von der Dateiauswahl über die Einstellungen bis zur Exportvorschau. Hier findest du die einzelnen Arbeitsschritte sowie die Anleitungen für die Kommandozeile, den Build und die lokalen Tests.
 
 - [Windows-App starten und Bilder verarbeiten](#windows-oberfläche-starten) · [Photoshop-Dateien als WebP](#photoshop-datei-als-webp-exportieren) · [Eigene Rezepte](#eigene-ausgabegrößen-im-rezepteditor)

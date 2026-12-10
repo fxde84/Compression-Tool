@@ -1,5 +1,7 @@
 # Große RGBA-Stapel und die 64er-Skalierung
 
+**Deutsch** · [English](en/technical-notes.md#rgba-batches-and-resizing-to-64-pixels)
+
 Diese Messung aus dem Icon-Katalog beantwortet zwei Fragen. Wie viel Rechenzeit spart ein schnelles PNG-Rezept? Und welcher Skalierungsfilter kommt den freigegebenen 64-Pixel-Icons am nächsten? „Master“ bezeichnet hier das 512 × 512 Pixel große Ausgangsbild. RGBA8 bedeutet, dass Rot, Grün, Blau und Deckkraft jeweils mit 8 Bit gespeichert sind.
 
 ## Laufzeit und Dateigröße

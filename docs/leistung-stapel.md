@@ -1,5 +1,7 @@
 # Laufzeit und RAM für 1.000 Icons und 1.000 Fotoeingaben
 
+**Deutsch** · [English](en/technical-notes.md#batch-performance-and-memory)
+
 ## Parallelverarbeitung mit 1, 8 und 16 Threads
 
 Jede Tabellenzeile zeigt einen vollständigen Ordnerexport auf einem Ryzen 7 7800X3D unter Windows 11 am 2. Dezember 2026. Der Fotostapel enthält zwei verschiedene Kameramotive unter je 500 Namen. Die sechs Läufe verwendeten dieselben Quelldateien, Rezepte und dieselbe Release-EXE (SHA-256 `d0de7f329269c497714de69ba3597aa115b2186b1d360e4d1d2e2b9c7cd2d2bf`). Sie liefen nacheinander bei aktivem Dateicache, jeweils mit einem frischen Ausgabeordner. Das RAM-Budget von 12 GiB erlaubte bis zu 16 gleichzeitig aktive Bilder. Tatsächlich erreichte jeder Lauf die angegebene Threadzahl.

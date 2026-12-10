@@ -69,6 +69,7 @@ def package(release, codec_licenses, archive, output):
         stage_ffmpeg(archive, app)
         (app / "portable.flag").touch()
         shutil.copyfile(desktop / "portabel-starten.txt", app / "Erste Schritte.txt")
+        shutil.copyfile(desktop / "portabel-starten.en.txt", app / "Getting Started.txt")
 
         bundle = staging / (name + ".zip")
         with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as zipped:

@@ -1,5 +1,7 @@
 # Web-Export für OBS-Aufnahmen und Photoshop-Dateien
 
+**Deutsch** · [English](en/technical-notes.md#obs-and-psd-development-handover)
+
 Entwicklungsübergabe vom 7. Dezember 2026 auf Basis von `0a632e5`. Der Nutzer möchte OBS-Aufnahmen für Web-Uploads verkleinern und Photoshop-Dateien direkt als WebP ausgeben. Vorbereitet sind zwei lokal ausgeführte Codecproben und die folgenden Arbeitspakete. Profile, unterstützte Teilmengen und Reihenfolge sind Vorschläge für die Umsetzung.
 
 ## Ergebnis der lokalen Prüfungen am 9. Dezember 2026

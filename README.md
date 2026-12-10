@@ -1,5 +1,7 @@
 # FX Compress & Convert
 
+**Deutsch** · [English](README.en.md)
+
 Mit FX Compress & Convert kannst du Bilder, Videos und Audiodateien auf deinem Windows-PC verkleinern und umwandeln. Exportiere zum Beispiel mehrere Photoshop-Grafiken als WebP oder bereite eine OBS-Aufnahme mit der gewünschten Tonspur für ein Uploadlimit von 25 MB vor.
 
 **[Für Windows herunterladen](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest)** · [Handbuch öffnen](docs/handbuch.md)

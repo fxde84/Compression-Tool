@@ -1,5 +1,7 @@
 # Projektübergabe für ein universelles Werkzeug zur Bildkompression und Stapelverarbeitung
 
+**Deutsch** · [English](docs/en/technical-notes.md#project-scope-and-contributions)
+
 Ursprünglicher Entwicklungsauftrag vom 27. November 2026. Die folgenden Abschnitte halten die Ziele, Vergleichskriterien und Freigaberegeln fest. Der [Funktionskatalog](docs/funktionskatalog.md) und das [Windows-Handbuch](docs/handbuch.md) beschreiben den umgesetzten Stand.
 
 **Veröffentlicht am 9. Dezember 2026.** FX Compress & Convert 0.1.0 steht für Windows x64 als Setup und portables ZIP mit je einer SHA-256-Prüfsumme bereit. Die Oberfläche bietet die drei Bereiche Bilder, Video und Audio. Der eigene Programmcode steht unter der MIT-Lizenz. Eine grafische Linux-Ausgabe bleibt ein Ausbauziel. [Downloads für 0.1.0](https://github.com/fxde84/FX-Compress-and-Convert/releases/tag/v0.1.0) · [Projektlizenz](LICENSE)

@@ -1,5 +1,7 @@
 # Technikempfehlung und Ordnerplan
 
+**Deutsch** · [English](en/technical-notes.md#architecture-and-build)
+
 Technikentscheidung vom 27. November 2026. Die damalige Begründung und der erste Codec-Versuch sind hier dokumentiert. Die Ordnerübersicht beschreibt den Stand von Version 0.1.0.
 
 ## Empfehlung

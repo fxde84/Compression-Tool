@@ -22,6 +22,13 @@ SolidCompression=yes
 
 [Languages]
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+german.PortableFolder=Dieser Ordner enthält die portable Version. Bitte wähle für die Installation einen eigenen Ordner.
+english.PortableFolder=This folder contains the portable edition. Choose a separate folder for the installation.
+german.OccupiedFolder=Das Setup würde vorhandene Dateien im Zielordner überschreiben. Bitte wähle einen eigenen Installationsordner.
+english.OccupiedFolder=Setup would overwrite existing files in this folder. Choose a separate installation folder.
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
@@ -39,9 +46,9 @@ var
 begin
   Target := AddBackslash(ExpandConstant('{app}'));
   if FileExists(Target + 'portable.flag') then
-    Result := 'Dieser Ordner enthält die portable Version. Bitte wähle für die Installation einen eigenen Ordner.'
+    Result := CustomMessage('PortableFolder')
   else if not FileExists(Target + 'installed.flag') and
           (FileExists(Target + 'compression-desktop.exe') or FileExists(Target + 'LICENSE') or
            DirExists(Target + 'tools\ffmpeg') or DirExists(Target + 'licenses')) then
-    Result := 'Das Setup würde vorhandene Dateien im Zielordner überschreiben. Bitte wähle einen eigenen Installationsordner.';
+    Result := CustomMessage('OccupiedFolder');
 end;

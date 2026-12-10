@@ -1,5 +1,7 @@
 # Bildkompression im Vergleich
 
+**Deutsch** · [English](en/technical-notes.md#png-comparison-with-other-tools)
+
 Die Messungen und der Wettbewerbsvergleich stammen vom 4. Dezember 2026 (Commit `9c07933`). Die damaligen Vorschläge sind unten von der späteren Umsetzung getrennt.
 
 **Stand der Version 0.1.0.** Bilder lassen sich vor dem Export vergleichen. Für JPEG und verlustbehaftetes WebP können Rezepte eine maximale Dateigröße festlegen. Dazu kommen adaptive PNG-Optimierung und die gezielte Prüfung und Reparatur von Lieferungen. Die Windows-x64-App ist als Setup und portables ZIP erhältlich. [Bildvorschau](handbuch.md#original-und-variante-vor-dem-export-vergleichen) · [Größenlimit](cli.md#verbindliche-dateigröße-je-jpeg--oder-webp-ausgabe) · [Adaptive PNG-Optimierung](adaptive-png.md) · [Lieferprüfung](lieferpruefung.md) · [Release 0.1.0](https://github.com/fxde84/FX-Compress-and-Convert/releases/tag/v0.1.0)

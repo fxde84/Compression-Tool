@@ -1,5 +1,7 @@
 # Bildlieferung prüfen und reparieren
 
+**Deutsch** · [English](en/delivery.md)
+
 Mit einer Prüfliste kannst du einen früheren Bildexport erneut prüfen. Du siehst, welche Dateien fehlen, welche sich verändert haben und welche noch zum aktuellen Rezept passen. Eine Reparatur erzeugt nur die betroffenen Varianten neu.
 
 Die Prüfliste `bildlieferung.json` ordnet den relativen Zielpfad jeder erfassten Ausgabe ihrer Quelldatei oder ihrem ZIP-Eintrag zu. Sie enthält SHA-256-Prüfsummen für die Quelle, die wirksamen Exporteinstellungen und die fertige Datei sowie die Version des Bildkerns. Sie dokumentiert auch Varianten, die eine Größenregel bewusst ausgelassen hat. Behalte für eine spätere Prüfung den ursprünglichen Zielordner, seine Prüfliste und die Originalquellen. Verwende beim Prüfen das Rezept, das jetzt gelten soll.
