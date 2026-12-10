@@ -1,5 +1,5 @@
 export const englishMedia: Readonly<Record<string, string>> = {
-  "Speichert den Ton verlustfrei. Geeignet für PCM-Aufnahmen (z. B. WAV), FLAC und Apple Lossless (ALAC) mit ganzzahligen Abtastwerten bis 24 Bit.": "Stores audio losslessly. Suitable for PCM recordings such as WAV, FLAC, and Apple Lossless (ALAC) with integer samples up to 24 bits.",
+  "Speichert den Ton verlustfrei. Unterstützt PCM (z. B. WAV), FLAC und Apple Lossless (ALAC) mit ganzzahligen Abtastwerten bis 24 Bit.": "Stores audio losslessly. Supports PCM (for example WAV), FLAC, and Apple Lossless (ALAC) with integer samples up to 24 bits.",
   "Für Mono und Stereo. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.": "For mono and stereo. A lower bitrate saves space and may remove audible detail.",
   "Speichert AAC-Ton als M4A-Datei. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.": "Stores AAC audio in an M4A file. A lower bitrate saves space and may remove audible detail.",
   "Speichert Opus-Ton mit 48 kHz. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.": "Stores Opus audio at 48 kHz. A lower bitrate saves space and may remove audible detail.",

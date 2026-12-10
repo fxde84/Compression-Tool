@@ -417,7 +417,7 @@
               <div id="video-empty" class="media-empty" data-media-view="empty">
                 <div class="drop-empty"><span class="folder" aria-hidden="true"></span>
                   <strong>Aufnahmen hier ablegen</strong>
-                  <p>MP4- oder MKV-Dateien für den Export als MP4 oder WebM auswählen.</p>
+                  <p>H.264-Aufnahmen im MP4- oder MKV-Format auswählen.</p>
                 </div>
               </div>
               <div data-media-view="single">
@@ -455,7 +455,7 @@
                     <h3><label for="video-max-mb">Uploadlimit in MB</label></h3>
                     <input id="video-max-mb" type="text" inputmode="decimal" autocomplete="off"
                       placeholder="Ohne Limit" aria-describedby="video-limit-hint" />
-                    <p class="video-note" id="video-limit-hint">Das Limit gilt für die fertige Datei mit Bild und Ton. 1 MB entspricht 1.000.000 Byte. Der Export kann mehrere Versuche brauchen.</p>
+                    <p class="video-note" id="video-limit-hint">Das Limit gilt für die gesamte Ausgabedatei. 1 MB entspricht 1.000.000 Byte. Der Export kann mehrere Versuche brauchen.</p>
                   </section>
                 </fieldset>
                 <fieldset id="video-destination-settings" class="media-destination">
@@ -483,7 +483,7 @@
                         <button id="video-batch-apply-limit">Für alle übernehmen</button>
                       </div>
                       <p id="video-batch-limit-error" class="batch-result" data-error hidden>Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.</p>
-                      <p id="video-batch-limit-hint" class="video-note">Das Limit gilt für jede einzelne Datei. 1 MB entspricht 1.000.000 Byte. Unter „Je Aufnahme“ kannst du es einzeln ändern.</p>
+                      <p id="video-batch-limit-hint" class="video-note">„Für alle übernehmen“ setzt das Limit für jede einzelne Datei. Unter „Je Aufnahme“ kannst du es einzeln ändern. 1 MB entspricht 1.000.000 Byte.</p>
                     </details>
                   </section>
                   <section class="media-option-group">
