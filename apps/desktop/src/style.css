@@ -227,6 +227,13 @@ main {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+#update-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+#update-message { flex: 1 1 240px; }
 #panel-video.over, #panel-audio.over, #dropzone.over {
   outline: 3px solid var(--accent);
   outline-offset: 3px;

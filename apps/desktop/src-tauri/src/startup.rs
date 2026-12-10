@@ -82,6 +82,20 @@ pub(crate) fn show_error(text: &str) {
     message(text, MB_OK | MB_ICONERROR);
 }
 
+pub(crate) fn open_web_page(url: &str) -> bool {
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            wide("open").as_ptr(),
+            wide(url).as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    (result as isize) > 32
+}
+
 fn missing_runtime() {
     let choice = message(
         system_text(
@@ -96,25 +110,12 @@ fn missing_runtime() {
         ),
         MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
     );
-    if choice == IDYES {
-        // The URL is a fixed Microsoft HTTPS address. Only open it on explicit confirmation.
-        let result = unsafe {
-            ShellExecuteW(
-                null_mut(),
-                wide("open").as_ptr(),
-                wide(WEBVIEW2_DOWNLOAD).as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        if result as isize <= 32 {
-            let reason = system_text(
-                "Die Downloadseite konnte nicht geöffnet werden.",
-                "The download page could not be opened.",
-            );
-            show_error(&format!("{reason}\n\n{WEBVIEW2_DOWNLOAD}"));
-        }
+    if choice == IDYES && !open_web_page(WEBVIEW2_DOWNLOAD) {
+        let reason = system_text(
+            "Die Downloadseite konnte nicht geöffnet werden.",
+            "The download page could not be opened.",
+        );
+        show_error(&format!("{reason}\n\n{WEBVIEW2_DOWNLOAD}"));
     }
 }
 

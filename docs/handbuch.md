@@ -17,6 +17,8 @@ Wähle unter [GitHub Releases](https://github.com/fxde84/Compression-Tool/releas
 
 Beide Downloads enthalten die Werkzeuge FFmpeg und FFprobe für Audio und Video. Für die Oberfläche benötigt die App die **Microsoft Edge WebView2 Runtime**. Fehlt sie, kannst du über den Starthinweis die Downloadseite von Microsoft öffnen. [WebView2 herunterladen](https://developer.microsoft.com/microsoft-edge/webview2/#download)
 
+Beim Start fragt die Desktop-App bei GitHub nach der neuesten stabilen Veröffentlichung von FX Compress & Convert. Gibt es eine neuere Version, zeigt sie die Versionsnummer an. **Download öffnen** öffnet die zugehörige Release-Seite im Standardbrowser. Dort wählst du das Setup oder das portable ZIP. **Später** schließt den Hinweis für diese Sitzung. Ohne Internet kannst du wie gewohnt weiterarbeiten.
+
 ### Im Hauptfenster arbeiten
 
 Wähle **Bilder**, **Video** oder **Audio**. Links öffnest du die Quelldateien. In der Mitte wählst du die Einstellungen und das Exportziel. Rechts siehst du die geplanten Ausgaben und nach dem Export den Größenvergleich. Lange Listen kannst du innerhalb ihrer Spalte scrollen.
