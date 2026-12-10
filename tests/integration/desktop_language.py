@@ -61,6 +61,12 @@ def check_system_language(page):
     expect(html).to_have_attribute("lang", windows_language)
 
 
+def help_texts(page):
+    return page.locator("button[data-help]").evaluate_all("""buttons => Object.fromEntries(buttons.map(button => [
+        button.dataset.help, document.getElementById(button.getAttribute('aria-controls')).querySelector('p').textContent
+    ]))""")
+
+
 def exercise(page, process, root, native_files, screenshot=None):
     root.mkdir()
     sources = root / "Bilder"
@@ -75,6 +81,15 @@ def exercise(page, process, root, native_files, screenshot=None):
     page.evaluate("window.testDocument = document")
     expect(page.locator("html")).to_have_attribute("lang", "de")
     expect(page.get_by_role("tab", name="Bilder")).to_be_visible()
+    expect(page.locator("#recipe")).to_have_value("original")
+    expect(page.locator(".variant-format")).to_have_value("")
+    expect(page.locator(".variant-mode")).to_have_value("original")
+    german_help = help_texts(page)
+    selected_recipe = page.locator("#recipe option:checked").inner_text()
+    assert selected_recipe in german_help["recipe"]
+    assert "„Wie Quelle“ und „Originalgröße“" in german_help["recipe"]
+    assert "PSD-Dateien" in german_help["recipe"]
+    assert "ZIP-Archiv" in german_help["source"] and "WebP" not in german_help["source"]
     page.locator("#source").fill(str(sources))
     expect(page.locator("#source-rows")).to_contain_text(image.name)
     variant.select_option("en")
@@ -86,8 +101,15 @@ def exercise(page, process, root, native_files, screenshot=None):
     expect(page.get_by_role("combobox", name="Language")).to_have_value("en")
     expect(page.get_by_role("tab", name="Images")).to_be_visible()
     expect(page.locator("#language-status")).to_be_hidden()
+    english_help = help_texts(page)
+    assert german_help.keys() == english_help.keys()
+    for topic, german_text in german_help.items():
+        assert english_help[topic].strip() and english_help[topic] != german_text, topic
     page.get_by_role("button", name="About: Recipe selection").click()
-    expect(page.locator(".help-popover:popover-open")).to_contain_text("Choose a preset")
+    help_popup = page.locator(".help-popover:popover-open")
+    expect(help_popup).to_contain_text(page.locator("#recipe option:checked").inner_text())
+    expect(help_popup).to_contain_text("“Same as source” and “Original dimensions”")
+    expect(help_popup).to_contain_text("For PSD files")
     page.keyboard.press("Escape")
 
     page.locator("#recipe").select_option("editor")
@@ -121,9 +143,14 @@ def exercise(page, process, root, native_files, screenshot=None):
     expect(page.locator("#output")).to_have_value(str(destination))
     variant.select_option("en")
     page.locator("#rows .trial-open").click()
-    expect(page.get_by_role("dialog", name="Image preview")).to_be_visible()
+    comparison = page.get_by_role("dialog", name="Image preview")
+    expect(comparison).to_be_visible()
     expect(page.locator("#compare-before-name")).to_have_text(image.name)
     expect(page.locator("#compare-after-bytes")).to_contain_text("bytes")
+    comparison.locator('button[data-help="comparison"]').click()
+    expect(help_popup).to_contain_text("a trial output made with the current settings")
+    expect(help_popup).to_contain_text("After export, “Compare images” shows the saved file")
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="Close", exact=True).click()
     page.locator("#delivery-options summary").click()
     page.get_by_role("checkbox", name="Save a verification manifest during export").check()
@@ -160,6 +187,7 @@ def exercise(page, process, root, native_files, screenshot=None):
     native_files("windows_choose_files.ps1", process.pid, sound)
     panel = page.get_by_role("tabpanel", name="Audio")
     expect(panel.get_by_role("heading", name="Audio settings")).to_be_visible()
+    expect(panel.locator("#audio-format")).to_contain_text("integer samples up to 24 bits")
     flac = root / "Audio output.flac"
     panel.locator("#audio-destination").fill(str(flac))
     panel.get_by_role("button", name="Check export").click()
@@ -174,9 +202,11 @@ def exercise(page, process, root, native_files, screenshot=None):
     recording_path = root / "OBS-Aufnahme.mp4"
     shutil.copyfile(FIXTURE, recording_path)
     page.get_by_role("tab", name="Video").click()
+    expect(page.locator("#video-empty p")).to_contain_text("H.264 recordings in MP4 or MKV format")
     page.get_by_role("button", name="Add recordings").click()
     native_files("windows_choose_files.ps1", process.pid, recording_path)
     panel = page.get_by_role("tabpanel", name="Video")
+    expect(panel.locator("#video-limit-hint")).to_contain_text("entire output file")
     track = panel.locator("#video-track")
     expect(track).to_contain_text("Audio track 2 · Mikrofon · AAC")
     track.select_option("2")
