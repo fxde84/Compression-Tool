@@ -1,5 +1,6 @@
 // Keep technical payloads (for example file paths and OS errors) intact.
 export const englishDiagnostics: Readonly<Record<string, string>> = {
+  "Bitte im Explorer einzelne Dateien kopieren.": "Copy individual files in File Explorer.",
   "Ein Auftrag läuft bereits.": "A job is already running.",
   "Dieser Exportbericht ist nicht mehr für den Bildvergleich verfügbar.": "This export report is no longer available for image comparison.",
   "Keine Vergleichsbilder für diese Berichtszeile.": "No comparison images are available for this report row.",

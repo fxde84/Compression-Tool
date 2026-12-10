@@ -1,4 +1,4 @@
-import { t, uiLocale } from "./i18n";
+import { bindLanguage, t, uiLocale } from "./i18n";
 export interface VariantConditions {
   source_formats?: string[];
   transparency?: "transparent" | "opaque";
@@ -78,5 +78,5 @@ export function bindVariantConditions(
     if (panel.open) openConditions.add(variant);
     else openConditions.delete(variant);
   };
-  summarize();
+  bindLanguage(summary, summarize);
 }

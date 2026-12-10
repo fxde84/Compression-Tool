@@ -1,4 +1,4 @@
-import { diagnostic, language, t, uiLocale } from "./i18n";
+import { bindLanguage, diagnostic, language, localizeFragment, onLanguageChange, t, uiLocale } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { bindNameTokens } from "./name-tokens";
@@ -12,15 +12,15 @@ type SizeMode = "original" | "width" | "height" | "percent" | "short_edge" | "lo
 export type OriginalAction = "keep" | "replace" | "trash" | "delete";
 type Measure = "width" | "height" | "percent" | "length";
 export const pngPresets = new Map([
-  ["adaptive", t("Adaptiv · verlustfreies PNG")],
-  ["fast_rgba", t("Schnell · RGBA beibehalten")],
-  ["smallest_pixel_exact", t("Kleinste Dateigröße · pixelgenau")],
-  ["smallest_pixel_exact_rgba", t("Kleinste Dateigröße · pixelgenau, RGBA beibehalten")],
+  ["adaptive", "Adaptiv · verlustfreies PNG"],
+  ["fast_rgba", "Schnell · RGBA beibehalten"],
+  ["smallest_pixel_exact", "Kleinste Dateigröße · pixelgenau"],
+  ["smallest_pixel_exact_rgba", "Kleinste Dateigröße · pixelgenau, RGBA beibehalten"],
 ]);
 export const resamplingFilters = new Map([
-  ["smooth", t("Geglättet")],
-  ["nearest", t("Nächster Nachbar")],
-  ["lanczos3", t("Detailbetont (Lanczos 3)")],
+  ["smooth", "Geglättet"],
+  ["nearest", "Nächster Nachbar"],
+  ["lanczos3", "Detailbetont (Lanczos 3)"],
 ]);
 interface Size extends Partial<Record<Measure, number | null>> {
   mode: Exclude<SizeMode, "original">;
@@ -76,7 +76,7 @@ const measures: Record<SizeMode, Measure[]> = {
   original: [], width: ["width"], height: ["height"], percent: ["percent"],
   short_edge: ["length"], long_edge: ["length"], box: ["width", "height"],
 };
-const captions: Record<Measure, string> = { width: t("Breite"), height: t("Höhe"), length: t("Kantenlänge"), percent: t("Prozentangabe") };
+const captions: Record<Measure, string> = { width: "Breite", height: "Höhe", length: "Kantenlänge", percent: "Prozentangabe" };
 const lossyFormats = ["", "jpg", "jpeg", "jpe", "webp", "heic", "heif", "avif", "gif"];
 function isJpeg(format?: string | null) {
   return ["jpg", "jpeg", "jpe"].includes(format ?? "");
@@ -137,16 +137,20 @@ export function createRecipeEditor(
   const recipeSelect = byId<HTMLSelectElement>("recipe");
   const recipeDescription = byId("recipe-description");
   const otherDrafts = document.createElement("optgroup");
-  otherDrafts.label = t("Weitere ungespeicherte Entwürfe");
+  bindLanguage(otherDrafts, () => { otherDrafts.label = t("Weitere ungespeicherte Entwürfe"); });
   const sourceFormatLabels = new Map(Array.from(byId<HTMLSelectElement>("source-format").options,
     option => [option.value, option.text] as const));
   let selectedFormats = new Set<string>();
   let templateId = "original";
   let draft = templateDraft(templateId);
-  let title = recipeSelect.selectedOptions[0].text;
+  function selectedRecipeTitle() {
+    const option = recipeSelect.selectedOptions[0];
+    return () => option.text;
+  }
+  let title = selectedRecipeTitle();
   let filePath = "";
   let dirty = false;
-  let ownDraft = { draft: fresh(), title: t("Eigenes Rezept"), filePath: "", dirty: false };
+  let ownDraft = { draft: fresh(), title: () => t("Eigenes Rezept"), filePath: "", dirty: false };
   const retained = new Map<string, typeof ownDraft>();
   let draftNumber = 0;
   const expandedVariants = new WeakMap<Variant, boolean>();
@@ -164,11 +168,14 @@ export function createRecipeEditor(
       !usesTitle(draft.name) && !draft.outputs.some(variant => usesTitle(variant.name));
   }
 
-  function showFileStatus() {
+  let fileError: { error: unknown } | undefined;
+  function showFileStatus(error?: { error: unknown }) {
+    fileError = error;
     fileStatus.textContent = filePath ? filePath + (dirty ? t(" · Ungespeicherte Änderungen") : "") :
       templateId === "editor" ? t("Ungespeichertes Rezept") : "";
+    if (error) fileStatus.textContent += " · " + diagnostic(error.error);
     fileStatus.hidden = !fileStatus.textContent;
-    fileStatus.classList.remove("editor-file-error");
+    fileStatus.classList.toggle("editor-file-error", !!error);
   }
 
   function showOriginalAction() {
@@ -182,10 +189,7 @@ export function createRecipeEditor(
       try {
         await action();
       } catch (error) {
-        showFileStatus();
-        fileStatus.hidden = false;
-        fileStatus.textContent += " · " + diagnostic(error);
-        fileStatus.classList.add("editor-file-error");
+        showFileStatus({ error });
         throw error;
       }
     });
@@ -197,23 +201,25 @@ export function createRecipeEditor(
     expandedVariants.set(variant, open);
   }
 
-  function validate() {
+  function validate(revealIssue = true) {
     let message = "";
     if (draft.series_crop && !cropPadding.validity.valid) {
-      byId<HTMLDetailsElement>("editor-advanced").open = true;
+      if (revealIssue) byId<HTMLDetailsElement>("editor-advanced").open = true;
       message = t("Der Rand benötigt eine ganze Zahl zwischen 0 und 32.767 Quellpixeln.");
     }
     if (draft.copyright && !draft.copyright.value.trim()) {
       message = t("Bitte den Copyright-Vermerk für die ausgewählten Bilder eingeben.");
-      byId<HTMLDetailsElement>("editor-advanced").open = true;
+      if (revealIssue) byId<HTMLDetailsElement>("editor-advanced").open = true;
     }
     for (const [i, variant] of draft.outputs.entries()) {
       if (message) break;
       const badDimension = [variant.when?.min_width, variant.when?.min_height]
         .some(value => value != null && (!Number.isInteger(value) || value < 1 || value > 4294967295));
       if (badDimension) {
-        setVariantOpen(variants.children[i], variant, true);
-        variants.children[i].querySelector<HTMLDetailsElement>(".variant-conditions")!.open = true;
+        if (revealIssue) {
+          setVariantOpen(variants.children[i], variant, true);
+          variants.children[i].querySelector<HTMLDetailsElement>(".variant-conditions")!.open = true;
+        }
         message = variantTitle(variant, i) + t(" · Mindestmaße müssen ganze Pixelwerte zwischen 1 und 4.294.967.295 sein.");
         break;
       }
@@ -223,7 +229,7 @@ export function createRecipeEditor(
         const n = size?.[key];
         if (n == null || !Number.isFinite(n) || n <= 0 ||
             (key !== "percent" && (!Number.isInteger(n) || n > 65535))) {
-          message = captions[key] + (key === "percent" ? t(" muss größer als null sein.") : t(" benötigt eine ganze Zahl von 1 bis 65.535 Pixeln."));
+          message = t(captions[key]) + (key === "percent" ? t(" muss größer als null sein.") : t(" benötigt eine ganze Zahl von 1 bis 65.535 Pixeln."));
           break;
         }
       }
@@ -253,8 +259,10 @@ export function createRecipeEditor(
         message = t("Die JPEG-Neukodierung benötigt eine ausdrücklich gewählte Qualität von 1 bis 100.");
       }
       if (message) {
-        setVariantOpen(variants.children[i], variant, true);
-        variants.children[i].querySelector<HTMLDetailsElement>(".variant-options")!.open = true;
+        if (revealIssue) {
+          setVariantOpen(variants.children[i], variant, true);
+          variants.children[i].querySelector<HTMLDetailsElement>(".variant-options")!.open = true;
+        }
         message = variantTitle(variant, i) + " · " + message;
         break;
       }
@@ -305,7 +313,9 @@ export function createRecipeEditor(
   }
 
   function renderVariant(variant: Variant, index: number) {
-    const section = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const fragment = template.content.cloneNode(true) as DocumentFragment;
+    localizeFragment(fragment);
+    const section = fragment.firstElementChild as HTMLElement;
     const options = section.querySelector<HTMLDetailsElement>(".variant-options")!;
     options.open = expandedOptions.has(variant);
     options.ontoggle = () => {
@@ -318,12 +328,17 @@ export function createRecipeEditor(
     const variantName = field<HTMLInputElement>("name");
     const format = field<HTMLSelectElement>("format");
     const preset = field<HTMLSelectElement>("preset");
-    const pngOptions = Array.from(pngPresets, ([value, label]) => new Option(label, value));
+    function localizedOption(label: string, value: string) {
+      const option = new Option("", value);
+      bindLanguage(option, () => { option.text = t(label); });
+      return option;
+    }
+    const pngOptions = Array.from(pngPresets, ([value, label]) => localizedOption(label, value));
     preset.append(...pngOptions);
     const mode = field<HTMLSelectElement>("mode");
     const fit = field<HTMLSelectElement>("fit");
     const filter = field<HTMLSelectElement>("filter");
-    filter.append(...Array.from(resamplingFilters, ([value, label]) => new Option(label, value)));
+    filter.append(...Array.from(resamplingFilters, ([value, label]) => localizedOption(label, value)));
     const upscale = field<HTMLInputElement>("upscale");
     const quality = field<HTMLInputElement>("quality");
     const maxBytes = field<HTMLInputElement>("max-bytes");
@@ -348,7 +363,6 @@ export function createRecipeEditor(
       remove.setAttribute("aria-label", title + t(" entfernen"));
     }
     label.value = variant.label ?? "";
-    label.placeholder = t("Variante ") + (index + 1);
     label.oninput = () => {
       const title = label.value.trim();
       if (title) variant.label = title;
@@ -356,7 +370,6 @@ export function createRecipeEditor(
       syncTitle();
       edited();
     };
-    syncTitle();
     remove.disabled = draft.outputs.length === 1;
     remove.onclick = () => {
       draft.outputs.splice(index, 1);
@@ -371,7 +384,6 @@ export function createRecipeEditor(
       format.add(new Option(variant.format.toUpperCase(), variant.format));
     folder.value = variant.folder ?? "";
     variantName.value = variant.name ?? "";
-    variantName.placeholder = inheritedName();
     variantName.oninput = () => {
       if (variantName.value) variant.name = variantName.value;
       else delete variant.name;
@@ -568,6 +580,13 @@ export function createRecipeEditor(
       showFormat(section, variant);
       edited();
     });
+    bindLanguage(section, () => {
+      syncTitle();
+      label.placeholder = t("Variante ") + (index + 1);
+      variantName.placeholder = inheritedName();
+      syncQualityControls();
+      syncHint();
+    });
     addVariantHelp(section);
     return section;
   }
@@ -597,9 +616,14 @@ export function createRecipeEditor(
     if (!ownDraft.dirty) return;
     const number = ++draftNumber;
     const key = "draft-" + number;
-    const label = ownDraft.filePath.split(/[\\/]/).pop() || ownDraft.title;
-    retained.set(key, ownDraft);
-    otherDrafts.append(new Option(label + t(" · Entwurf ") + number, key));
+    const saved = ownDraft;
+    retained.set(key, saved);
+    const option = new Option("", key);
+    bindLanguage(option, () => {
+      const label = saved.filePath.split(/[\\/]/).pop() || saved.title();
+      option.text = label + t(" · Entwurf ") + number;
+    });
+    otherDrafts.append(option);
     if (!otherDrafts.isConnected) recipeSelect.append(otherDrafts);
   }
 
@@ -630,7 +654,7 @@ export function createRecipeEditor(
     if (id === "editor") ({ draft, title, filePath, dirty } = ownDraft);
     else {
       draft = templateDraft(id);
-      title = recipeSelect.selectedOptions[0].text;
+      title = selectedRecipeTitle();
       filePath = "";
       dirty = false;
     }
@@ -701,7 +725,7 @@ export function createRecipeEditor(
   };
   byId("editor-new").onclick = () => {
     activateDraft(true);
-    title = t("Eigenes Rezept");
+    title = () => t("Eigenes Rezept");
     setFile("", fresh());
     onChange();
   };
@@ -735,5 +759,10 @@ export function createRecipeEditor(
     showFileStatus();
   });
   render();
+  onLanguageChange(() => {
+    showRecipeDescription();
+    showFileStatus(fileError);
+    validate(false);
+  });
   return { get draft() { return draft; }, get valid() { return issue.hidden; }, selectTemplate, setFile, setSelectedFormats };
 }

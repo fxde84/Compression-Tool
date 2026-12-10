@@ -1,15 +1,15 @@
-import { diagnostic, t } from "./i18n";
+import { diagnostic, setLocalizedText, t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import "./delivery.css";
 
 const descriptions = {
-  valid: t("Gültig"),
-  missing: t("Datei fehlt"),
-  damaged: t("Datei beschädigt oder verändert"),
-  outdated: t("Veraltet · Quelle oder Exporteinstellungen geändert"),
-  untracked: t("Belegt · außerhalb der Prüfliste"),
-  obsolete: t("Im aktuellen Auftrag entfallen"),
-  omitted: t("Bewusst ausgelassen"),
+  valid: "Gültig",
+  missing: "Datei fehlt",
+  damaged: "Datei beschädigt oder verändert",
+  outdated: "Veraltet · Quelle oder Exporteinstellungen geändert",
+  untracked: "Belegt · außerhalb der Prüfliste",
+  obsolete: "Im aktuellen Auftrag entfallen",
+  omitted: "Bewusst ausgelassen",
 } as const;
 type Status = keyof typeof descriptions;
 interface Entry { destination: string; status: Status }
@@ -36,12 +36,12 @@ export function createDeliveryReview() {
   close.onclick = () => dialog.close();
   cancel.onclick = async () => {
     cancel.disabled = true;
-    summary.textContent = t("Abbruch angefordert …");
+    setLocalizedText(summary, () => t("Abbruch angefordert …"));
     try {
       await invoke("cancel");
     } catch (error) {
       cancel.disabled = false;
-      summary.textContent = diagnostic(error);
+      setLocalizedText(summary, () => diagnostic(error));
     }
   };
   dialog.addEventListener("cancel", event => { if (checking) event.preventDefault(); });
@@ -52,7 +52,7 @@ export function createDeliveryReview() {
     table.hidden = true;
     apply.hidden = true;
     apply.onclick = null;
-    summary.textContent = t("Dateien und Prüfliste werden verglichen …");
+    setLocalizedText(summary, () => t("Dateien und Prüfliste werden verglichen …"));
     dialog.showModal();
     const closed = new Promise<void>(resolve => dialog.addEventListener("close", () => resolve(), { once: true }));
     busy(true);
@@ -67,28 +67,30 @@ export function createDeliveryReview() {
         const repair = ["missing", "damaged", "outdated"].includes(entry.status);
         if (repair) affected++;
         row.insertCell().textContent = entry.destination;
-        row.insertCell().textContent = descriptions[entry.status];
-        row.insertCell().textContent = repair ? t("Neu erzeugen") : t("Beibehalten");
+        setLocalizedText(row.insertCell(), () => t(descriptions[entry.status]));
+        setLocalizedText(row.insertCell(), () => t(repair ? "Neu erzeugen" : "Beibehalten"));
       }
       rows.replaceChildren(body);
       table.hidden = !check.entries.length;
       const count = check.entries.length;
-      const checked = count === 1 ? t("1 Eintrag geprüft") : t("{0} Einträge geprüft", count);
-      summary.textContent = checked + " · " + (affected ? affected + t(" zur Reparatur") : t("Keine Reparatur erforderlich"));
+      setLocalizedText(summary, () => {
+        const checked = count === 1 ? t("1 Eintrag geprüft") : t("{0} Einträge geprüft", count);
+        return checked + " · " + (affected ? affected + t(" zur Reparatur") : t("Keine Reparatur erforderlich"));
+      });
       if (affected) {
-        apply.textContent = affected === 1 ? t("1 Datei neu erzeugen") : t("{0} Dateien neu erzeugen", affected);
+        setLocalizedText(apply, () => affected === 1 ? t("1 Datei neu erzeugen") : t("{0} Dateien neu erzeugen", affected));
         apply.hidden = false;
         apply.onclick = async () => {
           busy(true);
           apply.hidden = true;
           cancel.hidden = false;
           cancel.disabled = false;
-          summary.textContent = t("Reparatur läuft …");
+          setLocalizedText(summary, () => t("Reparatur läuft …"));
           try {
             const result = await invoke<RepairResult>("repair_delivery", { id });
             const completed = new Map<string, string>([
-              ...result.written.map(path => [path, t("Neu erzeugt")] as const),
-              ...result.reverified.map(path => [path, t("Bytegleich bestätigt")] as const),
+              ...result.written.map(path => [path, "Neu erzeugt"] as const),
+              ...result.reverified.map(path => [path, "Bytegleich bestätigt"] as const),
               ...result.omitted.map(path => [path, descriptions.omitted] as const),
             ]);
             const omitted = new Set(result.omitted);
@@ -96,18 +98,20 @@ export function createDeliveryReview() {
               const path = row.cells[0].textContent || "";
               const action = completed.get(path);
               if (action) {
-                row.cells[1].textContent = omitted.has(path) ? descriptions.omitted : descriptions.valid;
-                row.cells[2].textContent = action;
+                setLocalizedText(row.cells[1], () => t(omitted.has(path) ? descriptions.omitted : descriptions.valid));
+                setLocalizedText(row.cells[2], () => t(action));
               }
             }
             const n = result.written.length;
-            const parts = [`${n} ${n === 1 ? t("Datei neu erzeugt") : t("Dateien neu erzeugt")}`];
-            if (result.reverified.length) parts.push(t("{0} bytegleich bestätigt", result.reverified.length));
-            if (result.omitted.length) parts.push(t("{0} bewusst ausgelassen", result.omitted.length));
-            parts.push(t("Prüfliste aktualisiert."));
-            summary.textContent = parts.join(" · ");
+            setLocalizedText(summary, () => {
+              const parts = [`${n} ${n === 1 ? t("Datei neu erzeugt") : t("Dateien neu erzeugt")}`];
+              if (result.reverified.length) parts.push(t("{0} bytegleich bestätigt", result.reverified.length));
+              if (result.omitted.length) parts.push(t("{0} bewusst ausgelassen", result.omitted.length));
+              parts.push(t("Prüfliste aktualisiert."));
+              return parts.join(" · ");
+            });
           } catch (error) {
-            summary.textContent = t("Reparatur abgebrochen. ") + diagnostic(error);
+            setLocalizedText(summary, () => t("Reparatur abgebrochen. ") + diagnostic(error));
           } finally {
             cancel.hidden = true;
             invalidateExport();
@@ -117,7 +121,7 @@ export function createDeliveryReview() {
         };
       }
     } catch (error) {
-      summary.textContent = t("Lieferprüfung fehlgeschlagen. ") + diagnostic(error);
+      setLocalizedText(summary, () => t("Lieferprüfung fehlgeschlagen. ") + diagnostic(error));
     } finally {
       busy(false);
     }

@@ -2331,6 +2331,12 @@ def main():
             page.on("pageerror", lambda error: print(f"WebView: {error}", flush=True))
             page.on("console", lambda msg: print(f"WebView: {msg.text}", flush=True) if msg.type == "error" else None)
             expect(page.locator("#preview")).to_be_disabled()
+            if args.language_only:
+                from desktop_language import exercise
+                exercise(page, process, root / "Language", native_files, args.screenshot)
+                return
+            page.locator("#language").select_option("de")
+            expect(page.locator("html")).to_have_attribute("lang", "de")
             check_workspace_layout(page)
             check_context_help(page)
             if args.workspace_only:
@@ -2343,10 +2349,6 @@ def main():
                 return
             if args.appearance_only:
                 appearance.exercise(page, root / "Darstellung", check_workspace_columns, args.screenshot)
-                return
-            if args.language_only:
-                from desktop_language import exercise
-                exercise(page, process, root / "Language", native_files, args.screenshot)
                 return
             if args.large_png_only:
                 large_png(page, process, root / "Großes PNG")

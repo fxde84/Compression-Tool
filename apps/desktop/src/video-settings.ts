@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { setLocalizedText, t } from "./i18n";
 interface AudioTrack {
   index: number;
   codec: string;
@@ -48,6 +48,11 @@ export function trackName(track: AudioTrack, position: number) {
   ].filter(Boolean).join(" · ");
 }
 
+export function selectedTrackName(source: VideoSource, value: string) {
+  const position = source.audio_tracks.findIndex(item => String(item.index) === value);
+  return position < 0 ? t("Ohne Ton") : trackName(source.audio_tracks[position], position);
+}
+
 export function durationLabel(seconds: number) {
   const whole = Math.floor(seconds);
   const hours = Math.floor(whole / 3600);
@@ -59,13 +64,15 @@ export function durationLabel(seconds: number) {
 export function fillAudioTracks(track: HTMLSelectElement, source: VideoSource) {
   track.replaceChildren();
   for (const [position, item] of source.audio_tracks.entries()) {
-    const option = new Option(trackName(item, position), String(item.index));
+    const option = new Option("", String(item.index));
+    setLocalizedText(option, () => trackName(item, position));
     option.disabled = item.codec !== "aac";
     track.add(option);
   }
-  if (!source.audio_tracks.length) track.add(new Option(t("Ohne Ton"), ""));
-  else if (source.audio_tracks.length > 1 || track.options[0].disabled) {
-    track.add(new Option(t("Tonspur wählen …"), "", true, true), 0);
+  if (!source.audio_tracks.length || source.audio_tracks.length > 1 || track.options[0].disabled) {
+    const prompt = new Option("", "", true, true);
+    setLocalizedText(prompt, () => source.audio_tracks.length ? t("Tonspur wählen …") : t("Ohne Ton"));
+    track.add(prompt, 0);
   }
   track.disabled = !source.audio_tracks.length;
 }

@@ -21,7 +21,6 @@ export const englishImages: Readonly<Record<string, string>> = {
   "Standardziel ist „Export“ neben dem ersten Bild, sofern das Rezept kein anderes Ziel vorgibt.": "The default destination is an “Export” folder next to the first image, unless the recipe specifies another location.",
   "Standardziel ist „Export“ bei der Quelle, sofern das Rezept kein anderes Ziel vorgibt.": "The default destination is an “Export” folder next to the source, unless the recipe specifies another location.",
   "Die neue Quelle ersetzt die bisherige Bildauswahl.": "The new source replaces the current image selection.",
-  "Bitte im Explorer einzelne Dateien kopieren.": "Copy individual files in File Explorer.",
   "Die Bildauswahl ersetzt den bisherigen Ordner- oder ZIP-Auftrag.": "The image selection replaces the current folder or ZIP job.",
   "Bilder und ZIP-Archive": "Images and ZIP archives",
   "Videoaufnahmen": "Video recordings",

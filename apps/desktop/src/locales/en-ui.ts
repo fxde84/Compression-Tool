@@ -1,6 +1,5 @@
 export const englishUi: Readonly<Record<string, string>> = {
   "Sprache": "Language",
-  "Die Sprache wechselt beim nächsten App-Start.": "The language changes the next time you open the app.",
   "Die Sprachwahl konnte nicht gespeichert werden.": "The language preference could not be saved.",
   "Darstellung": "Appearance",
   "Hell": "Light",

@@ -1,5 +1,6 @@
 """Verify the stored desktop language and export workflows in the Windows WebView."""
 
+import ctypes
 import shutil
 
 from PIL import Image
@@ -7,6 +8,57 @@ from playwright.sync_api import expect
 
 from audio_cli import decode, recording
 from video_cli import FIXTURE, check_mp4
+
+
+def check_system_language(page):
+    language = page.locator("#language")
+    html = page.locator("html")
+    windows_language = "de" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x03ff == 7 else "en"
+    expect(language).to_have_value("system")
+    assert page.evaluate("window.__FX_SYSTEM_LANGUAGE__") == windows_language
+    expect(html).to_have_attribute("lang", windows_language)
+
+    # Simulate different display languages without changing Windows settings.
+    # A German secondary preference must not override a non-German primary one.
+    page.add_init_script("""(() => {
+        const locale = () => sessionStorage.getItem('test-display-language');
+        if (!locale()) return;
+        Object.defineProperty(window, '__FX_SYSTEM_LANGUAGE__', {
+            configurable: true, get: () => sessionStorage.getItem('test-native-language') || undefined, set() {}
+        });
+        Object.defineProperty(navigator, 'languages', {get: () => [locale(), 'de-DE']});
+        Object.defineProperty(navigator, 'language', {get: locale});
+    })();""")
+    for locale, expected in (("de-AT", "de"), ("de", "de"), ("en-US", "en"), ("fr-CH", "en"), ("ja-JP", "en")):
+        page.evaluate("value => sessionStorage.setItem('test-display-language', value)", locale)
+        page.reload()
+        expect(language).to_have_value("system")
+        expect(html).to_have_attribute("lang", expected)
+
+    language.select_option("de")
+    page.reload()
+    expect(language).to_have_value("de")
+    expect(html).to_have_attribute("lang", "de")
+    language.select_option("system")
+    expect(html).to_have_attribute("lang", "en")
+
+    # Native Windows language has precedence even when the WebView prefers Japanese.
+    page.evaluate("sessionStorage.setItem('test-native-language', 'de')")
+    page.reload()
+    expect(html).to_have_attribute("lang", "de")
+    language.select_option("en")
+    page.reload()
+    expect(language).to_have_value("en")
+    expect(html).to_have_attribute("lang", "en")
+    language.select_option("system")
+    expect(html).to_have_attribute("lang", "de")
+    page.evaluate("""() => {
+        sessionStorage.removeItem('test-native-language');
+        sessionStorage.removeItem('test-display-language');
+    }""")
+    page.reload()
+    expect(language).to_have_value("system")
+    expect(html).to_have_attribute("lang", windows_language)
 
 
 def exercise(page, process, root, native_files, screenshot=None):
@@ -18,16 +70,18 @@ def exercise(page, process, root, native_files, screenshot=None):
     original_image = image.read_bytes()
 
     variant = page.locator("#language")
-    expect(variant).to_have_value("de")
+    check_system_language(page)
+    variant.select_option("de")
+    page.evaluate("window.testDocument = document")
     expect(page.locator("html")).to_have_attribute("lang", "de")
     expect(page.get_by_role("tab", name="Bilder")).to_be_visible()
     page.locator("#source").fill(str(sources))
     expect(page.locator("#source-rows")).to_contain_text(image.name)
     variant.select_option("en")
-    expect(page.locator("#language-status")).to_contain_text("beim nächsten App-Start")
     expect(page.locator("#source-rows")).to_contain_text(image.name)
-
-    page.reload()
+    expect(page.locator("#source")).to_have_value(str(sources))
+    expect(page.locator("#source-status")).to_contain_text("1 of 1 source selected")
+    assert page.evaluate("window.testDocument === document")
     expect(page.locator("html")).to_have_attribute("lang", "en")
     expect(page.get_by_role("combobox", name="Language")).to_have_value("en")
     expect(page.get_by_role("tab", name="Images")).to_be_visible()
@@ -40,7 +94,11 @@ def exercise(page, process, root, native_files, screenshot=None):
     editor = page.locator("#recipe-editor")
     expect(editor.get_by_role("heading", name="Output variants")).to_be_visible()
     editor.get_by_role("button", name="New", exact=True).click()
-    expect(editor.get_by_role("combobox", name="Output format")).to_be_visible()
+    editor.get_by_role("combobox", name="Output format").select_option("png")
+    variant.select_option("de")
+    expect(editor.get_by_role("combobox", name="Ausgabeformat")).to_have_value("png")
+    variant.select_option("en")
+    expect(editor.get_by_role("combobox", name="Output format")).to_have_value("png")
     recipe = root / "Eigenes Rezept.json"
     editor.get_by_role("button", name="Save as…").click()
     native_files("windows_choose_files.ps1", process.pid, "-Save", "-English", recipe)
@@ -57,6 +115,11 @@ def exercise(page, process, root, native_files, screenshot=None):
     page.locator("#recipe").select_option("webp")
     page.get_by_role("button", name="Create preview").click()
     expect(page.locator("#rows .dest")).to_have_text("Bildexport.webp")
+    variant.select_option("de")
+    expect(page.get_by_role("button", name="Export starten", exact=True)).to_be_enabled()
+    expect(page.locator("#recipe")).to_have_value("webp")
+    expect(page.locator("#output")).to_have_value(str(destination))
+    variant.select_option("en")
     page.locator("#rows .trial-open").click()
     expect(page.get_by_role("dialog", name="Image preview")).to_be_visible()
     expect(page.locator("#compare-before-name")).to_have_text(image.name)
@@ -68,6 +131,11 @@ def exercise(page, process, root, native_files, screenshot=None):
     expect(page.locator("#summary")).to_contain_text("Export complete", timeout=30000)
     expect(page.locator("#total-change")).to_contain_text("saved")
     expect(page.locator("#delivery-saved")).to_contain_text("Verification manifest saved")
+    variant.select_option("de")
+    expect(page.locator("#summary")).to_contain_text("Export abgeschlossen")
+    expect(page.locator("#rows .dest")).to_have_text("Bildexport.webp")
+    variant.select_option("en")
+    expect(page.locator("#summary")).to_contain_text("Export complete")
     with Image.open(destination / "Bildexport.webp") as exported:
         assert exported.format == "WEBP" and exported.size == (96, 64)
         assert exported.convert("RGBA").getpixel((0, 0)) == (35, 91, 178, 210)
@@ -97,6 +165,10 @@ def exercise(page, process, root, native_files, screenshot=None):
     panel.get_by_role("button", name="Check export").click()
     panel.get_by_role("button", name="Start export").click()
     expect(panel.locator("#audio-status")).to_contain_text("1 exported", timeout=60000)
+    variant.select_option("de")
+    expect(panel.locator("#audio-status")).to_contain_text("1 exportiert")
+    expect(panel.locator("#audio-destination")).to_have_value(str(flac))
+    variant.select_option("en")
     assert decode(flac, "s24le") == pcm
 
     recording_path = root / "OBS-Aufnahme.mp4"
@@ -112,7 +184,13 @@ def exercise(page, process, root, native_files, screenshot=None):
     panel.locator("#video-destination").fill(str(mp4))
     panel.locator("#video-max-mb").fill("0.055001")
     panel.get_by_role("button", name="Check export").click()
-    panel.get_by_role("button", name="Export MP4").click()
+    variant.select_option("de")
+    expect(panel.get_by_role("button", name="MP4 exportieren")).to_be_enabled()
+    expect(track).to_have_value("2")
+    expect(panel.locator("#video-destination")).to_have_value(str(mp4))
+    expect(panel.locator("#video-max-mb")).to_have_value("0.055001")
+    panel.get_by_role("button", name="MP4 exportieren").click()
+    variant.select_option("en")
     expect(panel.locator("#video-status")).to_contain_text("Saved to", timeout=90000)
     assert 0 < mp4.stat().st_size <= 55_001
     check_mp4(mp4, 880)
@@ -126,8 +204,13 @@ def exercise(page, process, root, native_files, screenshot=None):
     if screenshot:
         page.screenshot(path=str(screenshot))
 
+    # Checking the delivery created a fresh preview for the already exported destination.
+    expect(page.locator("#rows")).to_contain_text("Output file exists")
     variant.select_option("de")
-    expect(page.locator("#language-status")).to_contain_text("next time you open the app")
+    expect(page.locator("#rows")).to_contain_text("Ziel belegt")
+    expect(page.locator("#rows .dest")).to_have_text("Bildexport.webp")
+    expect(page.locator("#output")).to_have_value(str(destination))
+    assert page.evaluate("window.testDocument === document")
     page.reload()
     expect(page.locator("html")).to_have_attribute("lang", "de")
     expect(page.get_by_role("combobox", name="Sprache")).to_have_value("de")

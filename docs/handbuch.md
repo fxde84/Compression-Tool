@@ -25,7 +25,9 @@ Beim Wechsel zwischen den Reitern bleiben Dateiauswahl, Einstellungen und geprü
 
 Unter **Darstellung** folgt **System** dem Windows-Farbschema, auch wenn du es bei laufender App änderst. Mit **Hell** oder **Dunkel** legst du die Darstellung selbst fest. Die App merkt sich deine Wahl. Über das **i** neben einer Einstellung kannst du eine Erklärung öffnen. Mit der Tastatur erreichst du das Symbol über Tab, öffnest es mit der Eingabetaste und schließt es mit Esc.
 
-Mit **Sprache / Language** wechselst du zwischen **Deutsch** und **English**. Die Auswahl wird gespeichert und gilt beim nächsten Start der App. So kannst du den aktuellen Auftrag vor dem Neustart fertigstellen.
+Beim ersten Start folgt die App der Anzeigesprache des Systems. Bei Deutsch, einschließlich regionaler Varianten wie Deutsch (Schweiz), erscheint die Oberfläche auf Deutsch. Für alle anderen Systemsprachen verwendet sie Englisch.
+
+Unter **Sprache / Language** kannst du **System**, **Deutsch** oder **English** wählen. Die Oberfläche wechselt sofort. Deine Dateien, Einstellungen und laufenden Exporte bleiben erhalten. Die App merkt sich deine Wahl für den nächsten Start.
 
 ### Bilder auswählen, prüfen und exportieren
 
