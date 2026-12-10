@@ -169,7 +169,7 @@ Die gründlichere Suche kostet Rechenzeit. Bei bis zu 2 MiB entpackter PNG-Filte
 
 ## Erster geprüfter Lauf
 
-Unter Windows x64 und Ubuntu x64 schrumpfte die bewusst unkomprimiert gespeicherte, synthetische RGBA-Referenz von 64.023.765 auf 73.384 Byte. Die 16 Millionen Pixel der Ausgabe stimmten mit denen der Quelle überein. Die SHA-256-Prüfsumme der Quelldatei blieb unverändert. Der unabhängige Test prüfte auch ICC, EXIF-Orientierung und Text. Die Ersparnis von 63.950.381 Byte gilt für dieses regelmäßige Testmuster. [Prüflauf beider Systeme](https://github.com/fxde84/Compression-Tool/actions/runs/46000362898)
+Unter Windows x64 und Ubuntu x64 schrumpfte die bewusst unkomprimiert gespeicherte, synthetische RGBA-Referenz von 64.023.765 auf 73.384 Byte. Die 16 Millionen Pixel der Ausgabe stimmten mit denen der Quelle überein. Die SHA-256-Prüfsumme der Quelldatei blieb unverändert. Der unabhängige Test prüfte auch ICC, EXIF-Orientierung und Text. Die Ersparnis von 63.950.381 Byte gilt für dieses regelmäßige Testmuster. [Prüflauf beider Systeme](https://github.com/fxde84/FX-Compress-and-Convert/actions/runs/46000362898)
 
 ## Bestehende JPEGs
 

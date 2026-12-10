@@ -14,6 +14,7 @@ import { bytes, compactBytes, mib, sizeDifferenceLabel, type SizeChange } from "
 import "./style.css";
 import "./media-settings.css";
 import { addAppHelp } from "./help";
+import { checkForUpdate } from "./updates";
 import { bindLanguage, diagnostic, initializeLanguage, localizedText, setLocalizedText, t, uiLocale } from "./i18n";
 
 initializeLanguage();
@@ -1381,3 +1382,4 @@ getCurrentWebview()
   .catch(showError);
 resetCompletionSelection();
 showTab("images");
+void checkForUpdate();

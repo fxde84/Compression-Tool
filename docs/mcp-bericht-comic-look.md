@@ -28,7 +28,7 @@ Ein eigener Regressionstest verwendete ein ZIP mit 1.352 Quellen und 13 belegten
 
 ## Versuch wiederholen
 
-Führe die beiden Befehle im Stammordner des Repositorys aus. Sie benötigen Python ab 3.11 mit Pillow. Ersetze die Beispielpfade durch die Pfade zu den beiden MCP-Servern, die du vergleichen möchtest. Die Messung erzeugt eigene Bilder und räumt ihre temporären Verzeichnisse nach dem Lauf auf. Der Linux- und Windows-Integrationstest verwendet zusätzlich das ZIP und prüft die Fehlerfälle. [Messskript](https://github.com/fxde84/Compression-Tool/blob/v0.1.0/tests/benchmarks/mcp_report_transport.py) · [Regressionstest](https://github.com/fxde84/Compression-Tool/blob/v0.1.0/tests/integration/mcp_large_report.py)
+Führe die beiden Befehle im Stammordner des Repositorys aus. Sie benötigen Python ab 3.11 mit Pillow. Ersetze die Beispielpfade durch die Pfade zu den beiden MCP-Servern, die du vergleichen möchtest. Die Messung erzeugt eigene Bilder und räumt ihre temporären Verzeichnisse nach dem Lauf auf. Der Linux- und Windows-Integrationstest verwendet zusätzlich das ZIP und prüft die Fehlerfälle. [Messskript](https://github.com/fxde84/FX-Compress-and-Convert/blob/v0.1.0/tests/benchmarks/mcp_report_transport.py) · [Regressionstest](https://github.com/fxde84/FX-Compress-and-Convert/blob/v0.1.0/tests/integration/mcp_large_report.py)
 
 ```powershell
 python tests/benchmarks/mcp_report_transport.py "D:/Vergleich/vorher/compression-mcp.exe" --json vorher.json

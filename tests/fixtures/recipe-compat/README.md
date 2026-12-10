@@ -4,10 +4,10 @@ In `referenz.json` steht für jedes Testfoto, welche Zielpfade frühere Windows-
 
 | Rezept | Herkunft und geprüfte Eigenschaften |
 | --- | --- |
-| `mehrgroessen.json` | Unveränderte Kopie des ursprünglichen Beispielrezepts. Vier Größen behalten Namen und Unterordner. [Build 298f142](https://github.com/fxde84/Compression-Tool/actions/runs/46182619915) |
-| `masse-uhr.json` | Namensmuster aus dem damaligen Referenztest. Zwei Varianten kombinieren sichtbare Originalmaße, Zielmaße, Dateiendung und Exportzeit. Eine dritte verwendet eine eigene Vorlage mit wörtlichen Klammern um später eingeführte Bausteine. [Build 298f142](https://github.com/fxde84/Compression-Tool/actions/runs/46182619915) |
-| `fotonamen.json` | Unveränderte Kopie des damaligen Fotorezepts. Es kombiniert Stapeltitel, Aufnahmedatum und Bildtitel. Beim zweiten Foto übernimmt es die laufende Nummer `002`. [Build fe462ef](https://github.com/fxde84/Compression-Tool/actions/runs/46190228083) |
-| `dateiangaben.json` | Die Quellordner werden beim Export weggelassen. Die Varianten landen in `Original` und `Web`. Die Namen prüfen unter anderem laufende Nummer, Dateidatum und Dateigröße. [Build 363ccf6](https://github.com/fxde84/Compression-Tool/actions/runs/46192602671) |
+| `mehrgroessen.json` | Unveränderte Kopie des ursprünglichen Beispielrezepts. Vier Größen behalten Namen und Unterordner. [Build 298f142](https://github.com/fxde84/FX-Compress-and-Convert/actions/runs/46182619915) |
+| `masse-uhr.json` | Namensmuster aus dem damaligen Referenztest. Zwei Varianten kombinieren sichtbare Originalmaße, Zielmaße, Dateiendung und Exportzeit. Eine dritte verwendet eine eigene Vorlage mit wörtlichen Klammern um später eingeführte Bausteine. [Build 298f142](https://github.com/fxde84/FX-Compress-and-Convert/actions/runs/46182619915) |
+| `fotonamen.json` | Unveränderte Kopie des damaligen Fotorezepts. Es kombiniert Stapeltitel, Aufnahmedatum und Bildtitel. Beim zweiten Foto übernimmt es die laufende Nummer `002`. [Build fe462ef](https://github.com/fxde84/FX-Compress-and-Convert/actions/runs/46190228083) |
+| `dateiangaben.json` | Die Quellordner werden beim Export weggelassen. Die Varianten landen in `Original` und `Web`. Die Namen prüfen unter anderem laufende Nummer, Dateidatum und Dateigröße. [Build 363ccf6](https://github.com/fxde84/FX-Compress-and-Convert/actions/runs/46192602671) |
 
 Der Fall `foto-mit-groesse` lädt `fotonamen.json` und speichert eine Kopie mit `{size_bytes}` vor dem Aufnahmedatum. Auch dafür liegen die tatsächlich exportierten Namen aus dem Build `363ccf6` vor.
 
