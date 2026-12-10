@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { setLocalizedText, t } from "./i18n";
 
-const latestRelease = "https://api.github.com/repos/fxde84/Compression-Tool/releases/latest";
+const latestRelease = "https://api.github.com/repos/fxde84/FX-Compress-and-Convert/releases/latest";
 
 export async function checkForUpdate() {
   let tag: string;

@@ -10,7 +10,7 @@ Die Windows-App führt dich von der Dateiauswahl über die Einstellungen bis zur
 
 ## Windows-Oberfläche starten
 
-Wähle unter [GitHub Releases](https://github.com/fxde84/Compression-Tool/releases) die passende Version für Windows x64.
+Wähle unter [GitHub Releases](https://github.com/fxde84/FX-Compress-and-Convert/releases) die passende Version für Windows x64.
 
 - **Setup für den eigenen PC.** Lade die Datei mit dem Namensende `Windows-x64-Setup.exe` herunter und führe sie aus. Danach findest du **FX Compress & Convert** im Startmenü deines Windows-Kontos. Über **Einstellungen → Apps** kannst du das Programm wieder entfernen. Deine Einstellungen, Protokolle und exportierten Dateien bleiben erhalten.
 - **Portables ZIP für einen Ordner oder USB-Stick.** Entpacke das ZIP vollständig in einen beschreibbaren Ordner und öffne dort `compression-desktop.exe`. Zum Mitnehmen beendest du die App und kopierst den ganzen Ordner. Er enthält auch die Einstellungen und Protokolle unter `Daten`.
@@ -386,4 +386,4 @@ Der Qualitätstest erzeugt RGBA-Referenzen mit 8 und 16 Bit pro Kanal und misst 
 
 ## Vollständigen Build manuell starten
 
-Öffne auf GitHub **Actions → Build und Abnahme → Run workflow**. Wähle den gewünschten Branch und bestätige den Start. Der Lauf baut und testet die Programme für Windows und Ubuntu, prüft die Windows-Oberfläche und stellt die Pakete zum Herunterladen bereit. Vor einem Push oder Pull Request kannst du die Kurztests lokal ausführen. [Manuellen Build öffnen](https://github.com/fxde84/Compression-Tool/actions/workflows/build-manuell.yml)
+Öffne auf GitHub **Actions → Build und Abnahme → Run workflow**. Wähle den gewünschten Branch und bestätige den Start. Der Lauf baut und testet die Programme für Windows und Ubuntu, prüft die Windows-Oberfläche und stellt die Pakete zum Herunterladen bereit. Vor einem Push oder Pull Request kannst du die Kurztests lokal ausführen. [Manuellen Build öffnen](https://github.com/fxde84/FX-Compress-and-Convert/actions/workflows/build-manuell.yml)

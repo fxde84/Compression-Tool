@@ -5,7 +5,7 @@ from pathlib import Path
 from playwright.sync_api import expect
 
 
-LATEST = "https://api.github.com/repos/fxde84/Compression-Tool/releases/latest"
+LATEST = "https://api.github.com/repos/fxde84/FX-Compress-and-Convert/releases/latest"
 
 
 def exercise(page):

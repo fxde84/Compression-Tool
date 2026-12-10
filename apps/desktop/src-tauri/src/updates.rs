@@ -15,7 +15,7 @@ pub(crate) fn open_release_page(app: tauri::AppHandle, tag: String) -> bool {
     // Only a SemVer tag for this repository can become part of a browser URL.
     newer_stable(&app.package_info().version, &tag).is_some()
         && crate::startup::open_web_page(&format!(
-            "https://github.com/fxde84/Compression-Tool/releases/tag/{tag}"
+            "https://github.com/fxde84/FX-Compress-and-Convert/releases/tag/{tag}"
         ))
 }
 
