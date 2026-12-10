@@ -36,7 +36,7 @@ function addDetail(item: HTMLElement, text: string | (() => string), error = fal
   return line;
 }
 const profileNotes: Record<string, string> = {
-  flac: "Speichert den Ton verlustfrei. Geeignet für PCM-Aufnahmen (z. B. WAV), FLAC und Apple Lossless (ALAC) mit ganzzahligen Abtastwerten bis 24 Bit.",
+  flac: "Speichert den Ton verlustfrei. Unterstützt PCM (z. B. WAV), FLAC und Apple Lossless (ALAC) mit ganzzahligen Abtastwerten bis 24 Bit.",
   mp3: "Für Mono und Stereo. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
   m4a: "Speichert AAC-Ton als M4A-Datei. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
   opus: "Speichert Opus-Ton mit 48 kHz. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",

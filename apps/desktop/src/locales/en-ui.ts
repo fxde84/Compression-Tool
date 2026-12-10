@@ -153,15 +153,14 @@ export const englishUi: Readonly<Record<string, string>> = {
   "Videoexport": "Video export",
   "Aufnahmen hinzufügen": "Add recordings",
   "Aufnahmen hier ablegen": "Drop recordings here",
-  "MP4- oder MKV-Dateien für den Export als MP4 oder WebM auswählen.":
-    "Select MP4 or MKV files to export as MP4 or WebM.",
+  "H.264-Aufnahmen im MP4- oder MKV-Format auswählen.": "Select H.264 recordings in MP4 or MKV format.",
   "Videoeinstellungen": "Video settings",
   "Wähle eine Aufnahme für die Videoeinstellungen.": "Select a recording to edit its video settings.",
   "Formatdetails": "Format details",
   "Tonspur": "Audio track",
   "Uploadlimit in MB": "Upload limit in MB",
-  "Das Limit gilt für die fertige Datei mit Bild und Ton. 1 MB entspricht 1.000.000 Byte. Der Export kann mehrere Versuche brauchen.":
-    "The limit applies to the finished file, including video and audio. 1 MB equals 1,000,000 bytes. Export may take several attempts.",
+  "Das Limit gilt für die gesamte Ausgabedatei. 1 MB entspricht 1.000.000 Byte. Der Export kann mehrere Versuche brauchen.":
+    "The limit applies to the entire output file. 1 MB equals 1,000,000 bytes. Export may take several attempts.",
   "MP4-Zieldatei": "MP4 output file",
   "Wählen …": "Browse…",
   "Für alle Aufnahmen": "For all recordings",
@@ -169,8 +168,8 @@ export const englishUi: Readonly<Record<string, string>> = {
   "Für alle übernehmen": "Apply to all",
   "Bitte ein positives Limit in MB mit höchstens sechs Nachkommastellen eingeben.":
     "Enter a positive limit in MB with up to six decimal places.",
-  "Das Limit gilt für jede einzelne Datei. 1 MB entspricht 1.000.000 Byte. Unter „Je Aufnahme“ kannst du es einzeln ändern.":
-    "The limit applies to each file. 1 MB equals 1,000,000 bytes. Use “Per recording” to set individual limits.",
+  "„Für alle übernehmen“ setzt das Limit für jede einzelne Datei. Unter „Je Aufnahme“ kannst du es einzeln ändern. 1 MB entspricht 1.000.000 Byte.":
+    "“Apply to all” sets the limit for each file. Use “Per recording” to set individual limits. 1 MB equals 1,000,000 bytes.",
   "Je Aufnahme": "Per recording",
   "Aufnahme auswählen": "Select recording",
   "Gemeinsamer Zielordner": "Shared destination folder",
