@@ -86,7 +86,7 @@ def appearance(page, sizes):
             top = image.convert("RGB").crop((2, 2, image.width - 2, 4))
         colors = set(top.get_flattened_data())
         if setting == "checker":
-            assert (255, 255, 255) in colors and (196, 204, 199) in colors, colors
+            assert (255, 255, 255) in colors and (192, 192, 192) in colors, colors
         else:
             assert colors == ({(255, 255, 255)} if setting == "light" else {(0, 0, 0)}), colors
 
