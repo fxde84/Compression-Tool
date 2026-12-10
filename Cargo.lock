@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "compression-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "bitstream-io",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "compression-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "compression-core",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "compression-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "compression-core",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "compression-tool"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "compression-core",

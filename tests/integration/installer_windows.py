@@ -6,6 +6,7 @@ dependencies. A pre-existing installation is never used for this test.
 import argparse
 import ctypes
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -28,6 +29,8 @@ from portable_windows import export_samples
 APP_ID = "de.fxde84.compressiontool"
 REG_PATH = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
 PRODUCT = "FX Compress & Convert"
+PROJECT = Path(__file__).resolve().parents[2]
+VERSION = json.loads((PROJECT / "apps/desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"]
 SILENT = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 
 
@@ -177,7 +180,7 @@ def main(setup, reference=None):
             install.rmdir()
             subprocess.run([setup, *SILENT, f"/DIR={install}"], check=True, timeout=200)
             info = registration()
-            assert info and info["DisplayName"] == PRODUCT and info["DisplayVersion"] == "0.1.0", info
+            assert info and info["DisplayName"] == PRODUCT and info["DisplayVersion"] == VERSION, info
             assert Path(info["InstallLocation"]).samefile(install)
             assert registration(winreg.HKEY_LOCAL_MACHINE) is None
             shortcut = shortcuts / (PRODUCT + ".lnk")
@@ -185,7 +188,7 @@ def main(setup, reference=None):
             assert shortcut.is_file(), (shortcut, list(shortcuts.glob("*")), info.get("Inno Setup: Icon Group"))
             assert exe.is_file() and not (install / "portable.flag").exists(), list(install.iterdir())
             assert (install / "installed.flag").is_file()
-            assert (install / "LICENSE").read_bytes() == (Path(__file__).resolve().parents[2] / "LICENSE").read_bytes()
+            assert (install / "LICENSE").read_bytes() == (PROJECT / "LICENSE").read_bytes()
             assert (install / "licenses/FFmpeg/Herkunft.txt").is_file()
             if reference is not None:
                 compare_bundled_files(install, reference)
