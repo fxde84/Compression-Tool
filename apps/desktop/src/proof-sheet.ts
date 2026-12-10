@@ -1,4 +1,4 @@
-import { diagnostic, t } from "./i18n";
+import { bindLanguage, diagnostic, setLocalizedText, t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import "./proof-sheet.css";
 
@@ -6,9 +6,9 @@ const pageSize = 12;
 // Keep at most one large raster on the sheet alongside the small exports.
 const largeImagePixels = 2_000_000;
 const statusNames = {
-  present: t("Vorhanden"), omitted: t("Bewusst ausgelassen"), missing: t("Datei fehlt"),
-  unreadable: t("Nicht lesbar"), changed: t("Datei verändert"), skipped: t("Beim Export übersprungen"),
-  error: t("Exportfehler"), cancelled: t("Export abgebrochen"),
+  present: "Vorhanden", omitted: "Bewusst ausgelassen", missing: "Datei fehlt",
+  unreadable: "Nicht lesbar", changed: "Datei verändert", skipped: "Beim Export übersprungen",
+  error: "Exportfehler", cancelled: "Export abgebrochen",
 };
 type ProofStatus = keyof typeof statusNames;
 interface ProofRow {
@@ -29,10 +29,11 @@ interface ProofJob {
   output: (index: number) => { pixels: number; compare?: () => void; reason?: string } | undefined;
 }
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, css: string, value?: string) {
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, css: string, value?: string | (() => string)) {
   const node = document.createElement(tag);
   node.className = css;
-  if (value) node.textContent = value;
+  if (typeof value === "function") setLocalizedText(node, value);
+  else if (value) node.textContent = value;
   return node;
 }
 function nativeSize(image: HTMLImageElement) {
@@ -99,7 +100,7 @@ export function createProofSheet() {
     card.dataset.index = String(row.index);
     card.dataset.status = row.status;
     const source = row.archive_member || current.sourceName(row.source);
-    const variant = row.label || t("Variante ") + (row.variant_index + 1);
+    const variant = () => row.label || t("Variante ") + (row.variant_index + 1);
     const heading = element("h3", "proof-variant", variant);
     const sourceLabel = element("p", "proof-source", source);
     sourceLabel.title = [row.source, row.archive_member].filter(Boolean).join("\n");
@@ -112,24 +113,24 @@ export function createProofSheet() {
       card.append(path);
     }
     const viewport = element("div", "proof-viewport");
-    const status = element("span", "proof-status", statusNames[row.status]);
-    const reason = element("p", "proof-reason", row.reason ? diagnostic(row.reason) : "");
+    const status = element("span", "proof-status", () => t(statusNames[row.status]));
+    const reason = element("p", "proof-reason", () => row.reason ? diagnostic(row.reason) : "");
     card.append(viewport, status, reason);
     grid.append(card);
     if (row.status !== "present" || row.report_index === null) return;
     const output = current.output(row.report_index);
     const large = !output || output.pixels > largeImagePixels;
     const mat = element("div", "proof-mat");
-    const compare = element("button", "proof-compare", output?.compare ? t("Bilder vergleichen") : t("Einzelansicht"));
+    const compare = element("button", "proof-compare", () => output?.compare ? t("Bilder vergleichen") : t("Einzelansicht"));
     compare.type = "button";
     if (output?.compare) {
       compare.setAttribute("aria-haspopup", "dialog");
       compare.setAttribute("aria-controls", "image-comparison");
     }
     compare.onclick = () => output?.compare ? output.compare() : detail(card);
-    if (output?.reason) reason.textContent = diagnostic(output.reason);
+    if (output?.reason) setLocalizedText(reason, () => diagnostic(output.reason));
     card.append(compare);
-    const loadButton = element("button", "proof-load", t("Bild in Originalgröße laden"));
+    const loadButton = element("button", "proof-load", () => t("Bild in Originalgröße laden"));
     loadButton.type = "button";
     let revision = 0;
     let url = "";
@@ -153,25 +154,26 @@ export function createProofSheet() {
       }
       const version = ++revision;
       const active = () => token === generation && revision === version;
-      const loading = element("span", "proof-loading", t("Bild wird geladen …"));
+      const loading = element("span", "proof-loading", () => t("Bild wird geladen …"));
       viewport.replaceChildren(loading);
       try {
         const data = await invoke<ArrayBuffer>("proof_image", { id: current.id, index: row.index });
         if (!active()) return;
         const image = element("img", "proof-image");
-        image.alt = source + " · " + variant;
+        bindLanguage(image, () => { image.alt = source + " · " + variant(); });
         url = URL.createObjectURL(new Blob([data]));
         urls.add(url);
         image.src = url;
         await image.decode();
         if (!active()) return;
         nativeSize(image);
-        status.textContent = statusNames.present + " · " + image.naturalWidth + " × " + image.naturalHeight + " px";
+        const dimensions = image.naturalWidth + " × " + image.naturalHeight + " px";
+        setLocalizedText(status, () => t(statusNames.present) + " · " + dimensions);
         image.onclick = compare.onclick;
         mat.replaceChildren(image);
         viewport.replaceChildren(mat);
         viewport.tabIndex = 0;
-        viewport.setAttribute("aria-label", t("Export in Originalgröße · ") + variant);
+        bindLanguage(viewport, () => { viewport.setAttribute("aria-label", t("Export in Originalgröße · ") + variant()); });
         compare.hidden = false;
       } catch (error) {
         if (!active()) return;
@@ -181,8 +183,8 @@ export function createProofSheet() {
         const state = (error as {status?: string} | null)?.status;
         const kind = state === "missing" || state === "changed" ? state : "unreadable";
         card.dataset.status = kind;
-        status.textContent = statusNames[kind];
-        reason.textContent = diagnostic(error);
+        setLocalizedText(status, () => t(statusNames[kind]));
+        setLocalizedText(reason, () => diagnostic(error));
       }
     }
     loadButton.onclick = () => void load();
@@ -197,7 +199,7 @@ export function createProofSheet() {
     offset = start;
     previous.disabled = next.disabled = true;
     grid.setAttribute("aria-busy", "true");
-    page.textContent = t("Seite wird geladen …");
+    setLocalizedText(page, () => t("Seite wird geladen …"));
     grid.scrollTop = 0;
     try {
       const result = await invoke<{
@@ -209,7 +211,9 @@ export function createProofSheet() {
       if (generation !== token) return;
       if (variant.options.length === 1) {
         for (const entry of result.variants) {
-          variant.add(new Option(entry.label || t("Variante ") + (entry.index + 1), String(entry.index)));
+          const option = new Option("", String(entry.index));
+          setLocalizedText(option, () => entry.label || t("Variante ") + (entry.index + 1));
+          variant.add(option);
         }
       }
       if (offset > 0 && offset >= result.total) {
@@ -219,15 +223,16 @@ export function createProofSheet() {
       previous.disabled = offset === 0;
       next.disabled = offset + pageSize >= result.total;
       if (!result.total) {
-        page.textContent = t("0 Varianten");
-        message.textContent = filter.value === "missing" ? t("Für diese Auswahl fehlen keine Dateien.")
+        setLocalizedText(page, () => t("0 Varianten"));
+        setLocalizedText(message, () => filter.value === "missing" ? t("Für diese Auswahl fehlen keine Dateien.")
           : filter.value === "omitted" ? t("Für diese Auswahl wurde keine Variante bewusst ausgelassen.")
-          : t("Für diese Auswahl gibt es keine Einträge.");
+          : t("Für diese Auswahl gibt es keine Einträge."));
         message.hidden = false;
         return;
       }
-      page.textContent = t("Seite ") + (1 + Math.floor(offset / pageSize)) + t(" von ") +
-        Math.max(1, Math.ceil(result.total / pageSize)) + " · " + result.total + (result.total === 1 ? t(" Variante") : t(" Varianten"));
+      const total = result.total;
+      setLocalizedText(page, () => t("Seite ") + (1 + Math.floor(offset / pageSize)) + t(" von ") +
+        Math.max(1, Math.ceil(total / pageSize)) + " · " + total + (total === 1 ? t(" Variante") : t(" Varianten")));
       for (const row of result.rows) {
         const load = render(row, current, token);
         if (load) await load();
@@ -235,7 +240,7 @@ export function createProofSheet() {
       }
     } catch (error) {
       if (generation !== token) return;
-      message.textContent = t("Prüfbogen konnte nicht geladen werden. ") + diagnostic(error);
+      setLocalizedText(message, () => t("Prüfbogen konnte nicht geladen werden. ") + diagnostic(error));
       message.classList.add("bad");
       message.hidden = false;
       page.textContent = "";

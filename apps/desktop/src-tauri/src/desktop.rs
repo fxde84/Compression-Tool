@@ -780,10 +780,17 @@ pub fn run(portable: Option<crate::startup::PortableData>) -> tauri::Result<()> 
                         Some(data) => builder.data_directory(data.profile),
                         None => builder,
                     };
-                    builder.build()
+                    let language = crate::startup::system_language();
+                    builder
+                        .initialization_script(format!("window.__FX_SYSTEM_LANGUAGE__ = '{language}';"))
+                        .build()
                 });
             if let Err(error) = window {
-                crate::startup::show_error(&format!("Das Programmfenster konnte nicht geöffnet werden.\n\nPrüfe die Microsoft Edge WebView2 Runtime und die Schreibrechte des Datenordners.\n\n{error}"));
+                let reason = crate::startup::system_text(
+                    "Das Programmfenster konnte nicht geöffnet werden.\n\nPrüfe die Microsoft Edge WebView2 Runtime und die Schreibrechte des Datenordners.",
+                    "The application window could not be opened.\n\nCheck the Microsoft Edge WebView2 Runtime and make sure you can write to the data folder.",
+                );
+                crate::startup::show_error(&format!("{reason}\n\n{error}"));
                 app.handle().exit(1);
             }
             Ok(())

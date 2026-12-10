@@ -1,9 +1,9 @@
-import { diagnostic, t, uiLocale } from "./i18n";
+import { diagnostic, setLocalizedText, t } from "./i18n";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { sep } from "@tauri-apps/api/path";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { additionalMediaPaths, mediaFolder } from "./media-paths";
-import { bytes, sizeDifferenceLabel } from "./file-size";
+import { bytes, formatNumber, sizeDifferenceLabel } from "./file-size";
 
 interface PreviewRow {
   destination: string;
@@ -26,21 +26,21 @@ interface ExportRow {
 }
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const number = new Intl.NumberFormat(uiLocale, { maximumFractionDigits: 2 });
 const filename = (path: string) => path.slice(mediaFolder(path).length);
-function addDetail(item: HTMLElement, text: string, error = false) {
+function addDetail(item: HTMLElement, text: string | (() => string), error = false) {
   const line = document.createElement("small");
-  line.textContent = error ? diagnostic(text) : text;
+  if (typeof text === "function") setLocalizedText(line, text);
+  else line.textContent = text;
   line.toggleAttribute("data-error", error);
   item.append(line);
   return line;
 }
 const profileNotes: Record<string, string> = {
-  flac: t("Speichert den Ton verlustfrei. Geeignet für PCM-Aufnahmen (z. B. WAV), FLAC und Apple Lossless (ALAC) mit ganzzahligen Abtastwerten bis 24 Bit."),
-  mp3: t("Für Mono und Stereo. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten."),
-  m4a: t("Speichert AAC-Ton als M4A-Datei. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten."),
-  opus: t("Speichert Opus-Ton mit 48 kHz. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten."),
-  wav: t("Speichert den Ton unkomprimiert als PCM. Eine WAV-Datei kann deshalb deutlich größer als die Quelle werden."),
+  flac: "Speichert den Ton verlustfrei. Geeignet für PCM-Aufnahmen (z. B. WAV), FLAC und Apple Lossless (ALAC) mit ganzzahligen Abtastwerten bis 24 Bit.",
+  mp3: "Für Mono und Stereo. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
+  m4a: "Speichert AAC-Ton als M4A-Datei. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
+  opus: "Speichert Opus-Ton mit 48 kHz. Eine niedrigere Bitrate spart Platz, kann aber hörbare Details kosten.",
+  wav: "Speichert den Ton unkomprimiert als PCM. Eine WAV-Datei kann deshalb deutlich größer als die Quelle werden.",
 };
 
 export function createAudioExport(onStateChange: () => void) {
@@ -63,10 +63,10 @@ export function createAudioExport(onStateChange: () => void) {
   let phase: "idle" | "browse" | "plan" | "run" = "idle";
   const lossy = () => ["mp3", "m4a", "opus"].includes(profile.value);
 
-  function message(text: string, error = false) {
-    status.textContent = error ? diagnostic(text) : text;
+  function message(text: () => string = () => "", error = false) {
+    setLocalizedText(status, text);
     status.toggleAttribute("data-error", error);
-    status.hidden = !text;
+    status.hidden = !status.textContent;
   }
   function controls() {
     settings.disabled = phase !== "idle";
@@ -76,7 +76,7 @@ export function createAudioExport(onStateChange: () => void) {
     cancel.hidden = phase !== "plan" && phase !== "run";
     status.classList.toggle("preview-loading", phase === "plan");
     byId("audio-progress").hidden = phase !== "run";
-    action.textContent = planId === undefined ? t("Export prüfen") : t("Export starten");
+    setLocalizedText(action, () => planId === undefined ? t("Export prüfen") : t("Export starten"));
     action.disabled = phase !== "idle" || excluded.size === paths.length || !profile.value || !destination.value.trim() ||
       (paths.length === 1 && !destination.value.toLowerCase().endsWith("." + profile.value));
     onStateChange();
@@ -108,7 +108,7 @@ export function createAudioExport(onStateChange: () => void) {
       outputItem.append(name.cloneNode(true));
       resultItems.append(outputItem);
       if (!include.checked) {
-        addDetail(outputItem, t("Ausgelassen"));
+        addDetail(outputItem, () => t("Ausgelassen"));
         return item;
       }
       const exportIndex = selectedIndex++;
@@ -116,24 +116,25 @@ export function createAudioExport(onStateChange: () => void) {
       if (!row) return item;
       if (row.source) {
         const source = row.source;
-        const rate = number.format(source.sample_rate) + " Hz";
-        addDetail(item, [source.codec.toUpperCase(), rate, source.channels === 1 ? "Mono" : source.channels + t(" Kanäle"),
-          number.format(source.duration_seconds) + " s", bytes(source.input_bytes)].join(" · "));
-        if (row.output_sample_rate && row.output_sample_rate !== source.sample_rate) {
-          addDetail(outputItem, t("Ausgabe mit ") + number.format(row.output_sample_rate) + " Hz");
+        addDetail(item, () => [source.codec.toUpperCase(), formatNumber(source.sample_rate) + " Hz", source.channels === 1 ? "Mono" : source.channels + t(" Kanäle"),
+          formatNumber(source.duration_seconds) + " s", bytes(source.input_bytes)].join(" · "));
+        const outputRate = row.output_sample_rate;
+        if (outputRate && outputRate !== source.sample_rate) {
+          addDetail(outputItem, () => t("Ausgabe mit ") + formatNumber(outputRate) + " Hz");
         }
       }
       addDetail(outputItem, row.destination);
       const result = exported.get(exportIndex);
       const report = result?.report;
       const error = row.error || result?.error;
-      if (error) addDetail(outputItem, error, true);
-      else if (row.destination_exists || report?.status === "skipped_existing") addDetail(outputItem, t("Übersprungen · Zieldatei existiert bereits."));
+      if (error) addDetail(outputItem, () => diagnostic(error), true);
+      else if (row.destination_exists || report?.status === "skipped_existing") addDetail(outputItem, () => t("Übersprungen · Zieldatei existiert bereits."));
       else if (report?.status === "written" && report.output_bytes !== null && report.saved_bytes !== null) {
-        const sizes = addDetail(outputItem, bytes(report.input_bytes) + " → " + bytes(report.output_bytes) + " · ");
+        const outputBytes = report.output_bytes;
+        const sizes = addDetail(outputItem, () => bytes(report.input_bytes) + " → " + bytes(outputBytes) + " · ");
         sizes.append(sizeDifferenceLabel({ delta_bytes: -report.saved_bytes, delta_percent: report.saved_percent }));
-      } else if (cancelled || report?.status === "cancelled") addDetail(outputItem, t("Abgebrochen"));
-      else addDetail(outputItem, t("Bereit zum Export"));
+      } else if (cancelled || report?.status === "cancelled") addDetail(outputItem, () => t("Abgebrochen"));
+      else addDetail(outputItem, () => t("Bereit zum Export"));
       return item;
     });
     list.replaceChildren(...items);
@@ -144,13 +145,13 @@ export function createAudioExport(onStateChange: () => void) {
     rows = [];
     byId("audio-bitrate-field").hidden = !lossy();
     byId("audio-format-details").hidden = !profile.value;
-    byId("audio-format").textContent = profile.value
-      ? profileNotes[profile.value] + t(" Tags, Cover und Kapitel werden ausgelassen.") : "";
+    setLocalizedText(byId("audio-format"), () => profile.value
+      ? t(profileNotes[profile.value]) + t(" Tags, Cover und Kapitel werden ausgelassen.") : "");
     renderRows();
     if (paths.length === 1 && profile.value && destination.value &&
         !destination.value.toLowerCase().endsWith("." + profile.value)) {
-      message(t("Für dieses Format muss die Zieldatei auf .") + profile.value + t(" enden."), true);
-    } else message("");
+      message(() => t("Für dieses Format muss die Zieldatei auf .") + profile.value + t(" enden."), true);
+    } else message();
     controls();
   }
   profile.onchange = () => {
@@ -172,14 +173,14 @@ export function createAudioExport(onStateChange: () => void) {
         destination.value = path;
         settingsChanged();
       }
-    } catch (error) { message(String(error), true); }
+    } catch (error) { message(() => diagnostic(error), true); }
     finally { phase = "idle"; controls(); }
   };
   cancel.onclick = async () => {
     cancel.disabled = true;
-    message(t("Verarbeitung wird abgebrochen …"));
+    message(() => t("Verarbeitung wird abgebrochen …"));
     try { await invoke("cancel"); }
-    catch (error) { message(String(error), true); cancel.disabled = false; }
+    catch (error) { message(() => diagnostic(error), true); cancel.disabled = false; }
   };
   action.onclick = async () => {
     if (action.disabled || phase !== "idle") return;
@@ -191,7 +192,7 @@ export function createAudioExport(onStateChange: () => void) {
     controls();
     try {
       if (id === undefined) {
-        message(t("Quellen und Ziele werden geprüft …"));
+        message(() => t("Quellen und Ziele werden geprüft …"));
         // The native single-file API expects a filename, including when only one batch row is checked.
         const target = paths.length > 1 && active.length === 1
           ? destination.value.replace(/[\\/]+$/, "") + sep() + filename(active[0]).replace(/\.[^.]+$/, "") + "." + profile.value
@@ -203,20 +204,20 @@ export function createAudioExport(onStateChange: () => void) {
         rows = preview.rows;
         renderRows();
         if (preview.ready) planId = preview.id;
-        message(t("{0} von {1} für den Export bereit.", preview.ready, active.length), preview.ready === 0);
+        message(() => t("{0} von {1} für den Export bereit.", preview.ready, active.length), preview.ready === 0);
       } else {
         const progress = new Channel<number>();
-        progress.onmessage = index => message(t("Wird exportiert · ") + filename(active[index]));
+        progress.onmessage = index => message(() => t("Wird exportiert · ") + filename(active[index]));
         const result = await invoke<{ rows: ExportRow[]; cancelled: boolean }>("export_audio", { id, progress });
         renderRows(result.rows, result.cancelled);
         const written = result.rows.filter(row => row.report?.status === "written").length;
         const skipped = rows.filter(row => row.destination_exists).length +
           result.rows.filter(row => row.report?.status === "skipped_existing").length;
         const errors = [...rows, ...result.rows].filter(row => row.error).length;
-        message([result.cancelled ? t("Abgebrochen") : "", written + t(" exportiert"),
+        message(() => [result.cancelled ? t("Abgebrochen") : "", written + t(" exportiert"),
           skipped ? skipped + t(" übersprungen") : "", errors ? errors + t(" fehlgeschlagen") : ""].filter(Boolean).join(" · "), errors > 0);
       }
-    } catch (error) { message(String(error), true); }
+    } catch (error) { message(() => diagnostic(error), true); }
     finally { phase = "idle"; controls(); }
   };
 
@@ -250,7 +251,7 @@ export function createAudioExport(onStateChange: () => void) {
       } else if (previousCount === 1) {
         destination.value = mediaFolder(destination.value);
       }
-      byId("audio-destination-label").textContent = single ? t("Zieldatei") : t("Zielordner");
+      setLocalizedText(byId("audio-destination-label"), () => single ? t("Zieldatei") : t("Zielordner"));
       panel.hidden = false;
       settingsChanged();
     },

@@ -1,4 +1,4 @@
-import { diagnostic, t } from "./i18n";
+import { diagnostic, localizedText, setLocalizedText, t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { bytes, sizeDifferenceLabel } from "./file-size";
 
@@ -33,7 +33,7 @@ function mimeType(bytes: ArrayBuffer) {
   if (header[0] === 0x89 && header[1] === 0x50) return "image/png";
   if (header[0] === 0xff && header[1] === 0xd8) return "image/jpeg";
   if (String.fromCharCode(...header.slice(8)) === "WEBP") return "image/webp";
-  throw new Error(t("Unbekanntes Bildformat für den Vergleich."));
+  throw new Error("Unbekanntes Bildformat für den Vergleich.");
 }
 
 // WebView2 applies EXIF when decoding. Resized originals can additionally
@@ -43,7 +43,7 @@ function showBitmap(image: HTMLCanvasElement, bitmap: ImageBitmap, orientation: 
   image.width = orientation >= 5 ? height : width;
   image.height = orientation >= 5 ? width : height;
   const context = image.getContext("2d");
-  if (!context) throw new Error(t("Die Bildfläche ist in diesem Fenster nicht verfügbar."));
+  if (!context) throw new Error("Die Bildfläche ist in diesem Fenster nicht verfügbar.");
   switch (orientation) {
     case 2: context.setTransform(-1, 0, 0, 1, width, 0); break;
     case 3: context.setTransform(-1, 0, 0, -1, width, height); break;
@@ -55,7 +55,7 @@ function showBitmap(image: HTMLCanvasElement, bitmap: ImageBitmap, orientation: 
   }
   context.drawImage(bitmap, 0, 0);
   context.resetTransform();
-  if (context.isContextLost()) throw new Error(t("Der Grafikspeicher reicht für diese Bildfläche nicht aus."));
+  if (context.isContextLost()) throw new Error("Der Grafikspeicher reicht für diese Bildfläche nicht aus.");
 }
 
 export function createImageComparison() {
@@ -77,9 +77,9 @@ export function createImageComparison() {
   function applyZoom() {
     const fit = zoom.value === "fit";
     images.toggleAttribute("data-fit", fit);
-    byId("compare-scale-note").textContent = fit
+    setLocalizedText(byId("compare-scale-note"), () => fit
       ? t("Jedes Bild wird vollständig angezeigt. Wähle 1:1, um beide Bilder im selben Maßstab zu prüfen.")
-      : t("Beide Bilder haben denselben Maßstab. Bei 1:1 entspricht ein Bildpixel einem Bildschirmpixel.");
+      : t("Beide Bilder haben denselben Maßstab. Bei 1:1 entspricht ein Bildpixel einem Bildschirmpixel."));
     for (const side of sides) {
       const image = canvas(side);
       if (!image.width || !image.height) continue;
@@ -119,10 +119,11 @@ export function createImageComparison() {
     void invoke("release_variant_preview", { ...trial }).catch(() => {});
     trial = undefined;
   }
-  function setStatus(state: "loading" | "measuring" | "loading-after" | "ready" | "closed" | "error" | "skipped", message = "") {
+  function setStatus(state: "loading" | "measuring" | "loading-after" | "ready" | "closed" | "error" | "skipped", message?: () => string) {
     status.dataset.state = state;
     status.classList.toggle("preview-loading", state === "loading" || state === "measuring" || state === "loading-after");
-    status.textContent = message;
+    if (message) setLocalizedText(status, message);
+    else status.textContent = "";
     status.hidden = !message;
   }
   function close() {
@@ -151,8 +152,8 @@ export function createImageComparison() {
     }
   }
 
-  function showOriginal(beforeBytes: number, pending: string) {
-    byId("compare-before-bytes").textContent = bytes(beforeBytes);
+  function showOriginal(beforeBytes: number, pending: () => string) {
+    setLocalizedText(byId("compare-before-bytes"), () => bytes(beforeBytes));
     setStatus("loading-after", pending);
     showImages();
   }
@@ -180,10 +181,12 @@ export function createImageComparison() {
 
   function showLimit(measured?: MeasuredLimit | null) {
     if (!measured) return;
-    const quality = measured.selected_quality != null
-      ? t("Gewählte Qualität ") + measured.selected_quality
-      : t("Kleinster Versuch ") + bytes(measured.smallest_bytes) + t(" bei Qualität ") + measured.smallest_quality;
-    limit.textContent = t("Dateigrößenlimit ") + bytes(measured.max_bytes) + " · " + quality;
+    setLocalizedText(limit, () => {
+      const quality = measured.selected_quality != null
+        ? t("Gewählte Qualität ") + measured.selected_quality
+        : t("Kleinster Versuch ") + bytes(measured.smallest_bytes) + t(" bei Qualität ") + measured.smallest_quality;
+      return t("Dateigrößenlimit ") + bytes(measured.max_bytes) + " · " + quality;
+    });
     limit.hidden = false;
   }
   async function open({ source, destination, member, orientation, inputBytes, outputBytes }: ComparisonTarget, selection: Selection) {
@@ -193,8 +196,9 @@ export function createImageComparison() {
     clearImages();
     if (preview !== wasPreview) zoom.value = preview ? "fit" : "1";
     wasPreview = preview;
-    byId("compare-title").textContent = preview ? t("Bildvorschau") : t("Vorher / Nachher");
-    byId("compare-after-label").textContent = preview ? t("Variante") : "Export";
+    setLocalizedText(byId("compare-title"), () => preview ? t("Bildvorschau") : t("Vorher / Nachher"));
+    const afterLabel = () => preview ? t("Variante") : "Export";
+    setLocalizedText(byId("compare-after-label"), afterLabel);
     for (const side of sides) {
       const path = side === "before" ? member ?? source : destination;
       const name = byId("compare-" + side + "-name");
@@ -202,13 +206,13 @@ export function createImageComparison() {
       name.title = side === "before" && member ? source + "\n" + member : path;
     }
     const variantName = byId("compare-after-name").textContent;
-    setStatus("loading", preview ? t("Variante „") + variantName + t("“ wird im Arbeitsspeicher erzeugt …")
+    setStatus("loading", () => preview ? t("Variante „") + variantName + t("“ wird im Arbeitsspeicher erzeugt …")
       : t("Bildvergleich für „") + variantName + t("“ wird geladen …"));
     if (!dialog.open) dialog.showModal();
     closeButton.focus();
     for (const pane of images.querySelectorAll(".compare-viewport")) sizeObserver.observe(pane);
     watchResolution();
-    let subject = t("Bildvorschau");
+    let subject = () => t("Bildvorschau");
     let measured: Extract<TrialResult, { status: "ready" }> | undefined;
     let unreadSides: readonly Side[] = sides;
     let after = 0;
@@ -227,13 +231,13 @@ export function createImageComparison() {
           const drawing = loadSide(selection, "before", current, orientation, samePixels ? sides : ["before"]).then(length => {
             if (current !== request || length === undefined) return;
             if (samePixels) {
-              byId("compare-before-bytes").textContent = bytes(beforeBytes);
+              setLocalizedText(byId("compare-before-bytes"), () => bytes(beforeBytes));
               if (cachedSize == null) {
-                setStatus("measuring", t("Die exakte PNG-Dateigröße wird berechnet …"));
+                setStatus("measuring", () => t("Die exakte PNG-Dateigröße wird berechnet …"));
               }
               showImages();
             } else {
-              showOriginal(beforeBytes, t("Die Ausgabevariante wird erzeugt …"));
+              showOriginal(beforeBytes, () => t("Die Ausgabevariante wird erzeugt …"));
             }
           });
           const measurement = cachedSize == null
@@ -244,9 +248,10 @@ export function createImageComparison() {
         }
         if (result.status === "skipped") {
           clearImages();
-          setStatus("skipped", result.byte_limit && result.byte_limit.selected_quality == null
+          const { byte_limit, reason } = result;
+          setStatus("skipped", () => byte_limit && byte_limit.selected_quality == null
             ? t("Der Export würde diese Variante überspringen, weil keine getestete Qualitätsstufe ins Limit passt.")
-            : diagnostic(result.reason));
+            : diagnostic(reason));
           showLimit(result.byte_limit);
           return;
         }
@@ -254,14 +259,14 @@ export function createImageComparison() {
         after = measured.after_bytes;
       }
       for (const side of unreadSides) {
-        const label = side === "before" ? "Original" : byId("compare-after-label").textContent;
-        subject = label + " „" + byId("compare-" + side + "-name").textContent + "“";
+        const name = byId("compare-" + side + "-name").textContent;
+        subject = () => (side === "before" ? "Original" : afterLabel()) + " „" + name + "“";
         const length = await loadSide(selection, side, current, side === "before" ? orientation : 1);
         if (current !== request || length === undefined) return;
         if (side === "after") {
           after = measured?.after_bytes ?? outputBytes ?? length;
         } else if (canvas(side).width * canvas(side).height * 4 > 128 * 1024 * 1024) {
-          showOriginal(measured?.before_bytes ?? inputBytes, t("Das Ausgabebild wird geladen …"));
+          showOriginal(measured?.before_bytes ?? inputBytes, () => t("Das Ausgabebild wird geladen …"));
         }
       }
     } catch (error) {
@@ -269,17 +274,17 @@ export function createImageComparison() {
       // A failed measurement can race a pending bitmap decode.
       request++;
       clearImages();
-      const detail = diagnostic(error);
-      setStatus("error", subject + t(" kann nicht angezeigt werden. ") + detail);
+      setStatus("error", () => subject() + t(" kann nicht angezeigt werden. ") +
+        (error instanceof Error ? t(error.message) : diagnostic(error)));
       return;
     } finally {
       releaseTrial(current);
     }
     // A PSD is drawn from a PNG of its composite. Show the original file size.
     const before = measured?.before_bytes ?? inputBytes;
-    byId("compare-before-bytes").textContent = bytes(before);
-    byId("compare-after-bytes").textContent = bytes(after);
-    difference.replaceChildren(after === before ? t("Gleiche Dateigröße")
+    setLocalizedText(byId("compare-before-bytes"), () => bytes(before));
+    setLocalizedText(byId("compare-after-bytes"), () => bytes(after));
+    difference.replaceChildren(after === before ? localizedText(() => t("Gleiche Dateigröße"))
       : sizeDifferenceLabel({ delta_bytes: after - before, delta_percent: before ? 100 * (after - before) / before : null }));
     showLimit(measured?.byte_limit);
     setStatus("ready");

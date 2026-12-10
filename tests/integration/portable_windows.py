@@ -56,6 +56,8 @@ def native_window_when_ready(process):
 
 
 def export_samples(page, pid, cwd, tools):
+    page.locator("#language").select_option("de")
+    expect(page.locator("html")).to_have_attribute("lang", "de")
     album = cwd / "Bildquellen"
     album.mkdir()
     image = album / "Bild.png"
@@ -169,11 +171,14 @@ def main(archive):
             env.pop(key, None)
         assert all(not shutil.which(name, path=env["PATH"]) for name in ("ffmpeg.exe", "ffprobe.exe"))
         missing = {**env, "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER": str(root / "Fehlende Laufzeit")}
-        native_message(exe, cwd, missing, "Microsoft Edge WebView2 Runtime", 7)  # IDNO
+        german = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x03ff == 7
+        runtime_hint = "Zum Start benötigt" if german else "needs the Microsoft Edge WebView2 Runtime to start"
+        native_message(exe, cwd, missing, runtime_hint, 7)  # IDNO
         data = exe.parent / "Daten"
         assert not data.exists()
         data.write_bytes(b"Already occupied")
-        native_message(exe, cwd, env, "Datenordner ist nicht beschreibbar", 1)  # IDOK
+        data_hint = "Datenordner ist nicht beschreibbar" if german else "data folder is not writable"
+        native_message(exe, cwd, env, data_hint, 1)  # IDOK
         assert data.read_bytes() == b"Already occupied"
         data.unlink()
         launch(exe, cwd, env, playwright, first=True)
