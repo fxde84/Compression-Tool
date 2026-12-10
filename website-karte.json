@@ -1,0 +1,61 @@
+{
+  "name": "FX Compress & Convert",
+  "kategorie": "streamer",
+  "kurz": "Verkleinere oder konvertiere Bilder, OBS-Aufnahmen und Audiodateien direkt auf deinem PC.",
+  "text": "Bereite Grafiken, OBS-Aufnahmen und Sprachdateien für deinen Stream oder Upload vor. Du kannst ganze Stapel umwandeln, Bilder vor dem Export vergleichen und für jede OBS-Aufnahme eine Tonspur und ein Uploadlimit wählen.",
+  "funktionen": [
+    "Verkleinere PNGs oder speichere das Gesamtbild einer Photoshop-Datei als WebP.",
+    "Gib ein Bild in mehreren Größen aus und vergleiche Original und Ergebnis.",
+    "Exportiere OBS-Aufnahmen als MP4 oder WebM, einzeln oder im Stapel.",
+    "Wähle pro OBS-Aufnahme die Tonspur und leg ein Uploadlimit in MB fest.",
+    "Wandle Audio in FLAC, MP3, M4A, Opus oder WAV um."
+  ],
+  "schritte": [
+    "Lade das Setup herunter und installiere die App. Alternativ entpacke das portable ZIP und öffne die App.",
+    "Zieh Bilder, OBS-Aufnahmen oder Audiodateien ins Fenster.",
+    "Wähle Format und Ziel, prüfe die Vorschau und starte den Export."
+  ],
+  "voraussetzungen": [
+    "Windows für 64-Bit-PCs (x64)",
+    "Microsoft Edge WebView2 Runtime"
+  ],
+  "faq": [
+    {
+      "frage": "Ist FX Compress & Convert kostenlos?",
+      "antwort": "Ja, du kannst die App kostenlos herunterladen und nutzen."
+    },
+    {
+      "frage": "Werden meine Dateien hochgeladen?",
+      "antwort": "Deine Medien bleiben auf deinem PC. Für den Update-Hinweis prüft die App GitHub auf eine neue Version."
+    },
+    {
+      "frage": "Was ist der Unterschied zwischen Setup und portablem ZIP?",
+      "antwort": "Mit dem Setup findest du die App im Startmenü. Das portable ZIP entpackst du und startest die App direkt aus dem Ordner."
+    }
+  ],
+  "downloads": [
+    {
+      "datei": "FX-Compress-Convert-*-Windows-x64-Setup.exe",
+      "name": "Setup für Windows",
+      "haupt": true
+    },
+    {
+      "datei": "FX-Compress-Convert-*-Windows-x64-portabel.zip",
+      "name": "Portables ZIP"
+    }
+  ],
+  "screenshots": [
+    {
+      "datei": "docs/screenshots/vergleich-dunkel.png",
+      "alt": "PNG-Original und WebP-Ausgabe nebeneinander mit ihren Dateigrößen"
+    },
+    {
+      "datei": "docs/screenshots/video-dunkel.png",
+      "alt": "OBS-Aufnahme als WebM mit ausgewählter Mikrofonspur und einem Uploadlimit"
+    },
+    {
+      "datei": "docs/screenshots/audio-dunkel.png",
+      "alt": "WAV-Aufnahme nach dem Export als MP3 mit der eingesparten Dateigröße"
+    }
+  ]
+}
