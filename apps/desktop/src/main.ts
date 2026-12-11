@@ -1,3 +1,4 @@
+import { editDescription, type PhotoEdit } from "./photo-edit";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -74,7 +75,7 @@ interface PlanRow {
   width: number;
   height: number;
   resize?: {
-    output_width: number; output_height: number; settings: { resampling: string };
+    output_width: number; output_height: number; settings: { resampling: string; photo_edit?: PhotoEdit };
     exif_orientation?: number; applied_orientation?: number;
     series_crop?: { x: number; y: number; width: number; height: number; padding: number; empty: boolean };
   };
@@ -870,6 +871,8 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
       }
       if (crop?.empty) names.append(part("small", () => t("Vollständig transparente Quelle · gleicher Serienrahmen"), "series-crop-empty"));
       if (p.resize) {
+        const edit = p.resize.settings.photo_edit;
+        if (edit) names.append(part("small", () => editDescription(edit), "photo-edit-plan"));
         const filter = resamplingFilters.get(p.resize.settings.resampling);
         if (filter) names.append(part("small", () => t("Skalierungsfilter · ") + t(filter), "resize-filter"));
       }

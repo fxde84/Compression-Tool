@@ -1,6 +1,7 @@
 import { bindLanguage, diagnostic, language, localizeFragment, onLanguageChange, t, uiLocale } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { bindPhotoEdit, editDescription, type PhotoEdit } from "./photo-edit";
 import { bindNameTokens } from "./name-tokens";
 import { addVariantHelp } from "./help";
 import { bindVariantConditions, sourceFormat, type VariantConditions } from "./variant-conditions";
@@ -23,10 +24,11 @@ export const resamplingFilters = new Map([
   ["lanczos3", "Detailbetont (Lanczos 3)"],
 ]);
 interface Size extends Partial<Record<Measure, number | null>> {
-  mode: Exclude<SizeMode, "original">;
+  mode: SizeMode;
   fit?: string;
 }
 interface Resize {
+  photo_edit?: PhotoEdit;
   size: Size;
   resampling?: string;
   allow_upscale?: boolean;
@@ -105,6 +107,11 @@ function variantSummary(variant: Variant, inheritedFormat: string) {
   }
   const limit = variant.max_bytes != null && Number.isFinite(variant.max_bytes)
     ? " · max. " + measure(variant.max_bytes) + t(" Byte") : "";
+  const edit = variant.resize?.photo_edit;
+  if (edit) {
+    const steps = editDescription(edit);
+    if (steps) description = size?.mode === "original" ? steps : steps + " → " + description;
+  }
   return description + " · " + (variant.format?.toUpperCase() || inheritedFormat) + limit;
 }
 
@@ -222,6 +229,11 @@ export function createRecipeEditor(
         }
         message = variantTitle(variant, i) + t(" · Mindestmaße müssen ganze Pixelwerte zwischen 1 und 4.294.967.295 sein.");
         break;
+      }
+      const rect = variant.resize?.photo_edit?.crop;
+      if (rect && Object.entries(rect).some(([key, n]) => !Number.isInteger(n) ||
+          n < (key === "x" || key === "y" ? 0 : 1) || n > (key === "x" || key === "y" ? 65534 : 65535))) {
+        message = t("Bitte Position und Größe des Ausschnitts in ganzen Pixeln eingeben.");
       }
       const size = variant.resize?.size;
       const mode = size?.mode ?? "original";
@@ -441,9 +453,24 @@ export function createRecipeEditor(
       quality.placeholder = limited ? "100" : jpeg && variant.resize ? t("1–100 erforderlich") : t("Ohne Qualitätswert");
     }
 
+    const syncPhotoEdit = bindPhotoEdit(section, edit => {
+      if (edit) {
+        variant.resize ??= { size: { mode: "original" } };
+        variant.resize.photo_edit = edit;
+      } else if (variant.resize) {
+        delete variant.resize.photo_edit;
+        if (variant.resize.size.mode === "original" && Object.keys(variant.resize).length === 1)
+          delete variant.resize;
+      }
+      syncQualityControls();
+      syncHint();
+      edited();
+    });
+
     function syncSizeFields() {
       const resize = variant.resize;
       const copying = !!variant.copy_original;
+      syncPhotoEdit(resize?.photo_edit, copying);
       field<HTMLFieldSetElement>("encoding").hidden = copying;
       action.value = copying ? "copy_original" : "process";
       format.value = variant.format ?? "";
@@ -470,9 +497,9 @@ export function createRecipeEditor(
       }
       fit.parentElement!.hidden = current !== "box";
       fit.value = resize?.size.fit ?? "contain";
-      filter.parentElement!.hidden = !resize;
+      filter.parentElement!.hidden = current === "original";
       filter.value = resize?.resampling ?? "smooth";
-      upscale.parentElement!.hidden = !resize;
+      upscale.parentElement!.hidden = current === "original";
       upscale.checked = resize?.allow_upscale ?? false;
       syncQualityControls();
       quality.value = variant.quality == null ? "" : String(variant.quality);
@@ -500,9 +527,9 @@ export function createRecipeEditor(
         notes.push(t("Für das Dateigrößenlimit komprimiert die App das Bild verlustbehaftet. Sie probiert verschiedene Qualitätsstufen aus und behält die Bildmaße bei."));
       else if (isJpeg(variant.format) && !resize)
         notes.push(t("Ohne Qualitätswert optimiert die App das vorhandene JPEG. Bei einer gewählten Qualität von 1 bis 100 kodiert sie es mit denselben Bildmaßen neu."));
-      if (variant.max_bytes == null && resize?.size.mode === "percent" && resize.size.percent === 100 && variant.quality != null)
+      if (variant.max_bytes == null && resize?.size.mode === "percent" && resize.size.percent === 100 && !resize.photo_edit && variant.quality != null)
         notes.push(t("Die gewählte Qualität kodiert das Bild in Originalmaßen neu."));
-      if (resize?.metadata && Object.keys(resize.metadata).length)
+      if (!resize?.photo_edit && resize?.metadata && Object.keys(resize.metadata).length)
         notes.push(t("„Originalgröße“ schaltet die Skalierungs- und Metadatenregeln aus. Mit 100 % bleiben sie aktiv."));
       const paused = pausedResize.get(variant);
       if (paused?.resize.metadata && Object.keys(paused.resize.metadata).length)
@@ -529,7 +556,9 @@ export function createRecipeEditor(
     mode.onchange = () => {
       const next = mode.value as SizeMode;
       if (next === "original") {
-        if (variant.resize) {
+        if (variant.resize?.photo_edit) {
+          variant.resize.size = { mode: "original" };
+        } else if (variant.resize) {
           const quality = qualityNeedsResize() ? variant.quality ?? undefined : undefined;
           pausedResize.set(variant, { resize: variant.resize, quality, format: variant.format });
           if (quality != null) delete variant.quality;

@@ -6,6 +6,7 @@
   "funktionen": [
     "Verkleinere PNGs oder speichere das Gesamtbild einer Photoshop-Datei als WebP.",
     "Gib ein Bild in mehreren Größen aus und vergleiche Original und Ergebnis.",
+    "Drehe Bilder und lege für jede Ausgabe einen eigenen Ausschnitt fest.",
     "Exportiere OBS-Aufnahmen als MP4 oder WebM, einzeln oder im Stapel.",
     "Wähle pro OBS-Aufnahme die Tonspur und leg ein Uploadlimit in MB fest.",
     "Wandle Audio in FLAC, MP3, M4A, Opus oder WAV um."

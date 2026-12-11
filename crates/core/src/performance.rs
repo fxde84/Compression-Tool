@@ -328,10 +328,17 @@ fn gif_planning_scratch(size: (u32, u32), settings: crate::ResizeSettings) -> u6
         .into_iter()
         .filter_map(|src| {
             let dest = settings.estimated_dimensions(src.0, src.1)?;
+            let edited = settings.photo_edit.dimensions(src).ok()?;
+            let edit_bytes = if settings.photo_edit.is_empty() {
+                0
+            } else {
+                pixels(src.0, src.1).saturating_mul(16)
+            };
             Some(
                 pixels(dest.0, dest.1)
                     .saturating_mul(32)
-                    .saturating_add(filter_scratch(src, dest, settings.resampling)),
+                    .saturating_add(edit_bytes)
+                    .saturating_add(filter_scratch(edited, dest, settings.resampling)),
             )
         })
         .max()
@@ -527,8 +534,15 @@ pub(crate) fn estimate_input_bytes(outputs: &[Plan]) -> u64 {
                 } else {
                     (plan.width, plan.height)
                 };
+                let Ok(edited_size) = resize.settings.photo_edit.dimensions(working_size) else {
+                    return u64::MAX;
+                };
+                if !resize.settings.photo_edit.is_empty() {
+                    weight = weight
+                        .saturating_add(pixels(working_size.0, working_size.1).saturating_mul(16));
+                }
                 weight = weight.saturating_add(filter_scratch(
-                    working_size,
+                    edited_size,
                     (w, h),
                     resize.settings.resampling,
                 ));

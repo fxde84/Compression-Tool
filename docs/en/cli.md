@@ -79,6 +79,8 @@ compression-tool plan --recipe examples/mehrgroessen.json --file "Photos/Lake.jp
 - Source originals are kept by default. Replacement requires one variant planned at the original path and all associated outputs to pass verification. Moving originals to the Recycle Bin or deleting them also requires verified outputs. ZIP inputs keep their originals.
 - Scaling supports width, height, percentage, short edge, long edge, and a box with a fit mode. The shared-crop feature applies one visible-content rectangle before generating all sizes. Metadata policies and format-specific restrictions are documented per output. [Format and metadata reference](../cli.md#formate-bei-größenänderungen)
 
+Each output can specify `resize.photo_edit` with a clockwise `rotation` of 0, 90, 180, or 270 degrees and an optional `crop` object containing `x`, `y`, `width`, and `height` in pixels. The default `order` is `rotate_then_crop`. Use `crop_then_rotate` for coordinates before rotation. Both operate after display orientation and any shared series crop and before resizing. Use `"size":{"mode":"original"}` to keep the edited dimensions. [JSON example](../cli.md#drehen-und-zuschneiden-pro-ausgabe)
+
 ## Reports, progress, and resources
 
 Commands return JSON on stdout. `--help` prints command help. Exit code `0` indicates a valid query, plan, or successful run. `1` indicates a failure, including an unmet video limit. `130` indicates cancellation. `--progress` writes JSON lines to stderr and keeps the final report on stdout. When you resume a saved plan, sources are verified and occupied destinations are skipped.

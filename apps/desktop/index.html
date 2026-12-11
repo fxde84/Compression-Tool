@@ -354,6 +354,26 @@
             </div>
             <details class="variant-options">
               <summary>Weitere Variantenoptionen</summary>
+              <fieldset class="editor-option-group variant-photo-edit">
+                <legend>Drehen und Zuschneiden</legend>
+                <div class="editor-fields">
+                  <label>Drehung im Uhrzeigersinn<select class="variant-rotation">
+                    <option value="0">0°</option><option value="90">90°</option>
+                    <option value="180">180°</option><option value="270">270°</option>
+                  </select></label>
+                  <label class="editor-check"><input class="variant-crop-enabled" type="checkbox" />Ausschnitt festlegen</label>
+                  <label>Reihenfolge<select class="variant-edit-order">
+                    <option value="rotate_then_crop">Erst drehen, dann zuschneiden</option>
+                    <option value="crop_then_rotate">Erst zuschneiden, dann drehen</option>
+                  </select></label>
+                </div>
+                <div class="editor-fields variant-crop-fields" hidden>
+                  <label>Links (px)<input class="variant-crop-x" type="number" min="0" max="65534" step="1" required /></label>
+                  <label>Oben (px)<input class="variant-crop-y" type="number" min="0" max="65534" step="1" required /></label>
+                  <label>Ausschnittbreite (px)<input class="variant-crop-width" type="number" min="1" max="65535" step="1" required /></label>
+                  <label>Ausschnitthöhe (px)<input class="variant-crop-height" type="number" min="1" max="65535" step="1" required /></label>
+                </div>
+              </fieldset>
               <fieldset class="editor-option-group variant-encoding">
                 <legend>Komprimierung und Skalierung</legend>
                 <div class="editor-fields">

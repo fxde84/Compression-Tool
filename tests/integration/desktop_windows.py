@@ -2294,6 +2294,7 @@ def main():
     parser.add_argument("--recipes-only", action="store_true", help="Check factory recipes, custom sizes, metadata and saved drafts.")
     parser.add_argument("--png-only", action="store_true", help="Only test PNG preset selection, recipe round trips and export.")
     parser.add_argument("--large-png-only", action="store_true", help="Run the opt-in large PNG preview and export check.")
+    parser.add_argument("--photo-edit-only", action="store_true", help="Test ordered rotate and crop edits.")
     parser.add_argument("--series-crop-only", action="store_true", help="Test shared series cropping for folder and ZIP.")
     parser.add_argument("--delivery-only", action="store_true", help="Only test delivery verification and selective repair.")
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
@@ -2369,6 +2370,10 @@ def main():
             if args.png_only:
                 pixel_exact_png(page, process, args.cli.resolve(), root / "PNG-Presets")
                 return
+            if args.photo_edit_only:
+                from desktop_photo_edit import exercise
+                exercise(page, process, args.cli.resolve(), root / "Fotoausschnitt", editor_dialog, preview)
+                return
             if args.series_crop_only:
                 from desktop_series_crop import exercise
                 exercise(page, process, args.cli.resolve(), root / "Serienzuschnitt", editor_dialog, preview)
@@ -2430,6 +2435,8 @@ def main():
             comparison.exercise(page, args.cli.resolve(), root / "Bildvergleich", choose=choose,
                                 drop_file=lambda path: native_files("windows_drop.ps1", process.pid, path))
             proof.exercise(page, args.cli.resolve(), root / "Prüfbogen", choose=choose, configure=configure)
+            from desktop_photo_edit import exercise as check_photo_edit
+            check_photo_edit(page, process, args.cli.resolve(), root / "Fotoausschnitt", editor_dialog, preview)
             from desktop_series_crop import exercise as check_series_crop
             check_series_crop(page, process, args.cli.resolve(), root / "Serienzuschnitt", editor_dialog, preview)
             from desktop_delivery import exercise as check_delivery

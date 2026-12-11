@@ -19,7 +19,7 @@ pub fn capabilities() -> Value {
             "jxl": {"bit_depths": [8,16], "lossless": true, "alpha_lossless": true, "icc": true, "exif": true, "xmp": true, "reversible_jpeg": true},
             "gif": {"animated": true, "animation_output_formats": ["gif"], "max_palette_entries": 256, "alpha": "binary", "delay_unit": "centiseconds", "repeat": "absent_infinite_or_finite", "icc": "rgb", "xmp": true, "lossy_quality": {"min": 0, "max": 100}},
             "heic": {"input_only": false, "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "bit_depths": [8], "single_primary_image": true, "sdr": true, "container_orientation": true, "icc": true, "exif": true, "xmp": true},
-            "output_formats": ["png", "jpeg", "webp", "tiff", "avif", "heic", "jxl", "gif"], "size_modes": ["percent", "width", "height", "box", "short_edge", "long_edge"],
+            "output_formats": ["png", "jpeg", "webp", "tiff", "avif", "heic", "jxl", "gif"], "size_modes": ["original", "percent", "width", "height", "box", "short_edge", "long_edge"],
             "png_16bit": {"source_color_types": ["Grayscale", "GrayscaleAlpha", "Rgb", "Rgba"], "output_formats": ["png", "tiff", "jxl"], "output_bit_depth": 16},
             "avif": {"output_only": true, "animated": false, "bit_depths": [8], "lossless_default": true, "lossy_quality": {"min": 0, "max": 100}, "alpha_lossless": true, "max_axis": 32768},
             "tiff": {"pages": 1, "bit_depths": [8, 16], "color": ["gray", "gray_alpha", "rgb", "rgba"], "alpha": "unassociated", "write_compression": "deflate", "orientation": true, "icc": true, "xmp": true, "exif_copy": false},
@@ -63,6 +63,11 @@ pub fn capabilities() -> Value {
         "transparency": ["opaque", "transparent"],
         "minimum_display_pixels": ["min_width", "min_height"],
         "omissions_field": "omitted_variants"
+    });
+    result["resize"]["photo_edit"] = json!({
+        "rotation": [0, 90, 180, 270], "clockwise": true, "crop": ["x", "y", "width", "height"],
+        "order": ["rotate_then_crop", "crop_then_rotate"], "units": "pixels",
+        "before_size": true, "after_display_orientation": true
     });
     result["recipe"]["series_crop"] = json!({
         "source_formats": ["png"], "same_display_dimensions": true,
