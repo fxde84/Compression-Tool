@@ -1,6 +1,7 @@
 """Exercise the three-column workspace at real Windows window sizes."""
 import ctypes
 from ctypes.wintypes import RECT
+import re
 import shutil
 
 from PIL import Image
@@ -34,6 +35,20 @@ def visible_control(control, *, allow_scroll=False):
     }"""), control
 
 
+def check_image_results(page):
+    for selector in ("#source-table", "#panel-images .result-body"):
+        pane = page.locator(selector)
+        assert pane.evaluate("el => el.scrollWidth <= el.clientWidth"), selector
+    assert page.locator("#count").evaluate("""count => {
+        const heading = count.parentElement.querySelector(".help-line").getBoundingClientRect();
+        const label = count.getBoundingClientRect();
+        return heading.bottom <= label.top || heading.right <= label.left;
+    }""")
+    first = page.locator("#rows tr").first
+    for selector in (".dest", ".output-dimensions", ".flag"):
+        expect(first.locator(selector)).to_be_visible()
+
+
 def exercise(page, process, window, root, check_columns, native_files=None, screenshot=None):
     root.mkdir()
     images = root / "Bilder"
@@ -51,8 +66,13 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
     options.click()
     expect(variant.locator(".variant-preset")).to_be_visible()
     options.click()
-    page.locator("#preview").click()
+    preview_button = page.locator("#preview")
+    primary = re.compile(r"\bprimary\b")
+    expect(preview_button).to_have_class(primary)
+    preview_button.click()
     expect(page.locator("#rows .dest")).to_have_count(24)
+    expect(preview_button).not_to_have_class(primary)
+    expect(page.locator("#run")).to_be_enabled()
 
     if native_files:
         page.locator("#tab-video").click()
@@ -125,6 +145,10 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
                         }
                         return false;
                     }""")
+                    check_image_results(page)
+                    visible_control(page.locator("#sort-size"), allow_scroll=True)
+                    visible_control(page.locator("#source-format"), allow_scroll=True)
+                    visible_control(page.locator('button[data-help="selection"]'))
                     details = page.locator("#performance-options")
                     details.locator("summary").click()
                     visible_control(page.locator("#ram-limit"), allow_scroll=True)
@@ -155,6 +179,19 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
         compact = dimensions(page)
         assert abs(compact[0] - 760) <= 2 and abs(compact[1] - 570) <= 2, compact
         check_tabs(compact=True)
+        page.locator("#tab-images").click()
+        page.locator("#run").click()
+        expect(page.locator("#summary")).to_contain_text("Export abgeschlossen", timeout=30000)
+        expect(page.locator("#rows .flag.ok")).to_have_count(24)
+        expect(page.locator("#rows .size-output")).to_have_count(24)
+        check_image_results(page)
+        totals = page.locator("#size-totals")
+        expect(totals.locator("#total-change")).to_be_hidden()
+        page.locator("#panel-images .result-body").evaluate("el => el.scrollTop = 0")
+        expect(page.locator("#rows .flag").first).to_be_in_viewport()
+        totals.locator("summary").click()
+        expect(totals.locator("#total-change")).to_be_visible()
+        expect(preview_button).to_have_class(primary)
         api.ShowWindow(window, 3)  # SW_MAXIMIZE
         assert api.IsZoomed(window)
         wait_for_resize()

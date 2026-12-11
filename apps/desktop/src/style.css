@@ -714,12 +714,9 @@ input::placeholder {
 .preview-button {
   width: 100%;
   margin-top: 9px;
-  color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
 }
-.preview-button:hover:enabled {
-  background: var(--accent-hover);
+.preview-button.primary {
+  padding: 8px 12px;
 }
 #completion-options, #performance-options, #editor-advanced {
   margin-top: 12px;
@@ -768,9 +765,16 @@ input::placeholder {
 }
 .result-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 12px;
   justify-content: space-between;
+}
+.result-head h2, #count {
+  overflow-wrap: anywhere;
+}
+#count:empty {
+  display: none;
 }
 .result-body {
   display: flex;
@@ -802,21 +806,38 @@ input::placeholder {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+#result-details {
+  border-bottom: 1px solid var(--rule);
+  background: var(--field);
+  padding: 8px 16px;
+}
+#result-details > summary,
+.row-technical-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+#result-details > summary {
+  font-weight: 600;
+}
 #base, #performance-preview {
   overflow-wrap: anywhere;
-  padding: 10px 20px;
-  background: var(--field);
-  border-bottom: 1px solid var(--rule);
+  margin-top: 6px;
+}
+.row-technical-details {
+  margin-top: 4px;
 }
 #size-totals {
   padding: 14px 20px;
   border-bottom: 1px solid var(--rule);
 }
-.size-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
+#size-totals > summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 620;
+}
+#size-totals > .help-line {
+  margin-top: 6px;
 }
 #size-count,
 .size-metrics dt {
@@ -914,33 +935,17 @@ th:first-child,
 td:first-child {
   padding-left: 20px;
 }
-#content .measure-heading {
-  width: 85px;
+#content .result-meta-heading {
+  width: 35%;
 }
-#content .status-heading {
-  width: 24%;
-}
-#content.reported table {
-  min-width: 560px;
-}
-#content.reported .status-heading {
-  width: 20%;
-}
-#size-column {
-  width: 30%;
-}
-#size-column span {
-  display: block;
-  margin-top: 2px;
-  font-weight: 450;
+.output-status {
+  margin-top: 4px;
 }
 .size-cell {
+  margin-top: 4px;
   font-size: 12px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
-}
-.size-flow span {
-  white-space: nowrap;
 }
 .size-change {
   margin-top: 2px;
@@ -973,8 +978,7 @@ td {
   padding: 9px 7px;
   overflow-wrap: anywhere;
 }
-#content td:nth-child(2) {
-  white-space: nowrap;
+.output-dimensions {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -1318,9 +1322,24 @@ progress {
   .card-heading, .result-head, .recipe-footer, .media-card-body, .results footer { padding-inline: 12px; }
   .recipe-scroll { padding-inline: 10px; }
   .results footer { flex-wrap: wrap; }
-  #source-list th button { font-size: 11px; }
+  .results .progress-info { flex: 1 1 100%; }
+  #run { margin-inline-start: auto; }
+  #content th, #content td { padding-inline: 5px; }
+  #source-list th, #source-list td { padding-inline: 4px; }
+  #source-list th:last-child { width: 32%; }
+  #source-list td:last-child { font-size: 11px; white-space: normal; }
+  #source-list th button { font-size: 11px; padding-inline: 2px; min-width: 0; }
+  .source-head > .help-line { width: 100%; }
+  .source-filter { flex: 1; min-width: 0; }
+  .source-filter select { flex: 1; width: 0; min-width: 0; padding-inline: 5px; font-size: 12px; }
+  #size-totals { padding: 10px 12px; }
+  .size-metrics { gap: 4px 12px; margin-top: 8px; }
   .batch-controls { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .batch-limit-all { flex-wrap: wrap; }
+}
+@media (max-width: 900px) {
+  .result-head > #count { flex-basis: 100%; }
+  .output-status .flag { font-size: 11px; }
 }
 @media (max-height: 680px) {
   .appbar { height: 44px; }

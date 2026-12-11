@@ -224,7 +224,7 @@ def check_preview(page, plan, base):
         expect(cells.nth(0).locator(".dest")).to_have_text(str(path.relative_to(base)))
         resize = row.get("resize")
         dims = (resize["output_width"], resize["output_height"]) if resize else (row["width"], row["height"])
-        expect(cells.nth(1)).to_have_text(f"{dims[0]} × {dims[1]}")
+        expect(cells.nth(1).locator(".output-dimensions")).to_have_text(f"{dims[0]} × {dims[1]}")
         assert not path.exists()
     return rows
 
@@ -2141,7 +2141,7 @@ def large_png(page, app, root):
     ram.fill("")
     page.locator("#preview").click()
     expect(page.locator("#run")).to_be_enabled(timeout=120000)
-    expect(page.locator("#rows tr td:nth-child(2)")).to_have_text(f"{WIDTH} × {HEIGHT}")
+    expect(page.locator("#rows .output-dimensions")).to_have_text(f"{WIDTH} × {HEIGHT}")
     # Hold the real measurement until both canvases show the verified source pixels.
     # This proves early display even on a fast test machine, without timing thresholds.
     page.evaluate("""() => {

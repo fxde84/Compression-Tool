@@ -77,7 +77,7 @@
           <section id="source-list" aria-label="Quelldateien" hidden>
             <fieldset id="source-settings" aria-label="Bildauswahl">
               <header class="source-head">
-                <label class="source-filter">Dateiformat
+                <label class="source-filter">Format
                   <select id="source-format">
                     <option value="">Alle Formate</option>
                     <option value="gif">GIF</option>
@@ -250,7 +250,7 @@
                 Standardziel ist „Export“ bei der Quelle.
               </p>
             </fieldset>
-            <button id="preview" class="preview-button" disabled>Vorschau erstellen</button>
+            <button id="preview" class="preview-button primary" disabled>Vorschau erstellen</button>
           </div>
         </section>
         <section class="card results" data-column="results" aria-labelledby="view-title">
@@ -259,8 +259,11 @@
             <span id="count"></span>
           </div>
           <div class="result-body">
-            <p id="base" hidden></p>
-            <p id="performance-preview" hidden></p>
+            <details id="result-details" hidden>
+              <summary>Auftragsdetails</summary>
+              <p id="base" hidden></p>
+              <p id="performance-preview" hidden></p>
+            </details>
             <p id="series-crop-preview" class="hint" hidden></p>
             <div id="size-estimate" hidden>
               <button type="button" id="estimate">Dateigröße schätzen</button>
@@ -273,17 +276,15 @@
               <p id="completion-status" role="status" hidden></p>
               <p id="report-location" hidden>Gespeicherter Abschlussbericht · <span id="report-path"></span></p>
             </div>
-            <section id="size-totals" aria-labelledby="size-title" hidden>
-              <div class="size-head">
-                <h3 id="size-title">Größenvergleich des Auftrags</h3>
-                <p id="size-count"></p>
-              </div>
+            <details id="size-totals" hidden>
+              <summary>Größenvergleich des Auftrags</summary>
+              <p id="size-count"></p>
               <dl class="size-metrics">
                 <div><dt>Eingangsgröße</dt><dd id="total-input"></dd></div>
                 <div><dt>Ausgangsgröße</dt><dd id="total-output"></dd></div>
                 <div><dt>Differenz</dt><dd id="total-change"></dd></div>
               </dl>
-            </section>
+            </details>
             <p id="preview-loading" class="preview-loading" role="status" hidden>Vorschau wird berechnet …</p>
             <div id="empty">
               <h3>Keine Vorschau erstellt</h3>
@@ -298,9 +299,7 @@
                 <thead>
                   <tr>
                     <th>Quelle / Zieldatei</th>
-                    <th class="measure-heading">Maße</th>
-                    <th id="size-column" hidden>Dateigröße<span>Eingang → Ausgabe</span></th>
-                    <th class="status-heading">Status</th>
+                    <th class="result-meta-heading">Maße / Status</th>
                   </tr>
                 </thead>
                 <tbody id="rows"></tbody>
