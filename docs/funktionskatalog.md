@@ -33,6 +33,8 @@ Die drei Vergleichsprogramme dienten am 27. November 2026 als Vorbilder für den
 
 [Caesium](https://saerasoft.com/caesium/) · [PNGGauntlet](https://pnggauntlet.com/) · [XnConvert](https://www.xnview.com/en/xnconvert/)
 
+Der Rezepteditor unterstützt je Ausgabevariante Drehungen um 90°, 180° oder 270°. Bilder lassen sich vor oder nach der Drehung auf ein frei angegebenes Pixelrechteck zuschneiden. Rezepteditor, Vorschau, CLI und MCP führen beide Schritte in der gewählten Reihenfolge vor der Skalierung aus. [Bedienung](handbuch.md#fotos-drehen-und-zuschneiden) · [Abnahmetest](../tests/integration/photo_edit.py)
+
 ## Unterstützte Bildformate
 
 Die CLI optimiert PNG, JPEG und verlustfrei kodiertes WebP in Originalgröße. JSON-Aufträge können mehrere explizit angegebene Quellen mit frei gewählten Zielgrößen, Formaten und Presets kombinieren. Der Integrationstest prüft einen Ordner mit Hoch- und Querformat, gemischte Formate und Einstellungen, Transparenz, Kollisionen und Teilfehler. Die Metadaten- und Farbtiefenunterstützung für Größenänderungen ist im CLI-Vertrag aufgeführt. [CLI-Funktionsumfang und Prüfverfahren](cli.md)

@@ -1,3 +1,6 @@
+mod photo_edit;
+pub use photo_edit::{CropRect, EditOrder, PhotoEdit};
+
 use crate::icc::IccProfile;
 use crate::{
     Candidate, Operation, Plan, Preset, Publication, Report, Source, Target, extension, jpeg_image,
@@ -43,6 +46,7 @@ impl Resampling {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Size {
+    Original,
     Percent {
         percent: f64,
     },
@@ -69,6 +73,7 @@ pub enum Size {
 impl Size {
     pub(crate) fn validate(self) -> Result<()> {
         match self {
+            Self::Original => (),
             Self::Percent { percent } => ensure!(
                 percent.is_finite() && percent > 0.0,
                 "Prozentwert muss größer als null sein"
@@ -95,6 +100,8 @@ pub struct ResizeSettings {
     pub resampling: Resampling,
     #[serde(default, skip_serializing_if = "MetadataSettings::is_default")]
     pub metadata: MetadataSettings,
+    #[serde(default, skip_serializing_if = "PhotoEdit::is_empty")]
+    pub photo_edit: PhotoEdit,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +250,7 @@ impl ResizeSettings {
             allow_upscale: false,
             resampling: Resampling::Nearest,
             metadata: MetadataSettings::default(),
+            photo_edit: PhotoEdit::default(),
         }
     }
 
@@ -284,6 +292,7 @@ impl ResizeSettings {
         profiled: bool,
     ) -> Result<Geometry> {
         self.size.validate()?;
+        let (width, height) = self.photo_edit.dimensions((width, height))?;
         let ratio_x = |target| f64::from(target) / f64::from(width);
         let ratio_y = |target| f64::from(target) / f64::from(height);
         let scale = |ratio: f64| {
@@ -303,6 +312,7 @@ impl ResizeSettings {
         let by_edge =
             |target: u32, original: u32| make(scale(f64::from(target) / f64::from(original)));
         let geometry = match self.size {
+            Size::Original => make((width, height)),
             Size::Percent { percent } => make(scale(percent / 100.0)),
             Size::Width { width: target } => by_edge(target, width),
             Size::Height { height: target } => by_edge(target, height),
@@ -607,7 +617,10 @@ impl ResizeSource {
                 pixels: canvas,
                 color: crop_color(self.image.color, frame.padding),
             };
-            if geometry.content == (width, height) && geometry.output == geometry.content {
+            if settings.photo_edit.is_empty()
+                && geometry.content == (width, height)
+                && geometry.output == geometry.content
+            {
                 return Ok(raster);
             }
             Some(raster)
@@ -618,7 +631,7 @@ impl ResizeSource {
             cropped.as_ref().unwrap_or(&self.image),
             self.pending_rotation(applied),
             geometry,
-            settings.resampling,
+            settings,
             self.icc.as_ref(),
             self.png.gamma,
         )
@@ -653,12 +666,14 @@ impl ResizeSource {
 
     fn original_gif(
         &self,
+        edit: PhotoEdit,
         geometry: &Geometry,
         applied: Option<u8>,
         quality: Option<u8>,
     ) -> Option<&crate::gif_image::Info> {
         self.gif.as_ref().filter(|_| {
             quality.is_none()
+                && edit.is_empty()
                 && self.raster_orientation == 1
                 && applied.unwrap_or(1) == 1
                 && geometry.output == geometry.content
@@ -683,7 +698,7 @@ impl ResizeSource {
                     raw,
                     applied.unwrap_or(self.raster_orientation),
                     geometry,
-                    settings.resampling,
+                    settings,
                     self.icc.as_ref(),
                     None,
                 )?;
@@ -798,7 +813,9 @@ impl ResizeSource {
             target.resolve(source, (width, height), geometry.output, &photo)?;
         let (metadata, conflicts) =
             self.output_metadata(settings.metadata, output_width, output_height)?;
-        if settings.resampling != Resampling::Nearest && geometry.content != working_size {
+        if settings.resampling != Resampling::Nearest
+            && geometry.content != settings.photo_edit.dimensions(working_size)?
+        {
             ensure!(
                 self.icc.as_ref().is_none_or(IccProfile::can_filter),
                 "ICC-Profil unterstützt die Rücktransformation für {} nicht. Nearest ist möglich",
@@ -850,7 +867,9 @@ impl ResizeSource {
                     .unwrap_or_default();
                 timing.check_budget(output_width, output_height)?;
                 let reserve = self.reserve_gif_transparency(&geometry);
-                if let Some(info) = self.original_gif(&geometry, applied_orientation, quality) {
+                if let Some(info) =
+                    self.original_gif(settings.photo_edit, &geometry, applied_orientation, quality)
+                {
                     crate::gif_image::visit(&source.bytes, info, false, |_| Ok(()))?;
                 } else {
                     self.visit_gif_frames(
@@ -1042,7 +1061,12 @@ impl ResizeSource {
             Operation::ResizeToGifLossless | Operation::ResizeToGifLossy => {
                 let icc = self.icc.as_ref().map(|p| p.bytes.as_slice());
                 let bytes = if self
-                    .original_gif(&geometry, resize.applied_orientation, plan.quality)
+                    .original_gif(
+                        resize.settings.photo_edit,
+                        &geometry,
+                        resize.applied_orientation,
+                        plan.quality,
+                    )
                     .is_some()
                 {
                     crate::gif_image::repack(&source.bytes, icc, &metadata)?
@@ -1139,10 +1163,11 @@ impl ResizeSource {
             Operation::ResizeToPngLossless => {
                 let image = render()?;
                 let mut png = self.png;
-                if self
+                if (self
                     .raster_orientation
                     .max(self.pending_rotation(resize.applied_orientation))
-                    >= 5
+                    >= 5)
+                    ^ matches!(resize.settings.photo_edit.rotation, 90 | 270)
                     && let Some(density) = &mut png.density
                 {
                     std::mem::swap(&mut density.xppu, &mut density.yppu);
@@ -1292,13 +1317,15 @@ fn resize_pixels(
     source: &Raster,
     rotation: u8,
     geometry: &Geometry,
-    resampling: Resampling,
+    settings: ResizeSettings,
     icc: Option<&IccProfile>,
     gamma: Option<png::ScaledFloat>,
 ) -> Result<Raster> {
     let (width, height) = geometry.output;
     let (content_width, content_height) = geometry.content;
-    let oriented = (rotation != 1).then(|| crate::exif::orient(&source.pixels, rotation));
+    let resampling = settings.resampling;
+    let mut oriented = (rotation != 1).then(|| crate::exif::orient(&source.pixels, rotation));
+    settings.photo_edit.apply(&source.pixels, &mut oriented)?;
     let input = oriented.as_ref().unwrap_or(&source.pixels);
     let pixel_type = input.pixel_type();
     let mut pixels = if (input.width(), input.height()) == geometry.content {

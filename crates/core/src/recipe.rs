@@ -113,6 +113,7 @@ impl Recipe {
         self.output_templates(Path::new(""))?;
         for (index, variant) in self.outputs.iter().enumerate() {
             if let Some(resize) = variant.resize {
+                resize.photo_edit.validate()?;
                 resize
                     .size
                     .validate()

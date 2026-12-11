@@ -49,6 +49,10 @@ Choose **New** to start a draft, **Open…** to edit a JSON recipe, or **Save as
 - **Use the source folder as the default destination** saves directly in that folder, next to the ZIP, or next to the first selected file. An explicit destination takes priority. **Skip outputs larger than the source** compares file sizes after encoding, with an override per variant.
 - **Keep** preserves originals. Replacement needs exactly one output at the original file path. Replacement, moving to the Recycle Bin, and permanent deletion require verified outputs for that source. ZIP sources use **Keep**.
 
+### Rotate and crop photos
+
+Under **More variant options → Rotate and crop**, choose a clockwise quarter turn or enable **Set crop rectangle**. Enter the left and top offsets and the width and height in pixels. The top-left pixel is (0, 0). **Rotate, then crop** uses coordinates in the rotated photo. **Crop, then rotate** uses the upright original, including camera orientation. The variant size applies afterwards. Create two variants to use different crops for a shop image and a banner. Preview the plan to see the order and dimensions, then open the image comparison for supported formats.
+
 ### Size limits and PNG optimization
 
 For JPEG or WebP, set **File size limit (bytes)** to a value such as `500000` for 500 kB. The app tries lossy quality levels at the selected dimensions. It saves the highest tested quality that fits. **Minimum quality** limits how far it can reduce quality. If all trials exceed the limit, the output is skipped and the smallest tested size is shown.

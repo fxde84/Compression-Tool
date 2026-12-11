@@ -18,6 +18,7 @@ const formattedDiagnostics: readonly [RegExp, string][] = [
   [/^Die Quelle ist (\d+) px hoch\. Mindesthöhe: (\d+) px\.$/, "The source is $1 px high. Minimum height: $2 px."],
   [/^Quellformat ([A-Z0-9]+)\. Erlaubt: ([A-Z0-9, ]+)\.$/, "Source format $1. Allowed: $2."],
   [/^Die Zieldatei benötigt die Endung (\.[a-z0-9]+)\.$/, "The output file must have the $1 extension."],
+  [/Ausschnitt liegt außerhalb des Bildes \((\d+) × (\d+) px\)/, "Crop rectangle is outside the image ($1 × $2 px)"],
   [/^FFmpeg-Encoder ([\w-]+) fehlt$/, "FFmpeg encoder $1 is missing"],
 ];
 

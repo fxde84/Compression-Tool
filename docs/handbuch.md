@@ -116,6 +116,14 @@ Für eine unveränderte Masterdatei in der Lieferung wähle in einer Variante **
 
 Wenn du mit einer anderen Vorlage weiterarbeitest, bleibt die vorherige ungespeicherte Fassung während der Sitzung unter **Weitere ungespeicherte Entwürfe** erreichbar. Für spätere Sitzungen verwende **Speichern unter …**. **Neuer Auftrag** leert die Bildauswahl.
 
+### Fotos drehen und zuschneiden
+
+Öffne im Reiter **Bilder** eine Ausgabevariante im Rezepteditor. Unter **Weitere Variantenoptionen → Drehen und Zuschneiden** wählst du eine Drehung im Uhrzeigersinn oder aktivierst **Ausschnitt festlegen**. Gib den Abstand von links und oben sowie Breite und Höhe in Pixeln ein. Links oben ist die Position (0, 0).
+
+Bei **Erst drehen, dann zuschneiden** beziehen sich die Koordinaten auf das gedrehte Foto. Bei **Erst zuschneiden, dann drehen** schneidest du im aufrecht angezeigten Original. Die Kameraausrichtung wird dabei berücksichtigt. Die Größenangabe der Variante gilt anschließend. **Originalgröße** übernimmt die Maße des bearbeiteten Ausschnitts. Bei einem Ausschnitt außerhalb eines Bildes meldet die Vorschau dessen verfügbare Maße.
+
+Für ein Shopbild und einen Banner lege zwei Varianten mit eigenen Ausschnitten und Zielpfaden an. **Vorschau erstellen** zeigt die gewählte Reihenfolge und die Zielmaße je Variante. Über **Bildvorschau** siehst du bei unterstützten Formaten das Original neben dem Export.
+
 ### Gemeinsamer Zuschnitt für Icon-Serien
 
 Wähle die zusammengehörigen PNG-Master einer Serie aus. Öffne **Weitere Rezeptoptionen**, aktiviere **Gemeinsamer Zuschnitt für Icon-Serien** und stelle den **Rand je Seite (Quellpixel)** ein. Die Vorschau zeigt den gemeinsamen Motivrahmen und markiert vollständig transparente Bilder. Ein Rand von 2 fügt links, rechts, oben und unten je zwei transparente Pixel hinzu. Jede Ausgabegröße entsteht aus diesem Rahmen. [Rezeptbeispiel](../examples/icon-serienzuschnitt.json) · [Rahmenberechnung und Grenzen](cli.md#gemeinsamer-zuschnitt-für-icon-serien)

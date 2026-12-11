@@ -55,8 +55,8 @@ pub use recipe::{
     plan_recipe_with_diagnostics, recipe_source_selection_key,
 };
 pub use resize::{
-    Compression, Fit, IccAction, MetadataOutput, MetadataSettings, Resampling, Resize,
-    ResizeResult, ResizeSettings, Size, XmpConflict,
+    Compression, CropRect, EditOrder, Fit, IccAction, MetadataOutput, MetadataSettings, PhotoEdit,
+    Resampling, Resize, ResizeResult, ResizeSettings, Size, XmpConflict,
 };
 
 use anyhow::{Context, Result, ensure};

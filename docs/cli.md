@@ -317,6 +317,16 @@ Das Muster `{name}_{created_date}_{size_auto}` ergibt für eine am 8. Juni 2024 
 
 Bei ZIPs zählt die Größe der entpackten Bilddatei. Für Datumsbausteine liest die CLI die NTFS- und Unix-Zeitfelder des jeweiligen Eintrags. Fehlt das verlangte Datum im Archiv oder im Dateisystem, nennt die Vorschau das betroffene Foto. Rezepte mit Größenangaben allein funktionieren auch ohne Zeitfelder. [Referenztest mit Ordner und ZIP](../tests/integration/file_recipe_cli.py) · [Zeitfelder im ZIP-Format](https://libzip.org/specifications/extrafld.txt)
 
+### Drehen und Zuschneiden pro Ausgabe
+
+Ein optionales `outputs[].resize.photo_edit` beschreibt die Bearbeitung vor der Skalierung. Der folgende Ausschnitt aus einer Rezeptvariante dreht um 90° im Uhrzeigersinn und übernimmt ein Rechteck von 640 × 400 Pixeln ab (80, 20) im gedrehten Bild.
+
+```json
+{"resize":{"size":{"mode":"original"},"photo_edit":{"rotation":90,"order":"rotate_then_crop","crop":{"x":80,"y":20,"width":640,"height":400}}}}
+```
+
+Erlaubte Drehungen sind 0, 90, 180 und 270 Grad. Ohne Drehangabe gilt 0. Ohne `crop` entfällt der Ausschnitt. Bei `crop_then_rotate` gelten die Koordinaten vor der Drehung, bei `rotate_then_crop` (Standard) danach. Die gespeicherte Bildausrichtung und ein aktivierter Serienzuschnitt gelten vor diesen Schritten. Der Plan prüft die Grenzen je Quelle. Die vorhandenen Format-, Qualitäts- und Metadatenregeln gelten auch hier. Ein MCP-Aufruf mit `plan_job` verwendet dieselben Rezeptfelder. [Pixel- und Schnittstellentest](../tests/integration/photo_edit.py)
+
 ### Gemeinsamer Zuschnitt für Icon-Serien
 
 Der optionale Rezeptschritt `"series_crop": {"padding": 2}` gilt für die ausgewählten, aufeinander ausgerichteten statischen PNG-Master eines Auftrags. Sie müssen in sichtbarer Ausrichtung dieselben Abmessungen haben. Die Planung bildet das kleinste Rechteck, das über alle ausgewählten Master hinweg jeden Pixel mit Alpha größer null enthält. Das gilt auch für Alpha 1 von 65.535 und für Transparenz in Paletten. Ein deckender Master belegt mit seiner gesamten Fläche den Rahmen.

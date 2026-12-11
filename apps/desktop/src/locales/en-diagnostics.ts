@@ -1,5 +1,6 @@
 // Keep technical payloads (for example file paths and OS errors) intact.
 export const englishDiagnostics: Readonly<Record<string, string>> = {
+  "Drehung muss 0, 90, 180 oder 270 Grad betragen": "Rotation must be 0, 90, 180, or 270 degrees",
   "Bitte im Explorer einzelne Dateien kopieren.": "Copy individual files in File Explorer.",
   "Ein Auftrag läuft bereits.": "A job is already running.",
   "Dieser Exportbericht ist nicht mehr für den Bildvergleich verfügbar.": "This export report is no longer available for image comparison.",
