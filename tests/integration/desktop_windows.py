@@ -1106,6 +1106,14 @@ def copy_original_and_variant_names(page, app, cli, root):
 
 
 def editor_output_options(page, app, cli, root):
+    def check_order_details(folder):
+        panel = page.locator("#result-details")
+        if panel.get_attribute("open") is None:
+            panel.locator("summary").click()
+        target = panel.locator("#base")
+        expect(target).to_be_visible()
+        assert Path(target.inner_text().removeprefix("Zielordner · ")) == folder
+
     root.mkdir()
     # A small photo produces a genuinely larger 160px variant. Only these private
     # fixture copies may be affected by the recipe's original action.
@@ -1140,7 +1148,7 @@ def editor_output_options(page, app, cli, root):
     write_json(default_recipe, {"schema_version": 1, "outputs": [{"format": "png"}]})
     default_dest = album / "Export"
     check_preview(page, invoke(cli, "plan", "--recipe", default_recipe, "--input", album, "--output", default_dest), default_dest)
-    assert Path(page.locator("#base").inner_text().split(" · ", 1)[1]) == default_dest
+    check_order_details(default_dest)
     settings_panel = page.locator("#performance-options")
     settings_panel.locator("summary").click()
     threads = page.locator("#thread-limit")
@@ -1150,6 +1158,7 @@ def editor_output_options(page, app, cli, root):
     expect(page.locator("#run")).to_be_disabled()
     expect(page.locator("#performance-preview")).to_be_hidden()
     preview(page)
+    check_order_details(default_dest)
     limits_view = page.locator("#performance-preview")
     expect(limits_view).to_contain_text("1 Bild gleichzeitig · Threadlimit 1 · RAM-Budget 256 MiB")
     restricted = invoke(cli, "plan", "--recipe", default_recipe, "--input", album, "--output", default_dest,
@@ -1199,7 +1208,7 @@ def editor_output_options(page, app, cli, root):
         plan = invoke(cli, "plan", *args, *([] if automatic else ["--output", base]))
         preview(page)
         rows = check_preview(page, plan, base)
-        assert Path(page.locator("#base").inner_text().split(" · ", 1)[1]) == base
+        check_order_details(base)
         rendered = page.locator("#rows tr")
         flags = [v.get("skip_if_larger", config["skip_if_larger"]) for v in config["outputs"]]
         assert [p.get("skip_if_larger", False) for p in rows] == flags
@@ -2362,6 +2371,7 @@ def main():
                 return
             if args.recipes_only:
                 recipe_editor(page, process, args.cli.resolve(), root / "Rezepteditor")
+                editor_output_options(page, process, args.cli.resolve(), root / "Ausgabeoptionen")
                 copyright_editor(page, process, args.cli.resolve(), root / "Copyright")
                 source_format_labels(page, root / "Quellformat")
                 edge_png_recipe(page, args.cli.resolve(), root / "Fotokanten")
