@@ -343,6 +343,7 @@ function controls() {
     !currentRecipeReady();
   button("delivery-check").disabled = button("preview").disabled;
   button("run").disabled = busy || !reviewed;
+  button("preview").classList.toggle("primary", !reviewed);
   button("estimate").disabled = busy || !reviewed;
   for (const trial of table.querySelectorAll<HTMLButtonElement>(".trial-open")) trial.disabled = busy || !reviewed;
   const imageJob = input("delivery-save").checked || selectedFiles.size || input("source").value || input("output").value ||
@@ -416,7 +417,8 @@ function resetView() {
   setLocalizedText(el("view-title"), () => t("Exportvorschau"));
   setLocalizedText(el("summary"), () => t("Vorschau ausstehend"));
   el("count").textContent = "";
-  for (const id of ["content", "actions", "base", "performance-preview", "series-crop-preview", "progress", "size-column", "size-totals", "completion-result"]) el(id).hidden = true;
+  for (const id of ["content", "actions", "result-details", "base", "performance-preview", "series-crop-preview", "progress", "size-totals", "completion-result"]) el(id).hidden = true;
+  el<HTMLDetailsElement>("result-details").open = false;
   el("delivery-saved").hidden = true;
   el("report-path").textContent = "";
   el("completion-status").textContent = "";
@@ -826,7 +828,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
   el("size-estimate").hidden = !hasOutputs;
   const base = view.plan.output_root;
   setLocalizedText(el("base"), () => t("Zielordner · ") + displayPath(base));
-  el("base").hidden = false;
+  el("result-details").hidden = el("base").hidden = false;
   const limits = view.plan.performance;
   const concurrency = limits.estimated_parallel_inputs;
   const performance = el("performance-preview");
@@ -861,7 +863,8 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
         const range = p.min_quality === p.quality ? String(p.quality) : p.min_quality + "–" + p.quality;
         names.append(part("small", () => "Limit " + bytes(p.max_bytes!) + t(" · Qualität ") + range, "byte-limit-plan"));
       }
-      if (p === first) names.append(part("small", () => t("Geschätzter RAM je Quelle · ") + mib(group.estimated_ram_bytes), "estimated-ram"));
+      const technicalDetails: HTMLElement[] = [];
+      if (p === first) technicalDetails.push(part("small", () => t("Geschätzter RAM je Quelle · ") + mib(group.estimated_ram_bytes), "estimated-ram"));
       const crop = p.resize?.series_crop;
       if (crop && cropInfo.hidden) {
         const width = crop.width + 2 * crop.padding, height = crop.height + 2 * crop.padding;
@@ -871,7 +874,7 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
       if (crop?.empty) names.append(part("small", () => t("Vollständig transparente Quelle · gleicher Serienrahmen"), "series-crop-empty"));
       if (p.resize) {
         const filter = resamplingFilters.get(p.resize.settings.resampling);
-        if (filter) names.append(part("small", () => t("Skalierungsfilter · ") + t(filter), "resize-filter"));
+        if (filter) technicalDetails.push(part("small", () => t("Skalierungsfilter · ") + t(filter), "resize-filter"));
       }
       showCopyright(names, p.copyright, "preview");
       const reason = view.visual_preview_reasons[index][outputIndex];
@@ -884,9 +887,15 @@ function showPlan(view: Preview, restrictedContainer: boolean) {
         bindLanguage(trial, () => { trial.title = t("Original, Variante und tatsächliche Dateigröße vor dem Export vergleichen"); });
         names.append(trial);
       }
-      tr.insertCell().textContent =
-        (p.resize?.output_width ?? p.width) + " × " + (p.resize?.output_height ?? p.height);
-      const status = tr.insertCell();
+      if (technicalDetails.length) {
+        const details = part("details", "", "row-technical-details");
+        details.append(part("summary", () => t("Technische Details")), ...technicalDetails);
+        names.append(details);
+      }
+      const meta = tr.insertCell();
+      const dimensions = (p.resize?.output_width ?? p.width) + " × " + (p.resize?.output_height ?? p.height);
+      const status = part("div", "", "output-status");
+      meta.append(part("div", dimensions, "output-dimensions"), status);
       if (group.original_action === "replace" && p.destination === p.source)
         flag(status, "Ersetzt Original", "warn");
       else if (p.destination_exists) flag(status, "Ziel belegt", "warn");
@@ -1029,16 +1038,18 @@ function variantChange(row: ResultRow) {
 }
 
 function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
-  const cell = tr.insertCell(2);
-  cell.className = "size-cell";
+  const sizes = part("div", "", "size-cell");
+  const names = tr.cells[0];
+  const technicalDetails = names.querySelector(".row-technical-details");
+  names.insertBefore(sizes, technicalDetails);
   const line = part("div", "", "size-flow");
   const original = part("span", () => bytes(row.plan.input_bytes), "size-input");
-  cell.append(line);
+  sizes.append(line);
   if (row.size_change && row.output_bytes != null) {
     line.append(original, " → ", part("span", () => bytes(row.output_bytes!), "size-output"));
     const changeLine = part("div", "", "size-change");
     changeLine.append(sizeDifferenceLabel(row.size_change));
-    cell.append(changeLine);
+    sizes.append(changeLine);
     const change = variantChange(row);
     if (change) tr.cells[0].append(part("div", () => variantChange(row), "variant-change"));
     if (row.png_output) {
@@ -1049,7 +1060,7 @@ function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
   } else {
     line.append(localizedText(() => t("Laut Plan ")), original);
     if (row.reason === "larger_than_original" && row.output_bytes != null) {
-      cell.append(part("div", () => t("Verworfen · ") + bytes(row.output_bytes!), "size-candidate"));
+      sizes.append(part("div", () => t("Verworfen · ") + bytes(row.output_bytes!), "size-candidate"));
     }
   }
   const search = row.byte_limit;
@@ -1057,9 +1068,15 @@ function showOutputSizes(tr: HTMLTableRowElement, row: ResultRow) {
     const outcome = () => search.selected_quality != null ? t("Gewählte Qualität ") + search.selected_quality
       : t("Kleinster Versuch ") + bytes(search.smallest_bytes) + t(" bei Qualität ") + search.smallest_quality;
     const attempts = () => search.tested === 1 ? t("1 Stufe geprüft") : search.tested + t(" Stufen geprüft");
-    cell.append(part("div", () => outcome() + " · " + attempts(), "byte-limit-result"));
+    sizes.append(part("div", () => outcome() + " · " + attempts(), "byte-limit-result"));
   }
 }
+
+const compactImageResults = window.matchMedia("(max-width: 900px), (max-height: 680px)");
+const sizeTotals = el<HTMLDetailsElement>("size-totals");
+compactImageResults.addEventListener("change", ({ matches }) => {
+  sizeTotals.open = !matches;
+});
 
 function showSizeTotals(totals: SizeTotals, written: number) {
   setLocalizedText(el("total-input"), () => bytes(totals.input_bytes));
@@ -1068,7 +1085,8 @@ function showSizeTotals(totals: SizeTotals, written: number) {
   setLocalizedText(el("size-count"), () => written
     ? (written === 1 ? t("1 geschriebene Ausgabe") : written + t(" geschriebene Ausgaben")) + t(" · jede Quelle einmal")
     : t("Keine Ausgabe geschrieben."));
-  el("size-totals").hidden = false;
+  sizeTotals.open = !compactImageResults.matches;
+  sizeTotals.hidden = false;
 }
 
 function showReport(report: Report, id: number, outputRoot: string) {
@@ -1081,14 +1099,13 @@ function showReport(report: Report, id: number, outputRoot: string) {
   setLocalizedText(performance, () => t("Höchstens {0} gleichzeitig verarbeitet · Höchste RAM-Reservierung {1}", activeImages(), mib(report.performance.peak_reserved_bytes)));
   bindLanguage(performance, () => performance.removeAttribute("title"));
   el("content").classList.add("reported");
-  el("size-column").hidden = false;
   let written = 0,
     skipped = 0,
     failed = 0,
     cancelled = 0;
   for (const [i, row] of report.outputs.entries()) {
     const tr = table.rows[i];
-    const cell = tr.cells[2];
+    const cell = tr.querySelector<HTMLElement>(".output-status")!;
     if (row.status === "skipped") {
       skipped++;
       flag(cell, "Übersprungen", "warn", row.reason ? () => t(reasons[row.reason!] ?? row.reason!) : undefined);
@@ -1209,14 +1226,14 @@ async function run() {
   progress.onmessage = (event) => {
     if (phase !== "export") return;
     const row = table.rows[event.index - 1];
-    if (row && event.status === "started") flag(row.cells[2], "In Arbeit");
+    if (row && event.status === "started") flag(row.querySelector<HTMLElement>(".output-status")!, "In Arbeit");
     else if (row) {
       const label: Record<string, string> = {
         error: "Fehler",
         skipped: "Übersprungen",
         staged: "Vorbereitet",
       };
-      flag(row.cells[2], label[event.status] ?? "Geschrieben");
+      flag(row.querySelector<HTMLElement>(".output-status")!, label[event.status] ?? "Geschrieben");
       meter.value = ++completed;
     }
     setLocalizedText(el("summary"), () => completed + t(" von ") + event.total + t(" Ausgaben abgeschlossen"));

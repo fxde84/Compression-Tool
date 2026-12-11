@@ -60,7 +60,7 @@ def exercise(page, app, cli, root, editor_dialog, preview):
         empty = page.locator(".series-crop-empty")
         expect(empty).to_have_count(1)
         expect(empty.locator("..")).to_contain_text("Leer.png")
-        expect(page.locator("#rows tr td:nth-child(2)")).to_have_text(["15 × 12"] * 3)
+        expect(page.locator("#rows .output-dimensions")).to_have_text(["15 × 12"] * 3)
         page.locator("#run").click()
         expect(page.locator("#summary")).to_contain_text("3 geschrieben", timeout=60000)
         reference = root / ("CLI-" + label)

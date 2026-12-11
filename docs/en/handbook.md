@@ -18,11 +18,11 @@ At launch, the app checks GitHub for a newer stable release. **Open download** o
 
 ## Images
 
-1. Open individual images, select a folder, or open a ZIP. A folder or ZIP replaces the previous selection. Tick the files you want and use **File format** to narrow the list. **All formats** restores the full list and its existing checkmarks. Click a column heading to sort it.
+1. Open individual images, select a folder, or open a ZIP. A folder or ZIP replaces the previous selection. Tick the files you want and use **Format** to narrow the list. **All formats** restores the full list and its existing checkmarks. Click a column heading to sort it.
 2. Select a recipe. **Optimize file size · Keep dimensions** starts with **Same as source** and **Original dimensions**. **Convert to WebP · Keep dimensions** produces lossless WebP. **Optimize PNG size losslessly** tries pixel-identical PNG encodings. **Export each image as two PNGs** caps the short edge of one output and the long edge of the other at 1200 px, without upscaling.
 3. Choose a destination or leave it blank for the default **Export** subfolder in the source folder or alongside a ZIP or the first selected file. A recipe can use the source folder directly instead.
 4. Choose **Create preview** to check output names, paths, dimensions, and conflicts. The preview also lists variants omitted by source conditions.
-5. Choose **Start export** to write the files. The size comparison counts each source once when it has a saved variant and sums every saved output. It shows the resulting savings or increase.
+5. Choose **Start export** to write the files. In a compact window, expand **Job size comparison** to see the totals. The comparison counts each source with a saved variant once and sums all saved outputs. It shows the resulting savings or increase.
 
 ### Photoshop PSD to WebP
 

@@ -36,7 +36,7 @@ Unter **Sprache / Language** kannst du **System**, **Deutsch** oder **English** 
 ### Bilder auswählen, prüfen und exportieren
 
 1. **Bilder hinzufügen.** Ziehe einzelne Bilder ins Fenster, füge sie mit Strg+V aus dem Explorer ein oder klicke auf **Dateien oder ZIP öffnen**. Für einen ganzen Ordner wähle **Ordner wählen**. Ein Ordner oder ein einzelnes ZIP ersetzt die bisherige Bildauswahl.
-2. **Auswahl eingrenzen.** Entferne die Häkchen bei Bildern, die du auslassen möchtest. Über **Dateiformat** kannst du z. B. nur PNGs anzeigen. Vorschau und Export verwenden die angehakten Bilder des angezeigten Formats. **Alle Formate** blendet die übrigen Bilder mit ihren bisherigen Häkchen wieder ein.
+2. **Auswahl eingrenzen.** Entferne die Häkchen bei Bildern, die du auslassen möchtest. Über **Format** kannst du z. B. nur PNGs anzeigen. Vorschau und Export verwenden die angehakten Bilder des angezeigten Formats. **Alle Formate** blendet die übrigen Bilder mit ihren bisherigen Häkchen wieder ein.
 3. **Rezept wählen.** Ein Rezept legt fest, welche Dateien entstehen. Wähle unter **Bildeinstellungen** eine Vorlage aus **Mitgelieferte Rezepte** oder lade mit **Öffnen …** ein eigenes JSON-Rezept. Wähle unten in der Mitte den Zielordner.
 4. **Vorschau erstellen.** Klicke auf **Vorschau erstellen**. Rechts siehst du die geplanten Dateinamen, Bildmaße und Aktionen an Originaldateien. Zeigen zwei Varianten auf dasselbe Ziel, ändere Namen oder Zielordner. Erstelle nach einer Änderung der Bildauswahl die Vorschau erneut.
 5. **Export starten.** Prüfe die Vorschau und klicke auf **Export starten**. Das Ergebnis nennt für jede geschriebene Variante die ursprüngliche und die fertige Dateigröße. Es zeigt auch übersprungene Dateien, Fehler und ausgeführte Aktionen an Originalen. Mit **Abbrechen** endet der Lauf nach der aktuellen Ausgabe.
@@ -52,7 +52,7 @@ Unter **Sprache / Language** kannst du **System**, **Deutsch** oder **English** 
 
 Das Seitenverhältnis bleibt erhalten. Kleinere Bilder werden nicht vergrößert.
 
-**Dateigrößen lesen.** Ein Klick auf **Dateiname**, **Pfad** oder **Größe** sortiert die Bildliste. Die Verarbeitungsreihenfolge bleibt dabei gleich. Bei ZIP-Dateien bezieht sich die Größenangabe auf das entpackte Bild. Für die Summe zählt jedes Original, von dem mindestens eine Ausgabe geschrieben wurde, einmal. Entstehen aus einem Original mit 1.000 Byte zwei Varianten mit je 600 Byte, ist jede Variante 40 % kleiner. Zusammen belegen sie 1.200 Byte und damit 20 % mehr als das Original.
+**Dateigrößen lesen.** Ein Klick auf **Dateiname**, **Pfad** oder **Größe** sortiert die Bildliste. Die Verarbeitungsreihenfolge bleibt dabei gleich. Bei ZIP-Dateien bezieht sich die Größenangabe auf das entpackte Bild. Klappe bei kleinem Fenster **Größenvergleich des Auftrags** auf, um die Summe zu sehen. Dafür zählt jedes Original, von dem mindestens eine Ausgabe geschrieben wurde, einmal. Entstehen aus einem Original mit 1.000 Byte zwei Varianten mit je 600 Byte, ist jede Variante 40 % kleiner. Zusammen belegen sie 1.200 Byte und damit 20 % mehr als das Original.
 
 **Dateigröße vorab schätzen.** Die App verarbeitet mit **Dateigröße schätzen** bis zu drei Quellen mit allen Varianten im Arbeitsspeicher. Bei höchstens drei Quellen ist die Summe gemessen. Größere gleichartige Stapel werden anhand der Stichprobe hochgerechnet. Bei gemischten Formaten oder bedingten Ausgaben siehst du die gemessene Stichprobe.
 
