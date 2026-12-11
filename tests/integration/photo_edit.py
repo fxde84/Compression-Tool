@@ -3,11 +3,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-import png
 from PIL import Image, ImageOps, ImageSequence
 
 from mcp_client import McpClient
-from mcp_jobs import finished
 from resize_cli import invoke, write_json
 
 RECT = {"x": 1, "y": 2, "width": 4, "height": 3}
@@ -30,6 +28,10 @@ def output(folder, degrees, crop=None, order="rotate_then_crop", size=None):
 
 
 def run(cli, server, root):
+    # The standalone Windows window test imports only the Pillow fixture above.
+    import png
+    from mcp_jobs import finished
+
     album = root / "Album"
     album.mkdir()
     original = motif()
