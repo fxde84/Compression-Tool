@@ -3,7 +3,7 @@ mod recipe_command;
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
     JobPlan, JobReport, PerformanceOptions, Plan, Preset, plan_job, plan_job_cancellable,
-    prepare_with_quality, reopen, run, run_job_with_output_digests, with_performance,
+    prepare_with_quality, reopen, run_cancellable, run_job_with_output_digests, with_performance,
 };
 use compression_core::{audio, video};
 use serde::Deserialize;
@@ -14,7 +14,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|fast_rgba|adaptive|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|fast_rgba|adaptive|thorough|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit --recipe, --job oder --plan erlauben [--threads N] [--ram-mib M]. Ohne Angaben gelten automatische Obergrenzen.\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nPSD-Gesamtbilder (RGB8) lassen sich als WebP ausgeben.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
+const USAGE: &str = "compression-tool capabilities\ncompression-tool plan QUELLE ZIEL [--preset fast|fast_rgba|adaptive|thorough|webp_max_lossless|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool run QUELLE ZIEL [--preset fast|fast_rgba|adaptive|thorough|webp_max_lossless|smallest_pixel_exact|smallest_pixel_exact_rgba] [--webp-lossy QUALITÄT|--avif-lossy QUALITÄT|--heic-lossy QUALITÄT|--gif-lossy QUALITÄT|--jpeg-quality QUALITÄT]\ncompression-tool plan --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER]\ncompression-tool run --recipe REZEPT.json (--input ORDNER_ODER_ZIP [--include-source SCHLÜSSEL]... | --file BILD [--file BILD ...]) [--output ZIELORDNER] [--progress]\ncompression-tool plan --job AUFTRAG.json\ncompression-tool run --job AUFTRAG.json [--progress]\ncompression-tool run --plan PLAN.json [--progress bei Stapelplänen]\nStapel mit --recipe, --job oder --plan erlauben [--threads N] [--ram-mib M]. Ohne Angaben gelten automatische Obergrenzen.\nStapel mit Strg+C abbrechen. --progress meldet Ausgaben als JSON-Zeilen auf stderr.\nPSD-Gesamtbilder (RGB8) lassen sich als WebP ausgeben.\nAufträge können je Quelle mehrere Größen als PNG, JPEG, WebP, TIFF, AVIF, HEIC, JPEG XL oder GIF ausgeben. Verlustfrei ist Standard. WebP-, AVIF-, HEIC- und GIF-Qualität: 0 bis 100.";
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -27,6 +27,16 @@ enum SavedPlan {
 }
 
 static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+fn run_single(job: compression_core::Prepared) -> Result<Value> {
+    if job.plan().preset == Preset::WebpMaxLossless {
+        handle_interrupt()?;
+    }
+    match run_cancellable(job, &CANCELLED)? {
+        Some(report) => Ok(serde_json::to_value(report)?),
+        None => Ok(json!({"schema_version": 1, "status": "cancelled"})),
+    }
+}
 
 fn handle_interrupt() -> Result<()> {
     ctrlc::set_handler(|| CANCELLED.store(true, Ordering::Relaxed))
@@ -176,7 +186,7 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
                         !explicit_limits,
                         "--threads und --ram-mib erfordern einen Stapelplan"
                     );
-                    Ok(serde_json::to_value(run(reopen(plan)?)?)?)
+                    run_single(reopen(plan)?)
                 }
                 SavedPlan::Batch(plan) => {
                     handle_interrupt()?;
@@ -219,6 +229,7 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
                             Some("fast_rgba") => Preset::FastRgba,
                             Some("adaptive") => Preset::Adaptive,
                             Some("thorough") => Preset::Thorough,
+                            Some("webp_max_lossless") => Preset::WebpMaxLossless,
                             Some("smallest_pixel_exact") => Preset::SmallestPixelExact,
                             Some("smallest_pixel_exact_rgba") => Preset::SmallestPixelExactRgba,
                             _ => bail!(USAGE),
@@ -288,7 +299,7 @@ fn dispatch_command(args: &[OsString], explicit_limits: bool) -> Result<Value> {
             if cmd == "plan" {
                 Ok(serde_json::to_value(job.plan())?)
             } else {
-                Ok(serde_json::to_value(run(job)?)?)
+                run_single(job)
             }
         }
         _ => bail!(USAGE),

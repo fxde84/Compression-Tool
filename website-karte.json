@@ -5,6 +5,7 @@
   "text": "Bereite Grafiken, OBS-Aufnahmen und Sprachdateien für deinen Stream oder Upload vor. Du kannst ganze Stapel umwandeln, Bilder vor dem Export vergleichen und für jede OBS-Aufnahme eine Tonspur und ein Uploadlimit wählen.",
   "funktionen": [
     "Verkleinere PNGs oder speichere das Gesamtbild einer Photoshop-Datei als WebP.",
+    "Vergleiche per JSON-Rezept zwei verlustfreie WebP-Einstellungen und behalte die kleinere geprüfte Datei.",
     "Gib ein Bild in mehreren Größen aus und vergleiche Original und Ergebnis.",
     "Drehe Bilder und lege für jede Ausgabe einen eigenen Ausschnitt fest.",
     "Exportiere OBS-Aufnahmen als MP4 oder WebM, einzeln oder im Stapel.",

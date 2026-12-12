@@ -1,3 +1,7 @@
+mod max_lossless;
+pub(crate) use max_lossless::{SETTINGS, select};
+pub use max_lossless::{WebpAttempt, WebpSelection, WebpSettings};
+
 use crate::{Candidate, Metadata, Preset, png_image::MAX_BYTES};
 use anyhow::{Context, Result, bail, ensure};
 use webp::{BitstreamFeatures, Encoder, WebPConfig};
@@ -300,24 +304,42 @@ pub fn encode(
     if original_size.is_some() && quality.is_none() && image.source_is_vp8 {
         return Ok(Candidate::Original("existing_lossy_bitstream"));
     }
+    let settings = if preset == Preset::Fast {
+        WebpSettings {
+            method: 1,
+            effort: 75,
+        }
+    } else {
+        max_lossless::THOROUGH
+    };
+    let bytes = encode_bytes(image, settings, quality)?;
+    if quality.is_none() && original_size.is_some_and(|size| bytes.len() >= size) {
+        return Ok(Candidate::Original("no_savings"));
+    }
+    verify(image, &bytes, quality)?;
+    Ok(if quality.is_some() || original_size.is_none() {
+        Candidate::Encoded(bytes)
+    } else {
+        Candidate::Smaller(bytes)
+    })
+}
+
+fn encode_bytes(image: &Image, settings: WebpSettings, quality: Option<u8>) -> Result<Vec<u8>> {
     let mut config = WebPConfig::new().map_err(|_| anyhow::anyhow!("WebP-Konfiguration fehlt"))?;
     config.lossless = i32::from(quality.is_none());
     config.exact = 1;
-    config.quality = f32::from(quality.unwrap_or(75));
-    config.method = match preset {
-        Preset::Fast => 1,
-        _ => 6,
-    };
+    config.quality = f32::from(quality.unwrap_or(settings.effort));
+    config.method = i32::from(settings.method);
     config.alpha_quality = 100;
     let encoder = Encoder::from_rgba(&image.pixels, image.width, image.height);
     let encoded = encoder
         .encode_advanced(&config)
         .map_err(|e| anyhow::anyhow!("WebP-Kodierung fehlgeschlagen: {e:?}"))?;
-    let bytes = with_metadata(&encoded, image)?;
-    if quality.is_none() && original_size.is_some_and(|size| bytes.len() >= size) {
-        return Ok(Candidate::Original("no_savings"));
-    }
-    let check = read(&bytes)?;
+    with_metadata(&encoded, image)
+}
+
+fn verify(image: &Image, bytes: &[u8], quality: Option<u8>) -> Result<()> {
+    let check = read(bytes)?;
     ensure!(
         check.width == image.width
             && check.height == image.height
@@ -339,9 +361,5 @@ pub fn encode(
             "WebP-Prüfung von Modus oder Alpha fehlgeschlagen"
         );
     }
-    Ok(if quality.is_some() || original_size.is_none() {
-        Candidate::Encoded(bytes)
-    } else {
-        Candidate::Smaller(bytes)
-    })
+    Ok(())
 }

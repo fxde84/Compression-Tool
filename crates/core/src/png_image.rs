@@ -599,6 +599,7 @@ pub fn optimize(
     let level = match preset {
         Preset::Fast | Preset::FastRgba => 1,
         Preset::Thorough => 4,
+        Preset::WebpMaxLossless => anyhow::bail!("WebP-Preset für PNG nicht zulässig"),
         Preset::Adaptive => return adaptive::optimize(source_bytes, reference),
         Preset::SmallestPixelExact | Preset::SmallestPixelExactRgba => {
             return strict::smallest(

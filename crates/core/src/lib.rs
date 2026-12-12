@@ -37,6 +37,7 @@ mod resize;
 mod tiff_image;
 pub mod video;
 mod webp_image;
+pub use webp_image::{WebpAttempt, WebpSelection, WebpSettings};
 mod xmp;
 
 pub use xmp::report::{
@@ -69,6 +70,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use tempfile::NamedTempFile;
 
 /// The portable Windows package keeps its tools and user data next to the executable.
@@ -122,6 +124,7 @@ pub enum Preset {
     Thorough,
     SmallestPixelExact,
     SmallestPixelExactRgba,
+    WebpMaxLossless,
 }
 
 impl Preset {
@@ -139,7 +142,31 @@ impl Preset {
         matches!(self, Self::FastRgba | Self::SmallestPixelExactRgba)
     }
 
+    fn validate_webp(
+        self,
+        format: Option<&str>,
+        quality: Option<u8>,
+        limit: Option<u64>,
+    ) -> Result<()> {
+        ensure!(
+            self != Self::WebpMaxLossless
+                || (format.is_none_or(|ext| ext == "webp") && quality.is_none() && limit.is_none()),
+            "Maximal verlustfrei erfordert WebP ohne verlustbehaftete Qualität oder Dateigrößenlimit"
+        );
+        Ok(())
+    }
+
     fn validate_output(self, operation: Operation, rgba: bool) -> Result<()> {
+        ensure!(
+            self != Self::WebpMaxLossless
+                || matches!(
+                    operation,
+                    Operation::OptimizeWebpLossless
+                        | Operation::ConvertPngToWebpLossless
+                        | Operation::ResizeToWebpLossless
+                ),
+            "Maximal verlustfrei erfordert eine verlustfreie WebP-Ausgabe"
+        );
         ensure!(
             !self.is_png_only()
                 || matches!(
@@ -421,6 +448,7 @@ fn prepare_original(
         "Dateigrößenlimit benötigt eine geplante JPEG- oder WebP-Neukodierung"
     );
     let destination = target.path;
+    preset.validate_webp(Some(&extension(destination)), quality, target.max_bytes)?;
     if let Some(settings) = ResizeSettings::for_conversion(&source.bytes, destination, quality) {
         let image = resize::ResizeSource::read(source)?;
         let plan = image.prepare(source, target, preset, quality, settings)?;
@@ -593,6 +621,7 @@ fn prepare_original(
     let copyright = target.plan_copyright(source)?;
     let (reference, operation) = if copyright.is_some()
         && !preset.is_png_only()
+        && preset != Preset::WebpMaxLossless
         && matches!(
             operation,
             Operation::OptimizeJpegLossless
@@ -758,6 +787,8 @@ pub struct Report {
     pub compression: Option<resize::Compression>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub byte_limit: Option<ByteLimitReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webp_selection: Option<WebpSelection>,
 }
 
 fn skipped(plan: Plan) -> Report {
@@ -777,16 +808,25 @@ fn skipped(plan: Plan) -> Report {
         resize_result: None,
         compression: None,
         byte_limit: None,
+        webp_selection: None,
     }
 }
 
 pub fn run(job: Prepared) -> Result<Report> {
+    run_cancellable(job, &AtomicBool::new(false))?.context("Bildexport abgebrochen")
+}
+
+/// A cancelled comparison returns no report and publishes no file.
+pub fn run_cancellable(job: Prepared, cancelled: &AtomicBool) -> Result<Option<Report>> {
     let Prepared {
         plan,
         source,
         reference,
     } = job;
-    run_original(&source, plan, reference, Publication::Normal)
+    match run_original(&source, plan, reference, Publication::Normal, cancelled) {
+        Err(err) if err.is::<media::Cancelled>() => Ok(None),
+        result => result.map(Some),
+    }
 }
 
 enum Publication<'a> {
@@ -832,11 +872,13 @@ fn run_original(
     plan: Plan,
     reference: Reference,
     mut publication: Publication,
+    cancelled: &AtomicBool,
 ) -> Result<Report> {
     if publication.should_skip(&plan)? {
         return Ok(skipped(plan));
     }
     let source_bytes = &source.bytes;
+    let mut webp_selection = None;
     let candidate = match reference {
         Reference::CopyOriginal => Candidate::Original("sha256_verified"),
         Reference::MetadataOnly => Candidate::Original("copyright_verified"),
@@ -844,9 +886,15 @@ fn run_original(
             Candidate::Encoded(jxl_image::archive(source_bytes, plan.preset)?)
         }
         Reference::RestoredJpeg(bytes) => Candidate::Encoded(bytes),
-        Reference::Resize(image) => return image.run(source, plan, publication),
+        Reference::Resize(image) => return image.run(source, plan, publication, cancelled),
         Reference::Png(image) => png_image::optimize(source_bytes, &image, plan.preset)?,
         Reference::Jpeg(image) => jpeg_image::optimize(source_bytes, &image, plan.preset)?,
+        Reference::Webp(image) if plan.preset == Preset::WebpMaxLossless => {
+            let (candidate, selection) =
+                webp_image::select(&image, &plan, source_bytes, cancelled)?;
+            webp_selection = Some(selection);
+            candidate
+        }
         Reference::Webp(image) => webp_image::encode(
             &image,
             plan.preset,
@@ -861,7 +909,7 @@ fn run_original(
     let (bytes, status, reason) = match &candidate {
         Candidate::Smaller(bytes) => (bytes, "optimized", "smaller_verified"),
         Candidate::Original(_)
-            if plan.preset.is_png_only()
+            if (plan.preset.is_png_only() || webp_selection.is_some())
                 && plan
                     .copyright
                     .as_ref()
@@ -902,9 +950,18 @@ fn run_original(
     } else {
         None
     };
-    let bytes = plan.apply_copyright(bytes)?;
+    let bytes = if webp_selection
+        .as_ref()
+        .is_some_and(|s| s.selected.is_some())
+    {
+        // Both candidate sizes already include the requested copyright.
+        std::borrow::Cow::Borrowed(bytes.as_slice())
+    } else {
+        plan.apply_copyright(bytes)?
+    };
     let png_output = PngOutput::from_verified(plan.preset, &bytes)?;
-    if let Some(report) = publish_or_skip(&plan, &bytes, &mut publication)? {
+    if let Some(mut report) = publish_or_skip(&plan, &bytes, &mut publication)? {
+        report.webp_selection = webp_selection;
         return Ok(report);
     }
     Ok(Report {
@@ -930,6 +987,7 @@ fn run_original(
         resize_result: None,
         compression: None,
         byte_limit: None,
+        webp_selection,
         plan,
     })
 }

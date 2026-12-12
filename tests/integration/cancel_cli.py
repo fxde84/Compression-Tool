@@ -61,6 +61,30 @@ def check(binary, root, mode):
         assert result.tobytes() == samples
 
 
+def check_webp_cancel(binary, root):
+    source = root / "detail.png"
+    pixels = random.Random(16).randbytes(768 * 768 * 4)
+    Image.frombytes("RGBA", (768, 768), pixels).save(source, compress_level=0)
+    spec = root / "comparison.json"
+    dest = root / "result.webp"
+    write_json(spec, job((source.name, [{"destination": dest.name, "preset": "webp_max_lossless"}])))
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    with subprocess.Popen([binary, "run", "--job", spec, "--progress"], creationflags=flags,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8") as child:
+        try:
+            assert json.loads(child.stderr.readline())["status"] == "started"
+            child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            stdout, _ = child.communicate(timeout=60)
+        finally:
+            if child.poll() is None:
+                child.kill()
+    report = json.loads(stdout)
+    assert child.returncode == 130 and report["status"] == "cancelled"
+    assert report["outputs"][0]["status"] == "cancelled" and not dest.exists()
+    with Image.open(source) as image:
+        assert image.tobytes() == pixels
+
+
 def main():
     binary = Path(sys.argv[1]).resolve()
     if os.name == "nt" and "--console" not in sys.argv:
@@ -79,6 +103,8 @@ def main():
             check(binary, Path(temp), mode)
     with tempfile.TemporaryDirectory() as temp:
         check_parallel(binary, Path(temp))
+    with tempfile.TemporaryDirectory() as temp:
+        check_webp_cancel(binary, Path(temp))
     print("Stapelabbruch, Fortschrittskanal und Wiederaufnahme mit beiden Startwegen geprüft.")
     return 0
 

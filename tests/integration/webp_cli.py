@@ -1,4 +1,4 @@
-"""Exercises both WebP modes through the CLI and reads the results with Pillow."""
+"""Exercises WebP modes through the CLI and reads the results with Pillow."""
 
 import json
 import struct
@@ -11,12 +11,37 @@ from PIL import Image, ImageCms, PngImagePlugin
 from png_cli import invoke
 
 
+MAX = "webp_max_lossless"
+SETTINGS = [{"method": 6, "effort": 75}, {"method": 1, "effort": 100}]
+
+
+def check_selection(report, path):
+    selection = report["webp_selection"]
+    assert report["verified"] and report["output_bytes"] == path.stat().st_size
+    assert selection["attempts"] == len(selection["candidates"]) == 2
+    sizes = [c["output_bytes"] for c in selection["candidates"]]
+    for request, actual in zip(SETTINGS, selection["candidates"], strict=True):
+        assert request.items() <= actual.items()
+    if selection["selected"] is None:
+        assert selection["reason"] == "no_savings" and path.stat().st_size <= min(sizes)
+    else:
+        assert selection["selected"] == SETTINGS[sizes.index(min(sizes))]
+        assert path.stat().st_size == min(sizes)
+        assert selection["reason"] == ("tie_prefer_thorough" if sizes[0] == sizes[1] else "smallest_verified")
+    baseline = sizes[0]
+    if report["plan"]["operation"] == "optimize_webp_lossless":
+        baseline = min(baseline, report["plan"]["input_bytes"])
+    assert selection["saved_vs_thorough_bytes"] == baseline - path.stat().st_size
+    return sizes
+
+
 def check(binary, folder):
     caps = invoke(binary, "capabilities")
     assert caps["webp"]["lossless_exact"] and "convert_png_to_webp_lossless" in caps["operations"]
+    assert MAX in caps["presets"] and caps["webp"][MAX]["candidates"] == SETTINGS
     size = (97, 61)
     raster = bytes(v for y in range(size[1]) for x in range(size[0]) for v in
-                   ((x * 17 + y) % 256, (x + 3 * y) % 256, (x ^ y) % 256, (0, 75, 162, 255)[x % 4]))
+                   ((x * 17 + y) % 256, (x + 3 * y) % 256, (x ^ y) % 256, (0, 1, 162, 255)[x % 4]))
     image = Image.frombytes("RGBA", size, raster)
     icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
     exif = Image.Exif()
@@ -42,6 +67,7 @@ def check(binary, folder):
 
     for name, options, lossless in [
         ("exact", ["--preset", "thorough"], True),
+        ("maximum", ["--preset", MAX], True),
         ("quality", ["--webp-lossy", "54", "--preset", "fast"], False),
     ]:
         dest = folder / "export" / f"{name}.webp"
@@ -54,6 +80,11 @@ def check(binary, folder):
         assert report["status"] == "converted" and report["verified"] and report["saved_bytes"] is None
         assert report["output_bytes"] == dest.stat().st_size
         verify(dest, lossless)
+        if name == "maximum":
+            sizes = check_selection(report, dest)
+            assert sizes[0] == (dest.parent / "exact.webp").stat().st_size
+        else:
+            assert "webp_selection" not in report
         before = dest.read_bytes()
         assert invoke(binary, "run", "--plan", file)["status"] == "skipped" and dest.read_bytes() == before
         print(f"{name}: {len(original)} -> {len(before)} bytes; alpha, ICC, EXIF and XMP verified")
@@ -71,6 +102,19 @@ def check(binary, folder):
     copied = folder / "copy.webp"
     report = invoke(binary, "run", lossy, copied)
     assert report["reason"] == "existing_lossy_bitstream" and copied.read_bytes() == lossy.read_bytes()
+    for src in (lossy, existing, folder / "export/maximum.webp"):
+        dest = folder / ("checked-" + src.name)
+        report = invoke(binary, "run", src, dest, "--preset", MAX)
+        if src == lossy:
+            assert report["webp_selection"] == {
+                "attempts": 0, "candidates": [], "selected": None, "reason": "existing_lossy_bitstream",
+                "saved_vs_thorough_bytes": 0}
+        else:
+            verify(dest, True)
+            check_selection(report, dest)
+        if src != existing:
+            assert report["status"] == "original_copied" and dest.read_bytes() == src.read_bytes()
+
     new = folder / "lossy.webp"
     report = invoke(binary, "run", existing, new, "--webp-lossy", "0")
     assert report["status"] == "reencoded" and report["plan"]["quality"] == 0
@@ -98,6 +142,26 @@ def check(binary, folder):
     assert report["output_bytes"] > report["plan"]["input_bytes"] and report["saved_bytes"] is None
     with Image.open(big) as result:
         assert result.format == "WEBP"
+    # The comparison must also count metadata added after resizing.
+    spec = folder / "recipe.json"
+    variant = {"format": "webp", "preset": MAX, "resize": {"size": {"mode": "width", "width": 3}}}
+    recipe = {"schema_version": 1, "outputs": [variant], "copyright": {"value": "WebP test"}}
+    spec.write_text(json.dumps(recipe), encoding="utf-8")
+    target = folder / "resized"
+    report, = invoke(binary, "run", "--recipe", spec, "--file", tiny, "--output", target)["outputs"]
+    out = target / "tiny.webp"
+    check_selection(report, out)
+    assert out.stat().st_size > tiny.stat().st_size
+    with Image.open(out) as result:
+        assert result.format == "WEBP" and result.width == 3 and result.getexif()[33432] == "WebP test"
+
+    variant["skip_if_larger"] = True
+    spec.write_text(json.dumps(recipe), encoding="utf-8")
+    skipped = folder / "skipped"
+    row, = invoke(binary, "run", "--recipe", spec, "--file", tiny, "--output", skipped)["outputs"]
+    assert row["reason"] == "larger_than_original" and not (skipped / out.name).exists()
+    assert row["webp_selection"] == report["webp_selection"]
+
     opaque = folder / "opaque.png"
     Image.new("RGBA", (4, 3), (3, 4, 5, 255)).save(opaque)
     out = folder / "opaque.webp"
@@ -119,6 +183,10 @@ def check(binary, folder):
     raw = existing.read_bytes() + b"priv\x02\x00\x00\x00ab"
     bad.write_bytes(raw[:4] + struct.pack("<I", len(raw) - 8) + raw[8:])
     target = folder / "never-created" / "out.webp"
+    for src, dst, args in [(source, target, ["--webp-lossy", "100"]),
+                           (opaque, target.with_suffix(".png"), []),
+                           (existing, target.with_suffix(".jpg"), [])]:
+        invoke(binary, "plan", src, dst, "--preset", MAX, *args, success=False)
     for src in (png16, apng, animation, text_png, bad):
         assert invoke(binary, "plan", src, target, success=False)["status"] == "error"
     for opts in (["--webp-lossy", "101"], ["--webp-lossy", "-1"], ["--webp-lossy", "75", "--webp-lossy", "50"]):
