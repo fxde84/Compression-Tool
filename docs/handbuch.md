@@ -33,6 +33,19 @@ Beim ersten Start folgt die App der Anzeigesprache des Systems. Bei Deutsch, ein
 
 Unter **Sprache / Language** kannst du **System**, **Deutsch** oder **English** wählen. Die Oberfläche wechselt sofort. Deine Dateien, Einstellungen und laufenden Exporte bleiben erhalten. Die App merkt sich deine Wahl für den nächsten Start.
 
+### Metadaten bearbeiten
+
+Öffne **Metadaten** oben im Fenster. Links siehst du die bereits geladenen Quellen aus **Bilder**, **Video** und **Audio**. Du kannst auch in der mittleren Spalte eines Medienbereichs auf **Metadaten bearbeiten** klicken. Dann ist dieser Bereich vorausgewählt. Mit **Alle** kehrst du zur gemeinsamen Liste zurück. Auch im Rezept abgewählte Dateien bleiben sichtbar. Bei gleichnamigen Dateien hilft der Pfad, bei ZIP-Dateien zusätzlich der Eintrag im Archiv.
+
+1. Wähle links eine Datei. Die Mitte zeigt die verfügbaren Felder für diese Datei. Suche nach Feldname oder Wert. Unter **Nur lesen** stehen unter anderem technische Daten wie Codec und Abtastrate.
+2. Ändere einen Text oder leere das Feld, um den bisherigen Wert zu entfernen. Die gemeinsame Copyright-Angabe für Bilder lässt sich nur ersetzen. Rechts siehst du vor dem Speichern die Änderungen. Beim Wechsel zu einer anderen Datei bleiben Entwürfe während der Sitzung erhalten.
+3. Prüfe den Zielnamen und wähle **Kopie exportieren**. Die App schreibt nur die ausgewählte Datei im bisherigen Format. Standardmäßig liegt die Kopie mit dem Zusatz `-meta` neben der Quelle oder dem ZIP. Ein belegtes Ziel bleibt unangetastet. Ändert sich die Quelle, lade die Felder neu.
+4. **Änderungen verwerfen** betrifft die aktuelle Datei. **Neuer Auftrag** im Reiter **Metadaten** verwirft alle Metadatenentwürfe. Die Quellen, Rezepte und vorbereiteten Exportpläne der anderen Reiter bleiben erhalten. Die Änderungen fließen nur in die eigene Kopie ein. Für eine anschließende Konvertierung mit geänderten Tags verwende diese Kopie als Quelle.
+
+Bei JPEG, statischem PNG und statischem WebP hängen die bearbeitbaren Felder vom Bild ab. Dazu gehören Copyright, ausgewählte EXIF-Texte, vorhandene beschreibende XMP-Felder und eindeutige PNG-Textfelder. XP-Felder wie `XPTitle` unterstützen Unicode. Klassische EXIF-Texte wie `Artist` benötigen ASCII. Andere Bildformate können in der Liste erscheinen, ohne dass sich Felder ändern lassen.
+
+Für WAV, FLAC, MP3, M4A, Ogg, Opus, MP4 und MKV stehen je nach Format etwa Titel, Interpret, Album und Kommentar bereit. Die App kopiert die Medien ohne erneute Kodierung und liest die geänderten Felder zur Kontrolle zurück. Lässt sich ein Wert nicht übernehmen, erhältst du eine Meldung. Das Leeren einzelner Felder ist keine vollständige Entfernung privater Daten. Alte Daten können zum Beispiel in ungenutzten EXIF-Bereichen erhalten bleiben.
+
 ### Bilder auswählen, prüfen und exportieren
 
 1. **Bilder hinzufügen.** Ziehe einzelne Bilder ins Fenster, füge sie mit Strg+V aus dem Explorer ein oder klicke auf **Dateien oder ZIP öffnen**. Für einen ganzen Ordner wähle **Ordner wählen**. Ein Ordner oder ein einzelnes ZIP ersetzt die bisherige Bildauswahl.
@@ -278,6 +291,8 @@ python tests/integration/desktop_windows.py target/release/compression-desktop.e
 ```
 
 Mit `--recipes-only` prüft derselbe Aufruf die mitgelieferten und eigenen Bildrezepte, einschließlich Öffnen, Bearbeiten und Speichern eigener JSON-Dateien.
+
+Mit `--metadata-only` prüft der Windows-Test gemeinsame Quellen, ZIP-Einträge, getrennte Entwürfe und den Kopie-Export für elf Dateiformate. Er benötigt FFmpeg und FFprobe.
 
 Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft Einzel- und Stapelexport mit beiden Formaten, Tonspurwahl, Dateilimits und Größenvergleich. `--media-tabs-only` prüft mit FFmpeg und FFprobe, dass der Wechsel zwischen Bilder, Video und Audio alle drei vorbereiteten Aufträge ausführbar hält.
 

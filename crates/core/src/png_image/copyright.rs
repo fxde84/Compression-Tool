@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use png::text_metadata::{EncodableTextChunk, ITXtChunk};
 use std::io::Cursor;
 
-fn read_info(bytes: &[u8]) -> Result<png::Reader<Cursor<&[u8]>>> {
+pub(crate) fn read_info(bytes: &[u8]) -> Result<png::Reader<Cursor<&[u8]>>> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_limits(png::Limits { bytes: MAX_BYTES });
     decoder.ignore_checksums(false);
@@ -116,7 +116,7 @@ pub(crate) fn with_copyright_metadata(
     bytes: &[u8],
     exif: &[u8],
     updated_xmp: Option<&[u8]>,
-    notice: &str,
+    notice: Option<&str>,
 ) -> Result<Vec<u8>> {
     let mut chunks = bytes
         .strip_prefix(SIGNATURE)
@@ -133,8 +133,8 @@ pub(crate) fn with_copyright_metadata(
         let body = &chunk[8..chunk.len() - 4];
         match kind {
             b"eXIf" => {}
-            b"tEXt" | b"zTXt" | b"iTXt" if body.starts_with(b"Copyright\0") => {
-                write_text(&mut out, chunk, "Copyright", notice)?
+            b"tEXt" | b"zTXt" | b"iTXt" if body.starts_with(b"Copyright\0") && notice.is_some() => {
+                write_text(&mut out, chunk, "Copyright", notice.unwrap())?
             }
             b"iTXt" if body.starts_with(b"XML:com.adobe.xmp\0") => {
                 if let Some(packet) = updated_xmp {
@@ -147,5 +147,45 @@ pub(crate) fn with_copyright_metadata(
         }
     }
     ensure!(wrote_exif, "PNG-Bilddaten fehlen");
+    Ok(out)
+}
+
+/// Preserve language tags and all non-target chunks, including the original IDAT.
+pub(crate) fn edit_text(
+    bytes: &[u8],
+    mut edits: std::collections::BTreeMap<&str, &str>,
+) -> Result<Vec<u8>> {
+    let mut chunks = bytes
+        .strip_prefix(SIGNATURE)
+        .context("PNG-Signatur fehlt")?;
+    let mut out = SIGNATURE.to_vec();
+    while !chunks.is_empty() {
+        let chunk = take_chunk(&mut chunks)?;
+        match &chunk[4..8] {
+            b"tEXt" | b"zTXt" | b"iTXt" => {
+                let key: String = chunk[8..chunk.len() - 4]
+                    .iter()
+                    .take_while(|&&c| c != 0)
+                    .copied()
+                    .map(char::from)
+                    .collect();
+                if let Some(value) = edits.remove(key.as_str()) {
+                    if !value.is_empty() {
+                        write_text(&mut out, chunk, &key, value)?;
+                    }
+                    continue;
+                }
+            }
+            b"IEND" => {
+                for (key, value) in &edits {
+                    if !value.is_empty() {
+                        ITXtChunk::new(*key, *value).encode(&mut out)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        out.extend_from_slice(chunk);
+    }
     Ok(out)
 }

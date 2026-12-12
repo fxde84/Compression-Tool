@@ -121,7 +121,7 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
             arg=[actual.right / scale_x, actual.bottom / scale_y])
 
     def check_tabs(*, capture=False, compact=False):
-        for kind in ("images", "video", "audio"):
+        for kind in ("images", "video", "audio", "metadata"):
             page.locator("#tab-" + kind).click()
             panel = page.locator("#panel-" + kind)
             check_page_fits(page)
@@ -131,7 +131,7 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
             log = page.locator(".diagnostics > summary")
             visible_control(log)
             if capture and screenshot:
-                suffix = {"images": "-bilder", "video": "", "audio": "-audio"}[kind]
+                suffix = {"images": "-bilder", "video": "", "audio": "-audio", "metadata": "-metadaten"}[kind]
                 page.screenshot(path=str(screenshot.with_stem(screenshot.stem + suffix)))
             if kind == "images":
                 visible_control(page.locator("#preview"))
@@ -155,6 +155,10 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
                     details.locator("summary").click()
                 visible_control(page.locator("#add-files"), allow_scroll=True)
                 visible_control(page.locator("#recipe"), allow_scroll=True)
+            elif kind == "metadata":
+                visible_control(page.locator("#metadata-origin"), allow_scroll=True)
+                visible_control(page.locator("#metadata-filter"), allow_scroll=True)
+                visible_control(page.locator("#metadata-export"), allow_scroll=True)
             elif native_files:
                 prefix = "video-batch" if kind == "video" else "audio"
                 target_id = "#video-batch-output" if kind == "video" else "#audio-destination"

@@ -52,7 +52,7 @@ enum Format {
     Webp,
 }
 
-const EMPTY_TIFF: &[u8] = b"II\x2a\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00";
+pub(crate) const EMPTY_TIFF: &[u8] = b"II\x2a\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00";
 
 struct Notice {
     format: Format,
@@ -171,6 +171,10 @@ pub(crate) fn check_jpeg_output(metadata: Metadata, change: &CopyrightChange) ->
     Ok(())
 }
 
+pub(crate) fn current(bytes: &[u8]) -> Result<Option<String>> {
+    Ok(Notice::read(bytes)?.before)
+}
+
 pub(crate) fn inspect(bytes: &[u8], edit: &CopyrightEdit) -> Result<CopyrightChange> {
     edit.validate()?;
     let notice = Notice::read(bytes)?;
@@ -188,7 +192,7 @@ pub(crate) fn inspect(bytes: &[u8], edit: &CopyrightEdit) -> Result<CopyrightCha
                 bytes,
                 &exif,
                 native.as_deref(),
-                after,
+                Some(after),
                 notice.xmp_has_iptc_digest(),
             )?;
         }
@@ -212,11 +216,11 @@ pub(crate) fn apply(bytes: &[u8], change: &CopyrightChange) -> Result<Vec<u8>> {
             bytes,
             &exif,
             xmp.as_deref(),
-            &change.after,
+            Some(&change.after),
             notice.xmp_has_iptc_digest(),
         )?,
         Format::Png => {
-            png_image::with_copyright_metadata(bytes, &exif, xmp.as_deref(), &change.after)?
+            png_image::with_copyright_metadata(bytes, &exif, xmp.as_deref(), Some(&change.after))?
         }
         Format::Webp => webp_image::with_copyright_metadata(bytes, &exif, xmp.as_deref())?,
     };

@@ -10,6 +10,7 @@ import { createProofSheet } from "./proof-sheet";
 import { sourceFormat as canonicalSourceFormat } from "./variant-conditions";
 import { createVideoBatch } from "./video-batch";
 import { createVideoExport } from "./video-export";
+import { createMetadataEditor, type Origin } from "./metadata";
 import { createAudioExport } from "./audio-export";
 import { bytes, compactBytes, mib, sizeDifferenceLabel, type SizeChange } from "./file-size";
 import "./style.css";
@@ -188,8 +189,8 @@ const table = el<HTMLTableSectionElement>("rows");
 const reviewDelivery = createDeliveryReview();
 const comparison = createImageComparison();
 const proof = createProofSheet();
-type MediaTab = "images" | "video" | "audio";
-const mediaTabs: MediaTab[] = ["images", "video", "audio"];
+type MediaTab = Origin | "metadata";
+const mediaTabs: MediaTab[] = ["images", "video", "audio", "metadata"];
 let activeTab: MediaTab = "images";
 const video = createVideoExport(controls);
 const videoBatch = createVideoBatch(controls);
@@ -226,6 +227,23 @@ let sortOrder: { column: SortColumn; ascending: boolean } | undefined;
 let listRequest = Date.now();
 let activeListRequest: number | undefined;
 let listTimer: number | undefined;
+
+const metadata = createMetadataEditor(controls);
+function syncMetadata() {
+  const single = video.selection;
+  metadata.sync([
+    ...sourceRows.map(row => ({ kind: "images" as const, source: displayPath(row.source), archive_member: row.archive_member, included: isIncluded(row) })),
+    ...(single ? [{ source: single.path, included: true }] : videoBatch.metadataSources).map(row => ({ ...row, kind: "video" as const })),
+    ...audio.metadataSources.map(row => ({ ...row, kind: "audio" as const })),
+  ]);
+}
+
+for (const kind of ["images", "video", "audio"] as const) {
+  button(kind + "-metadata").onclick = () => {
+    showTab("metadata", kind);
+    button("tab-metadata").focus();
+  };
+}
 
 interface LogStatus { path: string | null; error: string | null }
 function showLog(status: LogStatus) {
@@ -350,9 +368,9 @@ function controls() {
   const imageJob = input("delivery-save").checked || selectedFiles.size || input("source").value || input("output").value ||
     input("thread-limit").value || input("ram-limit").value || recipe.value !== "original" ||
     el("content").classList.contains("reported") || completionLabels(selectedCompletion()).length;
-  const workingTab = phase !== "idle" ? "images" : video.busy || videoBatch.busy ? "video" : audio.busy ? "audio" : undefined;
+  const workingTab = phase !== "idle" ? "images" : video.busy || videoBatch.busy ? "video" : audio.busy ? "audio" : metadata.busy ? "metadata" : undefined;
   const occupied = Boolean(workingTab) || picking;
-  const hasJob = activeTab === "images" ? imageJob : activeTab === "audio" ? audio.hasSources : video.hasSources || videoBatch.hasSources;
+  const hasJob = activeTab === "metadata" ? metadata.hasChanges : activeTab === "images" ? imageJob : activeTab === "audio" ? audio.hasSources : video.hasSources || videoBatch.hasSources;
   button("reset").disabled = occupied || !hasJob;
   button("video-add-files").disabled = button("audio-add-files").disabled = occupied;
   for (const tab of mediaTabs) el("panel-" + tab).inert = workingTab ? workingTab !== tab : picking;
@@ -362,8 +380,12 @@ function controls() {
   button("cancel").hidden = phase === "idle" || phase === "delivery";
 }
 
-function showTab(next: MediaTab) {
+function showTab(next: MediaTab, origin?: Origin) {
   activeTab = next;
+  if (next === "metadata") {
+    metadata.open(origin);
+    syncMetadata();
+  }
   for (const tab of mediaTabs) {
     const selected = tab === next;
     const control = button("tab-" + tab);
@@ -491,7 +513,7 @@ async function selectPaths(paths: string[], allowContainer: boolean) {
   if (replaced) notice(() => t("Die Bildauswahl ersetzt den bisherigen Ordner- oder ZIP-Auftrag."));
 }
 async function pick(action: () => Promise<void>) {
-  if (phase !== "idle" || picking || video.busy || videoBatch.busy || audio.busy) return;
+  if (phase !== "idle" || picking || video.busy || videoBatch.busy || audio.busy || metadata.busy) return;
   picking = true;
   controls();
   try {
@@ -500,6 +522,7 @@ async function pick(action: () => Promise<void>) {
     inputError(error);
   } finally {
     picking = false;
+    if (activeTab === "metadata") syncMetadata();
     controls();
   }
 }
@@ -515,7 +538,7 @@ const fileFilters = {
   video: { name: "Videoaufnahmen", extensions: ["mp4", "mkv"] },
   audio: { name: "Audiodateien", extensions: ["wav", "flac", "mp3", "m4a", "opus", "ogg"] },
 };
-function browse(kind: "folder" | "file" | "output" | MediaTab) {
+function browse(kind: "folder" | "file" | "output" | Origin) {
   return pick(async () => {
     if (kind === "images" || kind === "video" || kind === "audio") {
       const filter = { ...fileFilters[kind], name: t(fileFilters[kind].name) };
@@ -567,6 +590,7 @@ function part(tag: string, text: Label, css = "") {
 }
 
 function resetSourceSelection() {
+  metadata.forget("images");
   uncheckedSources.clear();
   sourceFormat.value = "";
 }
@@ -668,6 +692,7 @@ function renderSourceRows() {
 
 function setSourceRows(rows: SourceRow[], message?: () => string, error = false) {
   sourceRows = rows;
+  if (activeTab === "metadata") syncMetadata();
   sourceMessage = message;
   el("source-status").classList.toggle("error", error);
   updateSourceCounts();
@@ -1317,7 +1342,12 @@ button("video-add-files").onclick = () => browse("video");
 button("audio-add-files").onclick = () => browse("audio");
 button("clear-files").onclick = () => setSource("");
 button("reset").onclick = () => {
+  if (activeTab === "metadata") {
+    metadata.reset();
+    return;
+  }
   if (activeTab !== "images") {
+    metadata.forget(activeTab);
     if (activeTab === "audio") audio.reset();
     else { video.reset(); videoBatch.reset(); }
     el(activeTab + "-input-notice").hidden = true;
@@ -1339,7 +1369,7 @@ button("reset").onclick = () => {
   input("source").focus();
 };
 function canImportFiles() {
-  return phase === "idle" && !picking && !video.busy && !videoBatch.busy && !audio.busy && !document.querySelector("dialog[open]");
+  return phase === "idle" && !picking && !video.busy && !videoBatch.busy && !audio.busy && !metadata.busy && !document.querySelector("dialog[open]");
 }
 async function pasteFiles() {
   if (readingClipboard || !canImportFiles()) return;

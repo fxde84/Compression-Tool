@@ -41,6 +41,8 @@ zopfli = { version = "=0.8.3", default-features = false, features = ["std", "zli
 time = { version = "0.3", features = ["parsing"] }
 trash = "5.4.0"
 same-file = "1.0.6"
+kamadak-exif = "0.6.1"
+mp4ameta = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }

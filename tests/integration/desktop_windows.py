@@ -99,9 +99,9 @@ def check_workspace_columns(panel, *, sources=(), settings=(), results=()):
 
 def check_workspace_layout(page):
     tabs = page.get_by_role("tab")
-    expect(tabs).to_have_text(["Bilder", "Video", "Audio"])
+    expect(tabs).to_have_text(["Bilder", "Video", "Audio", "Metadaten"])
     page.locator("#tab-images").focus()
-    for key, kind in (("ArrowRight", "video"), ("End", "audio"), ("Home", "images")):
+    for key, kind in (("ArrowRight", "video"), ("End", "metadata"), ("ArrowLeft", "audio"), ("Home", "images")):
         page.keyboard.press(key)
         tab = page.locator("#tab-" + kind)
         expect(tab).to_be_focused()
@@ -109,7 +109,7 @@ def check_workspace_layout(page):
         expect(page.get_by_role("tabpanel")).to_have_count(1)
         panel = page.locator("#panel-" + kind)
         expect(panel).to_be_visible()
-        add_files = {"images": "#add-files", "video": "#video-add-files", "audio": "#audio-add-files"}[kind]
+        add_files = {"images": "#add-files", "video": "#video-add-files", "audio": "#audio-add-files", "metadata": "#metadata-origin"}[kind]
         check_workspace_columns(panel, sources=[add_files])
 
     image_panel = page.locator("#panel-images")
@@ -2309,6 +2309,7 @@ def main():
     parser.add_argument("--proof-only", action="store_true", help="Only test the batch proof sheet with folder and ZIP input.")
     parser.add_argument("--source-format-only", action="store_true", help="Check recipe format labels, preview and export for PNG and PSD sources.")
     parser.add_argument("--psd-only", action="store_true", help="Run the PSD to WebP export and visual comparison.")
+    parser.add_argument("--metadata-only", action="store_true", help="Exercise shared metadata sources, drafts and checked exports.")
     parser.add_argument("--media-tabs-only", action="store_true", help="Exercise independent image, video and audio jobs across tab switches.")
     parser.add_argument("--workspace-only", action="store_true", help="Check restored, compact and maximized windows with image, video and audio jobs.")
     parser.add_argument("--preview-loading-only", action="store_true", help="Test preview activity, errors and cancellation.")
@@ -2404,6 +2405,10 @@ def main():
                 return
             if args.psd_only:
                 psd_export(page, process, root / "Photoshop", args.screenshot)
+                return
+            if args.metadata_only:
+                from desktop_metadata import exercise
+                exercise(page, process, root / "Metadaten", native_files, check_workspace_columns, args.screenshot)
                 return
             if args.media_tabs_only:
                 from desktop_media_tabs import exercise

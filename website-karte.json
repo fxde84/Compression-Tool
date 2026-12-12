@@ -9,12 +9,14 @@
     "Drehe Bilder und lege für jede Ausgabe einen eigenen Ausschnitt fest.",
     "Exportiere OBS-Aufnahmen als MP4 oder WebM, einzeln oder im Stapel.",
     "Wähle pro OBS-Aufnahme die Tonspur und leg ein Uploadlimit in MB fest.",
-    "Wandle Audio in FLAC, MP3, M4A, Opus oder WAV um."
+    "Wandle Audio in FLAC, MP3, M4A, Opus oder WAV um.",
+    "Bearbeite Metadaten deiner geladenen Bilder, Videos und Audiodateien und speichere eine separate Kopie."
   ],
   "schritte": [
     "Lade das Setup herunter und installiere die App. Alternativ entpacke das portable ZIP und öffne die App.",
     "Zieh Bilder, OBS-Aufnahmen oder Audiodateien ins Fenster.",
-    "Wähle Format und Ziel, prüfe die Vorschau und starte den Export."
+    "Wähle Format und Ziel, prüfe die Vorschau und starte den Export.",
+    "Für Änderungen an Titel oder anderen Angaben öffne Metadaten, wähle eine Datei und exportiere die Kopie."
   ],
   "voraussetzungen": [
     "Windows für 64-Bit-PCs (x64)",

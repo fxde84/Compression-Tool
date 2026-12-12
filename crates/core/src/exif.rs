@@ -247,6 +247,19 @@ impl<B: AsRef<[u8]>> Exif<B> {
     /// Append the new values and IFD0, retaining every original TIFF offset (including
     /// unknown MakerNote internals and the original thumbnail chain).
     pub fn with_copyright(&self, value: &str, updated_xmp: Option<&[u8]>) -> Result<Vec<u8>> {
+        let mut bytes = value.as_bytes().to_vec();
+        bytes.push(0);
+        self.with_entries(
+            &[(0x8298, if value.is_ascii() { 2 } else { 129 }, bytes)],
+            updated_xmp,
+        )
+    }
+
+    pub(crate) fn with_entries(
+        &self,
+        replacements: &[(u16, u16, Vec<u8>)],
+        updated_xmp: Option<&[u8]>,
+    ) -> Result<Vec<u8>> {
         let endian16 = |n: u16| {
             if self.little {
                 n.to_le_bytes()
@@ -282,7 +295,7 @@ impl<B: AsRef<[u8]>> Exif<B> {
         let mut entries = Vec::<(u16, [u8; 12])>::new();
         for pos in self.primary.clone().step_by(12) {
             let tag = self.short(pos);
-            if tag != 0x8298 {
+            if !replacements.iter().any(|entry| entry.0 == tag) {
                 let entry = if let (700, Some(xmp)) = (tag, updated_xmp) {
                     new_entry(tag, self.short(pos + 2), xmp)?
                 } else {
@@ -291,12 +304,11 @@ impl<B: AsRef<[u8]>> Exif<B> {
                 entries.push((tag, entry));
             }
         }
-        let mut text = value.as_bytes().to_vec();
-        text.push(0);
-        entries.push((
-            0x8298,
-            new_entry(0x8298, if value.is_ascii() { 2 } else { 129 }, &text)?,
-        ));
+        for (tag, kind, data) in replacements {
+            if !data.is_empty() {
+                entries.push((*tag, new_entry(*tag, *kind, data)?));
+            }
+        }
         entries.sort_by_key(|(tag, _)| *tag);
         if out.len() % 2 != 0 {
             out.push(0);
@@ -320,11 +332,15 @@ impl<B: AsRef<[u8]>> Exif<B> {
         Ok(first)
     }
 
+    pub(crate) fn editable_text(&self, tag: u16) -> Result<Option<String>> {
+        self.name_text(self.primary.clone(), tag)
+    }
+
     fn name_text(&self, dir: Range<usize>, tag: u16) -> Result<Option<String>> {
         let Some(e) = self.entry(dir, tag)? else {
             return Ok(None);
         };
-        let xp_title = tag == 0x9c9b;
+        let xp_title = (0x9c9b..=0x9c9f).contains(&tag);
         ensure!(
             self.short(e + 2) == if xp_title { 1 } else { 2 },
             "Ungültiger EXIF-Texttyp für {tag:#06x}"

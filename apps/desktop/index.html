@@ -43,6 +43,9 @@
       <button id="tab-audio" type="button" role="tab" aria-controls="panel-audio" aria-selected="false" tabindex="-1">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg>Audio
       </button>
+      <button id="tab-metadata" type="button" role="tab" aria-controls="panel-metadata" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1.5"/></svg>Metadaten
+      </button>
     </nav>
     <main>
       <div id="update-notice" class="media-notice" hidden>
@@ -125,6 +128,7 @@
                 </optgroup>
               </select>
               <p id="recipe-description" class="hint" hidden></p>
+              <button type="button" class="metadata-link" id="images-metadata" aria-controls="panel-metadata">Metadaten bearbeiten <span aria-hidden="true">→</span></button>
               <div id="custom" class="input-group" hidden>
                 <input
                   id="file"
@@ -451,6 +455,7 @@
           <section class="card media-card" data-column="settings">
             <div class="card-heading"><h2 id="video-title">Videoeinstellungen</h2></div>
             <div class="media-card-body media-settings-body">
+              <button type="button" class="metadata-link" id="video-metadata" aria-controls="panel-metadata">Metadaten bearbeiten <span aria-hidden="true">→</span></button>
               <p class="video-note" data-media-view="empty">Wähle eine Aufnahme für die Videoeinstellungen.</p>
               <div id="video-export" class="media-editor" hidden>
                 <fieldset id="video-settings" class="media-options" aria-labelledby="video-title" hidden>
@@ -574,6 +579,7 @@
           <section class="card media-card" data-column="settings">
             <div class="card-heading"><h2 id="audio-title">Audioeinstellungen</h2></div>
             <div class="media-card-body media-settings-body">
+              <button type="button" class="metadata-link" id="audio-metadata" aria-controls="panel-metadata">Metadaten bearbeiten <span aria-hidden="true">→</span></button>
               <p class="video-note" data-media-view="empty">Wähle eine Audiodatei für die Audioeinstellungen.</p>
               <div id="audio-export" class="media-editor" hidden>
                 <fieldset id="audio-settings" class="media-options" aria-labelledby="audio-title">
@@ -626,6 +632,57 @@
                   <button id="audio-cancel" hidden>Abbrechen</button>
                   <button id="audio-action" class="primary" disabled>Export prüfen</button>
                 </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section id="panel-metadata" role="tabpanel" aria-labelledby="tab-metadata" hidden>
+        <div class="title"><h1>Metadaten</h1></div>
+        <div class="workspace">
+          <section class="card media-card" data-column="sources">
+            <div class="card-heading"><h2>Quelldateien</h2><span id="metadata-count"></span></div>
+            <div class="media-card-body">
+              <label for="metadata-origin">Medienbereich</label>
+              <select id="metadata-origin">
+                <option value="all">Alle</option><option value="images">Bilder</option>
+                <option value="video">Video</option><option value="audio">Audio</option>
+              </select>
+              <p id="metadata-empty" class="video-note">Füge Dateien in Bilder, Video oder Audio hinzu. Sie erscheinen hier automatisch.</p>
+              <ul id="metadata-sources" aria-label="Dateien aus den Medienbereichen"></ul>
+            </div>
+          </section>
+          <section class="card media-card" data-column="settings">
+            <div class="card-heading"><h2>Metadaten bearbeiten</h2></div>
+            <div class="media-card-body">
+              <div id="metadata-tools" hidden>
+                <strong id="metadata-name"></strong>
+                <input type="search" id="metadata-filter" placeholder="Feld oder Wert suchen" aria-label="Feld oder Wert suchen">
+              </div>
+              <p class="video-note" id="metadata-info" role="status"></p>
+              <fieldset id="metadata-fields" aria-label="Metadaten"></fieldset>
+              <button type="button" id="metadata-reload" hidden>Neu laden</button>
+            </div>
+          </section>
+          <section class="card media-card" data-column="results">
+            <div class="card-heading"><h2>Exportvorschau</h2></div>
+            <div class="media-card-body">
+              <p id="metadata-input-notice" class="media-notice" role="status" hidden></p>
+              <p class="video-note">Die Kopie behält das Dateiformat. Original und Rezept bleiben unverändert.</p>
+              <div id="metadata-preview"></div>
+              <div id="metadata-target" hidden>
+                <label for="metadata-destination">Zieldatei</label>
+                <strong id="metadata-filename"></strong>
+                <div class="metadata-path">
+                  <input id="metadata-destination" type="text" spellcheck="false">
+                  <button type="button" id="metadata-browse" aria-label="Zieldatei wählen">…</button>
+                </div>
+              </div>
+              <p id="metadata-status" role="status"></p>
+              <div class="media-actions">
+                <button type="button" id="metadata-undo" disabled>Änderungen verwerfen</button>
+                <button type="button" id="metadata-cancel" hidden>Abbrechen</button>
+                <button type="button" id="metadata-export" class="primary" disabled>Kopie exportieren</button>
               </div>
             </div>
           </section>
