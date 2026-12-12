@@ -4,6 +4,8 @@
 /input/
 /output/
 /reports/
+*.local.md
+uebergabe-*.md
 
 # Build- und Paketverzeichnisse
 target/

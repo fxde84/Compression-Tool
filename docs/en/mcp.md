@@ -6,15 +6,13 @@
 
 ## Connect a client
 
-Create an existing source and output folder before starting the server. Use this example in a trusted project's `.codex/config.toml`, with the three paths set to your locations. On Linux use an absolute Linux path and the executable name `compression-mcp`. [MCP configuration reference](https://developers.openai.com/codex/mcp/)
+Create source and output folders. Configure your MCP client to start a local STDIO server with the executable and arguments below. Replace the three paths with your own. On Linux use absolute paths and the executable name `compression-mcp`. Enter the arguments separately if your client provides a list.
 
-```toml
-[mcp_servers.bildkompression]
-command = 'D:/Tools/FX-Compress-Convert/compression-mcp.exe'
-args = ['--source-root', 'D:/Media/Source', '--output-root', 'D:/Media/Exports']
+```text
+D:/Tools/FX-Compress-Convert/compression-mcp.exe --source-root D:/Media/Source --output-root D:/Media/Exports
 ```
 
-Start a fresh session in the configured project and call `get_capabilities`. Verify its `source_root` and `output_root`. Use paths relative to their corresponding roots for tools. If a folder changes, restart the server and recheck the grant with the same tool. `check_images` verifies reads and SHA-256. A small export into a test folder verifies writes. On Windows, check that the client can resolve the full paths and that the destination permits creating folders and files.
+Start a new client session and call `get_capabilities`. Verify its `source_root` and `output_root`. Use paths relative to their corresponding roots for tools. If a folder changes, restart the server and recheck the grant with the same tool. `check_images` verifies reads and SHA-256. A small export into a test folder verifies writes. On Windows, check that the client can resolve the full paths and that the destination permits creating folders and files.
 
 ## Plan, export, and verify
 

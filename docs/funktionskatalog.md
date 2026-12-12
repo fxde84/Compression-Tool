@@ -26,7 +26,7 @@ Die lokale Referenz ist eine von OBS Studio 33.0.3 finalisierte Hybrid-MP4 mit z
 
 ## Bildverarbeitung
 
-Die drei Vergleichsprogramme dienten am 27. November 2026 als Vorbilder für den ursprünglichen Funktionsplan. Die Spalte „Abnahme“ nennt die Kriterien aus diesem Plan. Die folgenden Abschnitte dokumentieren, welche Formate und Abläufe umgesetzt und geprüft sind. [Projektauftrag](../uebergabe-bildkompression.md) · [Erster Codec-Versuch](technikempfehlung.md#erster-versuch)
+Die drei Vergleichsprogramme dienten am 27. November 2026 als Vorbilder für den ursprünglichen Funktionsplan. Die Spalte „Abnahme“ nennt die Kriterien aus diesem Plan. Die folgenden Abschnitte dokumentieren, welche Formate und Abläufe umgesetzt und geprüft sind. [Roadmap](../ROADMAP.md) · [Erster Codec-Versuch](technikempfehlung.md#erster-versuch)
 
 | Vorbild | Ursprünglicher Funktionsplan | Abnahme |
 | --- | --- | --- |
@@ -59,9 +59,9 @@ Der Windows-Rezepteditor, die CLI und MCP unterstützen `lanczos3` je Ausgabegr�
 
 Für den späteren Rückimport mit freigegebener Referenz soll die Prüfung neu sichtbare Pixel, verschwundene Pixel und geänderte Teiltransparenz gegen die passende Größe und Designrevision melden. Eine Prüfung allein darf keine Kante verändern. Erfordert der Auftrag eine Maskenkorrektur oder ausdrücklich RGBA, soll der Bericht die Änderung sowie Farbtyp und Bytes vor und nach dem Export ausweisen.
 
-### Beschlossene Reihenfolge für weitere Formate
+### Weitere Bildformate und Prüfkriterien
 
-Die folgende Tabelle dokumentiert die ursprünglich vereinbarte Reihenfolge und die Prüfkriterien für fünf weitere Formate. Die Bildgrößen, Farbtiefen und Metadaten der umgesetzten Verfahren stehen unter der Tabelle. Für Animationen werden zusätzlich die Reihenfolge der Einzelbilder, ihre Dauer und die Wiederholung geprüft.
+Die Tabelle fasst die ursprünglichen Ziele und Tests für fünf weitere Formate zusammen. Die Bildgrößen, Farbtiefen und Metadaten der umgesetzten Verfahren stehen unter der Tabelle. Für Animationen werden zusätzlich die Reihenfolge der Einzelbilder, ihre Dauer und die Wiederholung geprüft.
 
 | Reihenfolge | Geplanter Umfang | Reproduzierbare Abnahme |
 | --- | --- | --- |
@@ -185,7 +185,7 @@ Für jede Ausgabe lässt sich die gewünschte Länge der kürzeren oder der län
 | Kurze Kante 1200 | 1600 × 1200 | 1200 × 1600 |
 | Lange Kante 1200 | 1200 × 900 | 900 × 1200 |
 
-### Bestätigte Anforderung für Mehrgrößen-Exporte
+### Mehrgrößen-Exporte
 
 Im grafischen Rezepteditor erhält jede Ausgabegröße ihren eigenen Zielunterordner. Anwender können Varianten hinzufügen und entfernen, die Namensvorlage festlegen und das Rezept als JSON speichern und erneut bearbeiten. Windows-App und CLI planen die Zielpfade und verarbeiten neue Einzeldateien, Ordner und ZIPs mit demselben Rezept. [Rezepteditor bedienen](handbuch.md#eigene-ausgabegrößen-im-rezepteditor) · [Rezept und CLI-Aufruf](cli.md#mehrgrößen-rezepte-für-ordner-und-zip)
 
@@ -197,7 +197,7 @@ Beim Website-Export aus dem Icon Maker liefert ein Pack beispielsweise 512 × 51
 - Dasselbe Pack als ZIP ergibt dieselbe Ausgabe wie der Ordnerimport. Das gespeicherte Rezept funktioniert auch für ein weiteres Pack. Ein Rezept mit acht Zielgrößen und acht zugeordneten Ordnern läuft ebenfalls mit einem Start.
 - Ein zweiter Durchgang prüft die optionale Umbenennung. Führen zwei Quellen laut Vorlage zum selben Zielpfad, zeigt die Vorschau beide Quellen und den betroffenen Pfad. Beim Komprimieren eines bereits sortierten Packs bleiben gleichnamige Icons in ihren jeweiligen Größenordnern.
 
-### Bestätigte Anforderung für eigene Namensrezepte
+### Eigene Namensrezepte
 
 Jeder Anwender kann ein eigenes Benennungsschema erstellen, speichern, für weitere Stapel wiederverwenden und bei Bedarf bearbeiten. Die Vorlage kombiniert frei angeordneten Text mit wählbaren Variablen. Eigene Stichwörter wie „Web“ sowie Leerzeichen, Bindestriche und Unterstriche lassen sich an der gewünschten Stelle eingeben. Eine Vorschau zeigt an den gewählten Dateien, wie sich eine Änderung auf die Zielnamen auswirkt.
 

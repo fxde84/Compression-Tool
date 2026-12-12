@@ -4,7 +4,7 @@
 
 Mit FX Compress & Convert kannst du Bilder, Videos und Audiodateien auf deinem Windows-PC verkleinern und umwandeln. Exportiere zum Beispiel mehrere Photoshop-Grafiken als WebP oder bereite eine OBS-Aufnahme mit der gewünschten Tonspur für ein Uploadlimit von 25 MB vor.
 
-**[Für Windows herunterladen](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest)** · [Handbuch öffnen](docs/handbuch.md)
+**[Für Windows herunterladen](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest)** · [Handbuch öffnen](docs/handbuch.md) · **[Roadmap](ROADMAP.md)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vergleich-dunkel.png">
@@ -39,7 +39,7 @@ Beide Downloads enthalten die Medienwerkzeuge FFmpeg und FFprobe. Für die Oberf
 
 - [Handbuch für die Windows-App](docs/handbuch.md) – Rezepte anlegen, Vorschauen vergleichen und Stapelaufträge verarbeiten.
 - [Kommandozeile für Windows und Linux](docs/cli.md) – dieselben Aufträge in Skripten ausführen und Berichte auswerten.
-- [Automatisierung mit einem KI-Assistenten](docs/mcp.md) – den lokalen MCP-Server einrichten und die Ordner auswählen, auf die der Assistent zugreifen darf.
+- [Lokaler MCP-Server](docs/mcp.md) – Medienverarbeitung automatisieren und die erlaubten Quell- und Zielordner festlegen.
 - [Windows-App bauen](docs/handbuch.md#windows-app-bauen-und-prüfen) und [lokal testen](docs/handbuch.md#lokal-testen) – vom Quellcode zur geprüften Anwendung.
 
 ## Lizenz

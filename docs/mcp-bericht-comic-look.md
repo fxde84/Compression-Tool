@@ -2,13 +2,13 @@
 
 **Deutsch** · [English](en/technical-notes.md#large-mcp-report-measurement)
 
-Am 5. Dezember 2026 meldete der Icon-Katalog für `comic-look/gesamtstand-r001` einen abgeschlossenen Export (`completed`). Beim anschließenden Abruf des vollständigen Berichts brach die Verbindung mit `Transport closed` ab. Laut Lieferprüfung waren alle 5.408 PNGs vorhanden und geprüft.
+Bei einem Stapeltest am 5. Dezember 2026 meldete der Server einen abgeschlossenen Export (`completed`). Beim anschließenden Abruf des vollständigen Berichts brach die Verbindung mit `Transport closed` ab. Laut Lieferprüfung waren alle 5.408 PNGs vorhanden und geprüft.
 
 Von der ursprünglichen Verbindung liegen weder die tatsächliche Antwortgröße noch die Standardfehlerausgabe oder der Exitcode des Servers vor. Der später gemeldete Windows-Fehler 5 trat beim Start eines neuen Prozesses auf, als dieser den freigegebenen Quellordner öffnen wollte.
 
 ## Messung über STDIO unter Windows
 
-Der Vergleich verwendete zuerst die im Katalog konfigurierte EXE und dann die aktualisierte EXE. Beide verarbeiteten je 1.352 synthetische RGBA-PNGs aus einem temporären Quellordner. Pro Quelle entstanden vier Ausgaben. Ein Python-Client behielt jeweils dieselbe STDIO-Verbindung für Planung, Export, Abschlussbericht und erneuten Statusabruf. Er zählte die tatsächlich gelesenen Bytes der JSON-RPC-Antwort einschließlich Zeilenende und erfasste Stderr und Exitcode des Servers.
+Der Vergleich verwendete zuerst die bisherige EXE und dann die aktualisierte EXE. Beide verarbeiteten je 1.352 synthetische RGBA-PNGs aus einem temporären Quellordner. Pro Quelle entstanden vier Ausgaben. Ein Python-Client behielt jeweils dieselbe STDIO-Verbindung für Planung, Export, Abschlussbericht und erneuten Statusabruf. Er zählte die tatsächlich gelesenen Bytes der JSON-RPC-Antwort einschließlich Zeilenende und erfasste Stderr und Exitcode des Servers.
 
 | Messwert | Bisherige EXE | Aktualisierte EXE |
 |---|---:|---:|
