@@ -373,6 +373,9 @@ function controls() {
   const hasJob = activeTab === "metadata" ? metadata.hasChanges : activeTab === "images" ? imageJob : activeTab === "audio" ? audio.hasSources : video.hasSources || videoBatch.hasSources;
   button("reset").disabled = occupied || !hasJob;
   button("video-add-files").disabled = button("audio-add-files").disabled = occupied;
+  for (const kind of ["images", "video", "audio"] as const) {
+    button(kind + "-metadata").disabled = occupied;
+  }
   for (const tab of mediaTabs) el("panel-" + tab).inert = workingTab ? workingTab !== tab : picking;
   const activity = el("media-activity");
   activity.hidden = !workingTab || workingTab === activeTab;

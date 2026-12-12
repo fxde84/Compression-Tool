@@ -133,6 +133,8 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
             if capture and screenshot:
                 suffix = {"images": "-bilder", "video": "", "audio": "-audio", "metadata": "-metadaten"}[kind]
                 page.screenshot(path=str(screenshot.with_stem(screenshot.stem + suffix)))
+            if kind != "metadata":
+                visible_control(page.locator(f"#{kind}-metadata"))
             if kind == "images":
                 visible_control(page.locator("#preview"))
                 visible_control(page.locator("#run"))
@@ -157,8 +159,16 @@ def exercise(page, process, window, root, check_columns, native_files=None, scre
                 visible_control(page.locator("#recipe"), allow_scroll=True)
             elif kind == "metadata":
                 visible_control(page.locator("#metadata-origin"), allow_scroll=True)
-                visible_control(page.locator("#metadata-filter"), allow_scroll=True)
-                visible_control(page.locator("#metadata-export"), allow_scroll=True)
+                visible_control(page.locator("#metadata-filter"))
+                visible_control(page.locator("#metadata-destination"))
+                visible_control(page.locator("#metadata-undo"))
+                visible_control(page.locator("#metadata-export"))
+                rows = page.locator("#metadata-sources button")
+                rows.last.scroll_into_view_if_needed()
+                visible_control(rows.last)
+                visible_control(page.locator("#metadata-origin"))
+                visible_control(page.locator("#metadata-filter"))
+                visible_control(page.locator("#metadata-export"))
             elif native_files:
                 prefix = "video-batch" if kind == "video" else "audio"
                 target_id = "#video-batch-output" if kind == "video" else "#audio-destination"
