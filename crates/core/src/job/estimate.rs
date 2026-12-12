@@ -78,6 +78,7 @@ fn measure_group(
                 replacing,
                 image: None,
             },
+            cancelled,
         )?;
         if report.verified {
             let bytes = report

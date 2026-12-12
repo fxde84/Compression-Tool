@@ -110,6 +110,12 @@ fn variant_hash(plan: &Plan) -> Result<String> {
     ] {
         fields.remove(key);
     }
+    if plan.preset == crate::Preset::WebpMaxLossless {
+        fields.insert(
+            "webp_candidates".into(),
+            serde_json::to_value(crate::webp_image::SETTINGS)?,
+        );
+    }
     fingerprint(&recipe)
 }
 

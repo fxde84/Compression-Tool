@@ -24,6 +24,7 @@ pub struct PreviewImages {
     /// Check again at handoff if large native-resolution browser surfaces are required.
     pub display_ram_bytes: u64,
     pub byte_limit: Option<ByteLimitReport>,
+    pub webp_selection: Option<crate::WebpSelection>,
 }
 
 pub enum VariantPreview {
@@ -45,6 +46,7 @@ pub enum PreviewMeasurement {
     Ready {
         output_bytes: usize,
         after: Option<Vec<u8>>,
+        webp_selection: Option<crate::WebpSelection>,
         byte_limit: Option<ByteLimitReport>,
     },
     Skipped {
@@ -95,6 +97,7 @@ impl DeferredPreview {
             return Ok(PreviewMeasurement::Ready {
                 output_bytes: size,
                 after: None,
+                webp_selection: None,
                 byte_limit: None,
             });
         }
@@ -117,6 +120,7 @@ impl DeferredPreview {
                 replacing: self.replacing,
                 image: after.as_mut(),
             },
+            cancelled,
         )?;
         if !report.verified {
             return Ok(PreviewMeasurement::Skipped {
@@ -138,6 +142,7 @@ impl DeferredPreview {
             output_bytes,
             after,
             byte_limit: report.byte_limit,
+            webp_selection: report.webp_selection,
         })
     }
 }
@@ -353,6 +358,7 @@ impl Plan {
                 replacing: action == OriginalAction::Replace && self.source == self.destination,
                 image: Some(&mut after),
             },
+            cancelled,
         )?;
         ensure!(
             !cancelled.load(Ordering::Acquire),
@@ -388,6 +394,7 @@ impl Plan {
             output_bytes,
             display_ram_bytes: display.required,
             byte_limit: report.byte_limit,
+            webp_selection: report.webp_selection,
         }))
     }
 }
@@ -432,6 +439,7 @@ mod tests {
         fs::write(root.path().join("Quelle.png"), IMAGE)?;
         let job = serde_json::from_value(json!({"schema_version":1,"inputs":[
             {"source":"Quelle.png","outputs":[{"destination":"Groß.png"},
+              {"destination":"Vergleich.webp","preset":"webp_max_lossless"},
               {"destination":"Klein.jpg","quality":82,"resize":{"size":{"mode":"width","width":24}}}]}
         ]}))?;
         let job = plan_job(job, root.path())?;
@@ -459,12 +467,18 @@ mod tests {
             let PreviewMeasurement::Ready {
                 output_bytes,
                 after,
+                webp_selection,
                 ..
             } = make_trial()?.measure(cached, &cancelled)?
             else {
                 anyhow::bail!("Vorgezogene Vorschau fehlt")
             };
             assert_eq!(output_bytes, sequential.output_bytes);
+            assert_eq!(webp_selection, sequential.webp_selection);
+            assert_eq!(
+                webp_selection.is_some(),
+                plan.preset == crate::Preset::WebpMaxLossless
+            );
             if native {
                 assert!(after.is_none());
             } else {
@@ -492,6 +506,8 @@ mod tests {
                 {"destination":"Ziel/Bild.jpg", "max_bytes":100000, "quality":80,
                  "resize":{"size":{"mode":"width","width":41}}},
                 {"destination":"Ziel/Bild.webp", "quality":75},
+                {"destination":"Ziel/Klein.webp", "preset":"webp_max_lossless",
+                 "resize":{"size":{"mode":"width","width":32}}},
                 {"destination":"Ziel/Klein.png", "resize":{"size":{"mode":"width","width":32}}}
             ]}
         ]}))?;
@@ -517,7 +533,13 @@ mod tests {
         }
         assert_eq!(fs::read(&source)?, IMAGE);
         assert!(!root.path().join("Ziel").exists());
-        assert_eq!(run_job(plan)?.status, "completed");
+        let estimate = plan.estimate_size(&cancelled)?;
+        let report = run_job(plan)?;
+        assert_eq!(report.status, "completed");
+        assert_eq!(
+            estimate.totals.output_bytes,
+            report.size_totals.output_bytes
+        );
         for (destination, bytes) in candidates {
             assert_eq!(fs::read(destination)?, bytes);
         }

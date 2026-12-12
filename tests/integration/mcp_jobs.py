@@ -144,6 +144,33 @@ def run(server, source, output):
         assert exported["sha256"] == fingerprint((output / stored).read_bytes())
         assert exported["rgba16_sha256"] == info["rgba16_sha256"]
 
+        preset = "webp_max_lossless"
+        assert preset in client.call("get_capabilities", {})["core"]["presets"]
+        variant = {"format": "webp", "preset": preset}
+        request = {"files": ["rgba.png"], "output": "webp", "recipe": {"schema_version": 1, "outputs": [variant]}}
+        for invalid in ({"quality": 100}, {"max_bytes": 1000}, {"format": "png"}, {"copy_original": True}):
+            rejected(client, "plan_job", {**request, "recipe": {
+                "schema_version": 1, "outputs": [{**variant, **invalid}]}})
+        trial = client.call("plan_job", {**request, "delivery_mode": "record"})
+        assert not any(trial["workload"]["pending_png"].values())
+        variant["preset"] = "thorough"
+        baseline = client.call("plan_job", request)
+        assert trial["plan"]["inputs"][0]["estimated_ram_bytes"] > baseline["plan"]["inputs"][0]["estimated_ram_bytes"]
+        key = client.call("run_job", {"plan_id": trial["plan_id"]})["job_id"]
+        assert finished(client, key)["status"] == "completed"
+        response = client.call("get_report", {"job_id": key})
+        check_saved(output, response)
+        row, = response["report"]["outputs"]
+        assert row["verified"] and row["webp_selection"]["attempts"] == 2
+        with Image.open(row["plan"]["destination"]) as result:
+            assert result.convert("RGBA").tobytes() == rgba.tobytes()
+
+        checked = client.call("plan_job", {**request, "delivery_mode": "check"})
+        assert checked["counts"]["outdated"] == 1
+        variant["preset"] = preset
+        checked = client.call("plan_job", {**request, "delivery_mode": "check"})
+        assert checked["counts"]["valid"] == 1
+
         # A cancellation request reaches the worker between outputs.
         Image.effect_noise((320, 320), 80).convert("RGBA").save(source / "stapel.png")
         variants = [{"folder": f"v{i}", "preset": "thorough"} for i in range(40)]

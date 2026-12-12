@@ -509,14 +509,14 @@ pub(crate) fn estimate_input_bytes(outputs: &[Plan]) -> u64 {
             weight = weight
                 .saturating_add(pixels(w, h).saturating_mul(target_bpp))
                 .saturating_add(scratch);
-            if let Some(limit) = plan.max_bytes
-                && plan.min_quality != plan.quality
+            if plan.preset == Preset::WebpMaxLossless
+                || (plan.max_bytes.is_some() && plan.min_quality != plan.quality)
             {
-                // A fitting file stays in memory while the next quality is encoded.
+                // Keep one verified candidate while encoding the next variant.
                 let candidate = pixels(w, h)
                     .saturating_mul(8)
                     .saturating_add(estimate_read_bytes(plan.input_bytes as u64));
-                weight = weight.saturating_add(candidate.min(limit));
+                weight = weight.saturating_add(candidate.min(plan.max_bytes.unwrap_or(u64::MAX)));
             }
             if let Some(resize) = &plan.resize {
                 let working_size = if let Some(frame) = resize.series_crop {

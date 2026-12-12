@@ -751,6 +751,7 @@ impl ResizeSource {
         frame: Option<crate::SeriesCrop>,
     ) -> Result<Plan> {
         let ext = extension(target.path);
+        preset.validate_webp(Some(&ext), quality, target.max_bytes)?;
         ensure!(
             self.format != "psd" || ext == "webp",
             "Für das zusammengesetzte PSD-Bild WebP als Ausgabeformat wählen"
@@ -1029,6 +1030,7 @@ impl ResizeSource {
         source: &Source,
         plan: Plan,
         mut publication: Publication,
+        cancelled: &std::sync::atomic::AtomicBool,
     ) -> Result<Report> {
         if publication.should_skip(&plan)? {
             return Ok(skipped(plan));
@@ -1057,6 +1059,7 @@ impl ResizeSource {
         let (metadata, _) =
             self.output_metadata(resize.settings.metadata, output_width, output_height)?;
         let mut byte_limit = None;
+        let mut webp_selection = None;
         let (bytes, output_format, codec, reason) = match plan.operation {
             Operation::ResizeToGifLossless | Operation::ResizeToGifLossy => {
                 let icc = self.icc.as_ref().map(|p| p.bytes.as_slice());
@@ -1211,7 +1214,15 @@ impl ResizeSource {
                     };
                     Ok(bytes)
                 };
-                let bytes = if let Some(max_bytes) = plan.max_bytes {
+                let bytes = if plan.preset == Preset::WebpMaxLossless {
+                    let (Candidate::Encoded(bytes), selection) =
+                        webp_image::select(&image, &plan, &source.bytes, cancelled)?
+                    else {
+                        unreachable!("WebP-Ausgabe wird aus neuen Pixeln kodiert");
+                    };
+                    webp_selection = Some(selection);
+                    bytes
+                } else if let Some(max_bytes) = plan.max_bytes {
                     let (result, candidate) = crate::byte_limit::search(
                         max_bytes,
                         plan.min_quality.unwrap_or(u8::from(jpeg)),
@@ -1243,7 +1254,7 @@ impl ResizeSource {
             }
             _ => unreachable!("Unbekannte Operation für Größenänderung"),
         };
-        let bytes = if byte_limit.is_some() {
+        let bytes = if byte_limit.is_some() || webp_selection.is_some() {
             bytes
         } else {
             plan.finish_encoded(bytes)?
@@ -1254,6 +1265,7 @@ impl ResizeSource {
             .map_or(self.image.depth() as u8, |p| p.bit_depth);
         if let Some(mut report) = publish_or_skip(&plan, &bytes, &mut publication)? {
             report.byte_limit = byte_limit;
+            report.webp_selection = webp_selection;
             return Ok(report);
         }
         Ok(Report {
@@ -1290,6 +1302,7 @@ impl ResizeSource {
                 },
             }),
             byte_limit,
+            webp_selection,
             plan,
         })
     }

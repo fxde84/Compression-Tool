@@ -63,6 +63,7 @@ impl Workload {
                     Preset::FastRgba => &mut work.pending_png.fast_rgba,
                     Preset::Adaptive => &mut work.pending_png.adaptive,
                     Preset::Thorough => &mut work.pending_png.thorough,
+                    Preset::WebpMaxLossless => continue,
                     Preset::SmallestPixelExact => &mut work.pending_png.smallest_pixel_exact,
                     Preset::SmallestPixelExactRgba => {
                         &mut work.pending_png.smallest_pixel_exact_rgba

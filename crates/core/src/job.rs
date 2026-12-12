@@ -696,6 +696,7 @@ fn run_output(
     action: OriginalAction,
     staged: &mut Option<tempfile::NamedTempFile>,
     output_digests: bool,
+    cancelled: &AtomicBool,
 ) -> Result<Report> {
     let publication = match action {
         OriginalAction::Keep if !output_digests => crate::Publication::Normal,
@@ -705,7 +706,7 @@ fn run_output(
         }
         _ => crate::Publication::WithDigest,
     };
-    encode_planned_output(source, resize_source, expected, publication)
+    encode_planned_output(source, resize_source, expected, publication, cancelled)
 }
 
 fn encode_planned_output(
@@ -713,6 +714,7 @@ fn encode_planned_output(
     resize_source: Option<&ResizeSource>,
     expected: &Plan,
     publication: crate::Publication,
+    cancelled: &AtomicBool,
 ) -> Result<Report> {
     let target = Target {
         allow_replacement: publication.replaces_original(),
@@ -721,7 +723,13 @@ fn encode_planned_output(
     if expected.operation == crate::Operation::CopyOriginal {
         let actual = crate::copy_original::prepare(source, target)?;
         verify_plan(expected, &actual)?;
-        run_original(source, actual, crate::Reference::CopyOriginal, publication)
+        run_original(
+            source,
+            actual,
+            crate::Reference::CopyOriginal,
+            publication,
+            cancelled,
+        )
     } else if let Some(resize) = &expected.resize {
         let resize_source = resize_source.context("Skalierungsquelle fehlt")?;
         let actual = resize_source.prepare_with_crop(
@@ -733,12 +741,12 @@ fn encode_planned_output(
             resize.series_crop,
         )?;
         verify_plan(expected, &actual)?;
-        resize_source.run(source, actual, publication)
+        resize_source.run(source, actual, publication, cancelled)
     } else {
         let (actual, reference) =
             prepare_original(source, target, expected.preset, expected.quality)?;
         verify_plan(expected, &actual)?;
-        run_original(source, actual, reference, publication)
+        run_original(source, actual, reference, publication, cancelled)
     }
 }
 
@@ -778,6 +786,7 @@ pub(crate) fn stage_delivery(
         resize.as_ref(),
         plan,
         crate::Publication::Delivery(file),
+        cancelled,
     )
 }
 
@@ -902,6 +911,7 @@ impl<'a> ExportWork<'a> {
                         input.original_action,
                         &mut staged,
                         self.output_digests,
+                        self.cancelled,
                     ),
                 };
                 outputs.push(match result {
@@ -913,6 +923,10 @@ impl<'a> ExportWork<'a> {
                         };
                         notify(status, None);
                         OutputReport::Success(report)
+                    }
+                    Err(error) if error.is::<crate::media::Cancelled>() => {
+                        notify("cancelled", None);
+                        break;
                     }
                     Err(error) => {
                         let message = format!("{error:#}");

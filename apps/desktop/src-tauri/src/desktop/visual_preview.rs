@@ -209,7 +209,8 @@ pub(super) async fn preview_variant(
         Ok(PreviewStart::Complete(VariantPreview::Ready(images))) => {
             let response = json!({
                 "status": "ready", "before_bytes": before_bytes,
-                "after_bytes": images.output_bytes, "byte_limit": images.byte_limit
+                "after_bytes": images.output_bytes, "byte_limit": images.byte_limit,
+                "webp_selection": images.webp_selection
             });
             session.visual.images = Some(PendingImages {
                 sides: [images.before, images.after],
@@ -298,6 +299,7 @@ pub(super) async fn measure_preview_variant(
             output_bytes,
             after,
             byte_limit,
+            webp_selection,
         } => {
             if let Some(bytes) = after {
                 let pending = session.visual.images.get_or_insert_with(|| PendingImages {
@@ -308,7 +310,7 @@ pub(super) async fn measure_preview_variant(
                 pending.sides[1] = bytes;
             }
             Ok(
-                json!({"status":"ready", "before_bytes":before_bytes, "after_bytes":output_bytes, "byte_limit":byte_limit}),
+                json!({"status":"ready", "before_bytes":before_bytes, "after_bytes":output_bytes, "byte_limit":byte_limit, "webp_selection":webp_selection}),
             )
         }
         PreviewMeasurement::Skipped { reason, byte_limit } => {

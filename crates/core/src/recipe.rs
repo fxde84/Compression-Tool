@@ -78,6 +78,13 @@ impl Recipe {
                             && variant.resize.is_none()),
                     "Originalkopie erlaubt keine Format-, Preset-, Qualitäts- oder Größenänderung"
                 );
+                if let Some(preset) = variant.preset {
+                    preset.validate_webp(
+                        variant.format.as_deref(),
+                        variant.quality,
+                        variant.max_bytes,
+                    )?;
+                }
                 limit_qualities(
                     variant.format.as_deref(),
                     variant.max_bytes,
@@ -1262,6 +1269,9 @@ mod tests {
             serde_json::json!({"folder":"../anderer Ordner"}),
             serde_json::json!({"format":"pdf"}),
             serde_json::json!({"format":"webp","preset":"smallest_pixel_exact"}),
+            serde_json::json!({"format":"png","preset":"webp_max_lossless"}),
+            serde_json::json!({"format":"webp","preset":"webp_max_lossless","quality":100}),
+            serde_json::json!({"format":"webp","preset":"webp_max_lossless","max_bytes":4096}),
             serde_json::json!({"quality":101}),
             serde_json::json!({"format":"jpg","max_bytes":0}),
             serde_json::json!({"format":"jpg","max_bytes":500_000,"min_quality":0}),
