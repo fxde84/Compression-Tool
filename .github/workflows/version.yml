@@ -1,0 +1,27 @@
+name: Versionsprüfung
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Versionsnummern prüfen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tests/test_version.py
+      - name: Build-Version ermitteln
+        run: |
+          version=$(python tools/version.py --check)
+          echo "FX Compress & Convert $version" | tee -a "$GITHUB_STEP_SUMMARY"
