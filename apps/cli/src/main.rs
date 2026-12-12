@@ -440,9 +440,13 @@ fn audio_command(args: &[OsString]) -> Result<Value> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
+        println!("compression-tool {}", compression_core::VERSION);
+        return ExitCode::SUCCESS;
+    }
     if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
         println!(
-            "{USAGE}\n{VIDEO_USAGE}\n{AUDIO_USAGE}\n{}",
+            "compression-tool --version\n{USAGE}\n{VIDEO_USAGE}\n{AUDIO_USAGE}\n{}",
             recipe_command::DELIVERY_USAGE
         );
         return ExitCode::SUCCESS;

@@ -1,5 +1,6 @@
 [package]
 name = "compression-core"
+links = "fx_version"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

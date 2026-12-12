@@ -6,7 +6,7 @@ dependencies. A pre-existing installation is never used for this test.
 import argparse
 import ctypes
 import hashlib
-import json
+import sys
 import os
 from pathlib import Path
 import shutil
@@ -30,7 +30,6 @@ APP_ID = "de.fxde84.compressiontool"
 REG_PATH = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
 PRODUCT = "FX Compress & Convert"
 PROJECT = Path(__file__).resolve().parents[2]
-VERSION = json.loads((PROJECT / "apps/desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"]
 SILENT = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 
 
@@ -145,6 +144,8 @@ def compare_bundled_files(install, reference):
 
 
 def main(setup, reference=None):
+    version = subprocess.check_output(
+        [sys.executable, PROJECT / "tools/version.py", "--check"], text=True).strip()
     setup_hash = fingerprint([setup])[setup]
     print(f"Setup-SHA-256: {setup_hash}", flush=True)
     if ctypes.windll.shell32.IsUserAnAdmin():
@@ -180,7 +181,7 @@ def main(setup, reference=None):
             install.rmdir()
             subprocess.run([setup, *SILENT, f"/DIR={install}"], check=True, timeout=200)
             info = registration()
-            assert info and info["DisplayName"] == PRODUCT and info["DisplayVersion"] == VERSION, info
+            assert info and info["DisplayName"] == PRODUCT and info["DisplayVersion"] == version, info
             assert Path(info["InstallLocation"]).samefile(install)
             assert registration(winreg.HKEY_LOCAL_MACHINE) is None
             shortcut = shortcuts / (PRODUCT + ".lnk")

@@ -80,7 +80,7 @@ Enable **Save a verification manifest during export** before an export that keep
 
 Choose completion actions for a successful image export. The app can play a sound, open the destination, clear the source list, exit, or request Windows shutdown. The selection applies once. An incomplete export leaves the window and selection available. The app saves the completion report before exiting or requesting shutdown.
 
-Expand **Log** to see the current local JSONL log and open its folder. Installed and development builds use the app profile under `%LOCALAPPDATA%`. The portable app writes to `Daten/Logs`. Logs can contain file paths and technical errors. Check the contents before sharing a log.
+Expand **Log** to see the version number and the current local JSONL log and open its folder. On the command line, run `compression-tool --version`. A suffix such as `-dev.2` marks a development build. `-rc.1` marks a release candidate. Installed and development builds use the app profile under `%LOCALAPPDATA%`. The portable app writes to `Daten/Logs`. Logs can contain file paths and technical errors. Check the contents before sharing a log.
 
 ## OBS video
 
@@ -101,7 +101,7 @@ Choose a file for a single source or a folder for a batch. **Check export** chec
 
 ## Build and test
 
-Build the Windows interface with [Node.js 24 and the Rust and codec tools](../handbuch.md#cli-bauen-und-verwenden). Run from the repository root.
+Build the Windows interface with [Node.js 24 and the Rust and codec tools](../handbuch.md#cli-bauen-und-verwenden). Builds also require Python 3.11 or later to calculate the version. Set `FX_PYTHON` to select a specific interpreter. Numbered builds require a full Git history. Builds from source archives or shallow clones carry the `-dev.0+local` suffix. Run from the repository root.
 
 ```powershell
 npm.cmd ci --prefix apps/desktop

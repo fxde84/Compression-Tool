@@ -1,5 +1,6 @@
 """Check the real update notice with deterministic GitHub responses in WebView2."""
-import json
+import subprocess
+import sys
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -9,8 +10,12 @@ LATEST = "https://api.github.com/repos/fxde84/FX-Compress-and-Convert/releases/l
 
 
 def exercise(page):
-    config = Path(__file__).resolve().parents[2] / "apps/desktop/src-tauri/tauri.conf.json"
-    installed = json.loads(config.read_text(encoding="utf-8"))["version"]
+    tool = Path(__file__).resolve().parents[2] / "tools/version.py"
+    installed = subprocess.check_output([sys.executable, tool], text=True).strip()
+    page.locator("details.diagnostics summary").click()
+    expect(page.locator("#app-version")).to_be_visible()
+    expect(page.locator("#app-version")).to_have_text(f"Version {installed}")
+    page.locator("details.diagnostics summary").click()
     newer = f"{int(installed.split('.')[0]) + 1}.0.0"
     notice = page.locator("#update-notice")
     language = page.locator("#language")
@@ -39,6 +44,11 @@ def exercise(page):
         start_with(f"v{newer}", **options)
         expect(notice).to_be_hidden()
         expect(page.get_by_role("tab", name="Bilder")).to_be_enabled()
+
+    if "-" in installed:
+        stable = installed.split("-")[0]
+        start_with(f"v{stable}")
+        expect(notice).to_contain_text(f"Version {stable} ist verfügbar.")
 
     start_with(f"v{newer}")
     expect(notice).to_contain_text(f"Version {newer} ist verfügbar.")

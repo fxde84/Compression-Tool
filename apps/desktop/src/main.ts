@@ -245,8 +245,9 @@ for (const kind of ["images", "video", "audio"] as const) {
   };
 }
 
-interface LogStatus { path: string | null; error: string | null }
+interface LogStatus { path: string | null; error: string | null; version?: string }
 function showLog(status: LogStatus) {
+  if (status.version) el("app-version").textContent = `Version ${status.version}`;
   logAvailable = !!status.path && !status.error;
   button("open-log").disabled = !status.path;
   setLocalizedText(el("log-path"), () => [status.path, status.error && t("Protokollierung fehlgeschlagen: ") + diagnostic(status.error)].filter(Boolean).join(" · "));

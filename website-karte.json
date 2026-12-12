@@ -32,6 +32,10 @@
       "antwort": "Deine Medien bleiben auf deinem PC. Für den Update-Hinweis prüft die App GitHub auf eine neue Version."
     },
     {
+      "frage": "Wo finde ich meine Versionsnummer?",
+      "antwort": "Öffne unten im Fenster das Protokoll. Dort steht die Versionsnummer neben dem Pfad zur Protokolldatei."
+    },
+    {
       "frage": "Was ist der Unterschied zwischen Setup und portablem ZIP?",
       "antwort": "Mit dem Setup findest du die App im Startmenü. Das portable ZIP entpackst du und startest die App direkt aus dem Ordner."
     }

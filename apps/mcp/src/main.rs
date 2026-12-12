@@ -315,7 +315,7 @@ impl CompressionServer {
 impl ServerHandler for CompressionServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), compression_core::VERSION))
             .with_instructions("Plan image exports with plan_job, video exports with plan_video or plan_video_batch and audio exports with plan_audio. Review the destinations before calling run_job, then poll get_job_status and retrieve get_report. Paths are confined to the configured roots.")
     }
 }

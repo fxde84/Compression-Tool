@@ -1,16 +1,15 @@
 """Build the per-user Windows x64 setup from a release build and the pinned FFmpeg archive."""
 import argparse
-import json
 import subprocess
 import tempfile
 from pathlib import Path
 
 from package_portable import FFMPEG_URL, sha256, stage_ffmpeg
-from package_windows import desktop, root, stage_desktop
+from package_windows import desktop, package_version, root, stage_desktop
 
 
 def package(release, codec_licenses, archive, compiler, output):
-    version = json.loads((desktop / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"]
+    version = package_version(release)
     name = f"FX-Compress-Convert-{version}-Windows-x64-Setup"
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
@@ -21,7 +20,8 @@ def package(release, codec_licenses, archive, compiler, output):
         (app / "installed.flag").touch()
 
         subprocess.run([
-            compiler, "/Q", f"/DAppVersion={version}", f"/DStageDir={app}",
+            compiler, "/Q", f"/DAppVersion={version}", f"/DFileVersion={version.split('-')[0]}.0",
+            f"/DStageDir={app}",
             f"/O{staging}", f"/F{name}", desktop / "windows-installer.iss",
         ], check=True)
         setup = staging / (name + ".exe")

@@ -1,3 +1,5 @@
+pub const VERSION: &str = env!("FX_VERSION");
+
 pub mod audio;
 mod avif_image;
 mod byte_limit;
