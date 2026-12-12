@@ -300,7 +300,7 @@ Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditio
 
 `--preview-loading-only` prüft die Ladeanzeige bei laufender Vorschau, Abschluss, Fehler und Abbruch sowie mit reduzierter Bewegung.
 
-`--appearance-only` prüft die gespeicherte Darstellungswahl, simulierte Systemwechsel im laufenden Fenster, beide Monogramme, die Farben der drei Medienbereiche, die Kontexthilfe und den Dialog für die Bildvorschau. Mit `--screenshot dunkelmodus.png` speichert der Test die Ansicht mit einer vorbereiteten Bildvorschau.
+`--appearance-only` prüft die gespeicherte Darstellungswahl, simulierte Systemwechsel im laufenden Fenster, beide Monogramme, die Farben aller vier Reiter und die aktive Datei in der Metadatenansicht, die Kontexthilfe und den Dialog für die Bildvorschau. Mit `--screenshot dunkelmodus.png` speichert der Test die Ansicht mit einer vorbereiteten Bildvorschau.
 
 `--language-only` prüft den Wechsel zwischen Deutsch und Englisch, den Rezeptdialog, Bildvorschau, Prüfbogen und Lieferprüfung sowie je einen Bild-, Audio- und Videoexport auf Englisch.
 
