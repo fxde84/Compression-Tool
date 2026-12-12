@@ -58,6 +58,8 @@ jobs:
           python tests/integration/audio_cli.py target/release/compression-tool target/release/compression-mcp
       - name: MCP-Auftragsablauf, Ordnerfreigaben und Bildprüfsummen prüfen
         run: python tests/integration/mcp_jobs.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: MCP-Planseiten, Prozessabbruch und Wiederaufnahme prüfen
+        run: python tests/integration/mcp_recovery.py target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Lieferprüfung und gezielte Reparatur mit Ordner und ZIP über CLI prüfen
         run: python tests/integration/lieferpruefung.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Liefermanifest und Freigabe über MCP prüfen

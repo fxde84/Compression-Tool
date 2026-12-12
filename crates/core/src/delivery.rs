@@ -96,7 +96,7 @@ fn fingerprint(value: &impl Serialize) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
 }
 
-fn variant_hash(plan: &Plan) -> Result<String> {
+pub fn variant_hash(plan: &Plan) -> Result<String> {
     // All effective encoder settings, including newly added serde fields, participate.
     // The destination is matched separately and occupancy changes immediately after export.
     let mut recipe = serde_json::to_value(plan)?;

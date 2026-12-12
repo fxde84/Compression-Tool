@@ -3,7 +3,7 @@ mod jobs;
 mod report_file;
 
 use anyhow::{Context, Result, bail, ensure};
-use compression_core::{PerformanceOptions, with_performance};
+
 use jobs::{DeliveryMode, Jobs, ReportArgs};
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -78,7 +78,7 @@ struct VideoBatchArgs {
     items: Vec<VideoBatchItem>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
+#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PlanArgs {
     /// CLI recipe object, with schema_version 1 and a non-empty outputs array.
@@ -98,6 +98,11 @@ struct PlanArgs {
     output: PathBuf,
     /// record writes bildlieferung.json for a fresh export. check previews only repairs against an existing manifest.
     delivery_mode: Option<DeliveryMode>,
+    /// Return a planning ID immediately. Poll get_plan_status for the reviewed plan.
+    #[serde(default)]
+    background: bool,
+    /// Replan with the same recipe, input and output and verify earlier evidence.
+    resume_job_id: Option<String>,
     /// Optional maximum number of compute threads for this batch.
     #[schemars(range(min = 1))]
     threads: Option<usize>,
@@ -125,7 +130,7 @@ struct DeliveryPage {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct JobId {
-    /// ID returned by run_job in this server session.
+    /// ID from run_job. Saved image status is available with the same grants after restart.
     job_id: String,
 }
 
@@ -166,6 +171,7 @@ impl CompressionServer {
             .context("MCP-Arbeitsschritt ausführen")
             .and_then(|result| result);
         match result {
+            Ok(data) if data["mode"] == "blocked" => CallToolResult::structured_error(data),
             Ok(data) => CallToolResult::structured(data),
             Err(error) => CallToolResult::structured_error(compression_core::error_report(&error)),
         }
@@ -236,25 +242,44 @@ impl CompressionServer {
     }
 
     #[tool(
-        description = "Preview a CLI recipe using files or one input folder/ZIP. Returns a plan ID, matching outputs, reasons for variants excluded by recipe conditions, estimated memory per source, expected parallelism and pending PNG counts by preset. Optional threads and ram_mib constrain this batch. delivery_mode=record creates a manifest on export. delivery_mode=check reads that manifest and previews repairs. Review the repair rows before run_job."
+        description = "Preview an image recipe. Use background=true for large batches. Large plans return a summary and get_plan_page cursor. For explicit recovery repeat the request with resume_job_id and review conflicts. Optional threads and ram_mib constrain this batch. delivery_mode=record creates a manifest on export. delivery_mode=check reads that manifest and previews repairs. Review the repair rows before run_job."
     )]
     async fn plan_job(&self, Parameters(args): Parameters<PlanArgs>) -> CallToolResult {
-        self.execute(move |jobs| {
-            let limits = PerformanceOptions {
-                threads: args.threads,
-                ram_mib: args.ram_mib,
-            };
-            with_performance(limits, || {
-                jobs.plan_job(
-                    Value::Object(args.recipe),
-                    args.files,
-                    args.input,
-                    args.output,
-                    args.delivery_mode,
-                )
-            })
-        })
-        .await
+        let service = Arc::clone(&self.jobs);
+        self.execute(move |_| service.submit(args)).await
+    }
+
+    #[tool(
+        description = "Poll background planning. Wait for ready, inspect the summary and pages before run_job."
+    )]
+    async fn get_plan_status(
+        &self,
+        Parameters(args): Parameters<jobs::PlanningId>,
+    ) -> CallToolResult {
+        self.execute(move |jobs| jobs.planning_status(&args.planning_id))
+            .await
+    }
+
+    #[tool(
+        description = "Read output and omitted rows of a pending image plan in order. Follow next_offset until null."
+    )]
+    async fn get_plan_page(&self, Parameters(args): Parameters<DeliveryPage>) -> CallToolResult {
+        self.execute(move |jobs| jobs.plan_page(&args.plan_id, args.offset, args.limit))
+            .await
+    }
+
+    #[tool(
+        description = "List saved image jobs for these exact roots, newest first. Resume only by explicitly replanning with resume_job_id."
+    )]
+    async fn list_jobs(&self, Parameters(args): Parameters<jobs::HistoryArgs>) -> CallToolResult {
+        self.execute(move |jobs| jobs.history(args)).await
+    }
+
+    #[tool(
+        description = "Check read access and perform a temporary write probe under the output grant."
+    )]
+    async fn check_access(&self, Parameters(_): Parameters<Empty>) -> CallToolResult {
+        self.execute(Jobs::check_access).await
     }
 
     #[tool(

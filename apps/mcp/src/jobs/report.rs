@@ -26,7 +26,7 @@ pub(crate) enum ReportView {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReportArgs {
-    /// Session-local ID returned by run_job.
+    /// Job ID returned by run_job. Saved image reports require the same grants.
     pub(crate) job_id: String,
     /// auto returns small native reports inline or a summary. page returns output rows.
     #[serde(default)]
@@ -38,9 +38,15 @@ pub(crate) struct ReportArgs {
     pub(crate) limit: Option<usize>,
 }
 
+fn is_zero(v: &usize) -> bool {
+    *v == 0
+}
+
 #[derive(Default, Serialize)]
 struct Counts {
     written: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    reused: usize,
     skipped: usize,
     failed: usize,
     cancelled: usize,
@@ -68,6 +74,7 @@ impl FinishedReport {
         for output in &report.outputs {
             match output {
                 OutputReport::Success(row) if row.status == "skipped" => counts.skipped += 1,
+                OutputReport::Success(row) if row.status == "reused" => counts.reused += 1,
                 OutputReport::Success(_) => counts.written += 1,
                 OutputReport::Error { .. } => counts.failed += 1,
                 OutputReport::Cancelled { .. } => counts.cancelled += 1,
@@ -125,6 +132,7 @@ impl FinishedReport {
     pub(super) fn repair(result: RepairResult, file: Result<ReportFile>) -> Self {
         Self {
             counts: Counts {
+                reused: 0,
                 written: result.written.len(),
                 skipped: result.reverified.len() + result.omitted.len(),
                 ..Default::default()
@@ -260,7 +268,7 @@ impl FinishedReport {
 }
 
 // Writing to a slice stops even a single very large row without allocating it.
-fn encode_bounded(value: &impl Serialize, buffer: &mut [u8]) -> Result<Option<usize>> {
+pub(super) fn encode_bounded(value: &impl Serialize, buffer: &mut [u8]) -> Result<Option<usize>> {
     let capacity = buffer.len();
     let mut free = buffer;
     match serde_json::to_writer(&mut free, value) {
@@ -275,19 +283,40 @@ pub(super) fn page<T: Serialize>(
     offset: usize,
     limit: usize,
 ) -> Result<(Value, Option<usize>)> {
+    rows(
+        outputs.iter().skip(offset),
+        outputs.len(),
+        offset,
+        limit,
+        "Berichtseintrag",
+    )
+}
+
+pub(super) fn rows<T: Serialize>(
+    items: impl Iterator<Item = T>,
+    total: usize,
+    offset: usize,
+    limit: usize,
+    label: &str,
+) -> Result<(Value, Option<usize>)> {
+    ensure!(offset <= total, "Offset liegt hinter dem letzten Eintrag");
+    ensure!(
+        (1..=MAX_ROWS).contains(&limit),
+        "limit muss zwischen 1 und {MAX_ROWS} liegen"
+    );
     let mut buffer = vec![0; MAX_BYTES];
     buffer[0] = b'[';
     let mut used = 1;
     let mut next = offset;
-    for row in outputs[offset..].iter().take(limit) {
+    for row in items.take(limit) {
         let start = used + usize::from(next > offset);
         if start >= MAX_BYTES - 1 {
             break;
         }
-        let Some(len) = encode_bounded(row, &mut buffer[start..MAX_BYTES - 1])? else {
+        let Some(len) = encode_bounded(&row, &mut buffer[start..MAX_BYTES - 1])? else {
             if next == offset {
                 bail!(
-                    "Berichtseintrag {offset} überschreitet das Seitenlimit von {MAX_BYTES} Byte. Weitere Einträge beginnen bei offset {}.",
+                    "{label} {offset} überschreitet das Seitenlimit von {MAX_BYTES} Byte. Weitere Einträge beginnen bei offset {}.",
                     offset + 1
                 );
             }
@@ -302,7 +331,7 @@ pub(super) fn page<T: Serialize>(
     buffer[used] = b']';
     Ok((
         serde_json::from_slice(&buffer[..=used])?,
-        (next < outputs.len()).then_some(next),
+        (next < total).then_some(next),
     ))
 }
 
@@ -325,6 +354,9 @@ mod tests {
         let rows = ["x".repeat(MAX_BYTES), "tail".into()];
         let error = page(&rows, 0, 1).unwrap_err();
         assert!(error.to_string().contains("Berichtseintrag 0"));
+        let error = super::rows(rows.iter(), 2, 0, 1, "Planzeile").unwrap_err();
+        assert!(error.to_string().contains("Planzeile 0"));
+        assert!(error.to_string().contains("offset 1"));
         assert_eq!(page(&rows, 1, 1)?, (json!(["tail"]), None));
         assert_eq!(page(&rows, 2, 1)?, (json!([]), None));
         Ok(())

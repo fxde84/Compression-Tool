@@ -3,7 +3,7 @@ use compression_core::{JobPlan, OriginalAction};
 use same_file::Handle;
 use std::collections::HashSet;
 use std::fs::{self, File, Metadata};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,7 +14,7 @@ pub(crate) struct Access {
 
 pub(crate) struct Root {
     pub(crate) path: PathBuf,
-    canonical: PathBuf,
+    pub(crate) canonical: PathBuf,
     identity: Handle,
 }
 
@@ -306,10 +306,91 @@ impl Access {
                 ))
             })
         }
-        Ok(Self {
+        let access = Self {
             source: open(&source, "--source-root")?,
             output: open(&output, "--output-root")?,
-        })
+        };
+        access.check_read()?;
+        Ok(access)
+    }
+
+    pub(crate) fn check_read(&self) -> Result<()> {
+        self.source
+            .verify()
+            .context("--source-root: Freigabe prüfen")?;
+        fs::read_dir(&self.source.path)
+            .and_then(|mut entries| entries.next().transpose())
+            .with_context(|| {
+                format!(
+                    "--source-root: Ordner lesen ({})",
+                    self.source.path.display()
+                )
+            })?;
+        Ok(())
+    }
+
+    /// Probe only existing ancestors. Do not create a planned export tree.
+    pub(crate) fn check_write(&self, plan: Option<&JobPlan>) -> Result<()> {
+        self.output
+            .verify()
+            .context("--output-root: Freigabe prüfen")?;
+        let mut checked = HashSet::new();
+        let mut probe = |dir: &Path| -> Result<()> {
+            let existing = dir
+                .ancestors()
+                .find(|p| p.is_dir())
+                .context("Kein erreichbarer Zielordner")?;
+            ensure!(
+                existing.starts_with(&self.output.path),
+                "Ziel außerhalb der Freigabe"
+            );
+            if checked.insert(existing.to_owned()) {
+                let relative = existing.strip_prefix(&self.output.path)?;
+                self.output.directory(if relative.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    relative
+                })?;
+                let temp = tempfile::tempdir_in(existing).with_context(|| {
+                    format!(
+                        "--output-root: Schreibprobe, Unterordner anlegen ({})",
+                        existing.display()
+                    )
+                })?;
+                // A directory can grant permission to create subdirectories
+                // without allowing new files in the directory itself.
+                let mut file = tempfile::NamedTempFile::new_in(existing).with_context(|| {
+                    format!(
+                        "--output-root: Schreibprobe, Datei anlegen ({})",
+                        existing.display()
+                    )
+                })?;
+                file.write_all(b"probe").with_context(|| {
+                    format!(
+                        "--output-root: Prüfdatei schreiben ({})",
+                        existing.display()
+                    )
+                })?;
+                file.close()
+                    .context("--output-root: eigene Prüfdatei entfernen")?;
+                temp.close()
+                    .context("--output-root: eigenen Prüfordner entfernen")?;
+            }
+            Ok(())
+        };
+        probe(&self.output.path)?;
+        if let Some(plan) = plan {
+            for path in plan
+                .inputs
+                .iter()
+                .flat_map(|i| &i.outputs)
+                .filter_map(|p| p.destination.parent())
+                .collect::<HashSet<_>>()
+            {
+                probe(path)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn check_tree(

@@ -2,7 +2,7 @@ use crate::{access::Access, report_file};
 use anyhow::{Context, Result, bail, ensure};
 use compression_core::{
     JobPlan, Operation, OriginalAction, Preset, Recipe, audio, check_image,
-    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_output_digests,
+    plan_recipe_files_with_diagnostics, plan_recipe_with_diagnostics, run_job_with_checkpoints,
     video,
 };
 use serde::Serialize;
@@ -18,9 +18,13 @@ const SESSION_LIMIT: usize = 32;
 
 mod delivery;
 pub(crate) use delivery::DeliveryMode;
+mod planning;
 mod report;
+mod storage;
+pub(crate) use planning::PlanningId;
 use report::FinishedReport;
 pub(crate) use report::ReportArgs;
+pub(crate) use storage::HistoryArgs;
 
 #[derive(Default, Serialize)]
 struct PendingPng {
@@ -90,7 +94,9 @@ enum Approved {
         plan: JobPlan,
         output: PathBuf,
         record: bool,
+        checkpoint: storage::Definition,
     },
+    Blocked(Vec<compression_core::BlockedOutput>),
     Repair(delivery::Review),
     Video(video::VideoPlan),
     Audio(audio::AudioPlan),
@@ -114,6 +120,7 @@ impl Approved {
                 plan,
                 output,
                 record,
+                ..
             } => {
                 access.validate_plan(plan, output)?;
                 if *record {
@@ -122,6 +129,7 @@ impl Approved {
                 }
                 return Ok(());
             }
+            Self::Blocked(_) => bail!("Blockierter Plan ist nicht ausführbar"),
             Self::Repair(review) => return review.validate(access),
             Self::VideoBatch(batch) => {
                 for plan in batch.items.iter().filter_map(|row| row.plan.as_ref()) {
@@ -148,26 +156,38 @@ impl Approved {
         id: &str,
         cancel: &AtomicBool,
         completed: &AtomicUsize,
+        journal: Option<storage::Log>,
     ) -> Result<FinishedReport> {
-        self.validate(access)?;
+        if let Err(error) = self.validate(access) {
+            if let Some(log) = journal {
+                log.failed(access, &error)?;
+            }
+            return Err(error);
+        }
         match self {
+            Self::Blocked(_) => bail!("Blockierter Plan ist nicht ausführbar"),
             Self::Repair(review) => review.run(access, id, cancel),
             Self::Images {
                 plan,
                 output,
                 record,
+                ..
             } => {
-                let report = run_job_with_output_digests(
-                    plan,
-                    cancel,
-                    record,
-                    |event| {
+                let log = journal.context("Auftragsprotokoll fehlt")?;
+                let result = access.check_write(Some(&plan)).and_then(|_| {
+                    run_job_with_checkpoints(plan, cancel, &log, |event| {
                         if event.status != "started" {
                             completed.fetch_add(1, Ordering::Relaxed);
                         }
-                    },
-                    |_| {},
-                )?;
+                    })
+                });
+                let report = match result {
+                    Ok(report) => report,
+                    Err(error) => {
+                        log.failed(access, &error)?;
+                        return Err(error);
+                    }
+                };
                 let file = report_file::save(&access.output, id, &report);
                 let manifest = (record && report.status == "completed").then(|| {
                     let path = delivery::manifest_path(access, &output)?;
@@ -176,6 +196,7 @@ impl Approved {
                 });
                 let mut finished = FinishedReport::new(report, file);
                 finished.set_manifest(manifest);
+                log.finish(access, &finished)?;
                 Ok(finished)
             }
             Self::VideoBatch(plan) => {
@@ -260,6 +281,8 @@ pub(crate) struct Jobs {
     registry: Arc<Mutex<Registry>>,
     closing: AtomicBool,
     session: String,
+    planning: Mutex<Option<planning::Task>>,
+    saved: Mutex<Option<(String, storage::SavedReport)>>,
 }
 
 impl Jobs {
@@ -268,12 +291,20 @@ impl Jobs {
             access: Arc::new(Access::new(source_root, output_root)?),
             registry: Arc::new(Mutex::new(Registry::default())),
             closing: AtomicBool::new(false),
+            planning: Mutex::default(),
+            saved: Mutex::default(),
             session: format!(
                 "{:x}-{:x}",
                 std::process::id(),
                 SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
             ),
         })
+    }
+
+    pub(crate) fn check_access(&self) -> Result<Value> {
+        self.access.check_read()?;
+        self.access.check_write(None)?;
+        Ok(json!({"source_readable":true,"output_writable":true}))
     }
 
     fn open(&self) -> Result<()> {
@@ -291,9 +322,18 @@ impl Jobs {
     pub(crate) fn get_capabilities(&self) -> Result<Value> {
         Ok(json!({
             "core": compression_core::capabilities(),
-            "tools": ["get_capabilities","plan_job","run_job","get_job_status","get_report","cancel_job","check_images","get_delivery_page","inspect_video","plan_video","plan_video_batch","inspect_audio","plan_audio"],
+            "tools": ["get_capabilities","plan_job","get_plan_status","get_plan_page","list_jobs","check_access","run_job","get_job_status","get_report","cancel_job","check_images","get_delivery_page","inspect_video","plan_video","plan_video_batch","inspect_audio","plan_audio"],
             "source_root": self.access.source.path, "output_root": self.access.output.path,
             "delivery_modes":["record","check"],
+            "server": {"path":std::env::current_exe()?, "version":compression_core::VERSION,
+                "sha256":storage::file_hash(&std::env::current_exe()?)?.0},
+            "image_plans":{"background":true,"poll":"get_plan_status","page":"get_plan_page",
+                "max_inline_bytes":report::MAX_BYTES,"max_rows":report::MAX_ROWS,
+                "default_rows":report::DEFAULT_ROWS,"max_page_bytes":report::MAX_BYTES,
+                "row_order":["output","omitted"],"large_plan_mode":"summary"},
+            "image_history":{"list":"list_jobs","status":"get_job_status","report":"get_report",
+                "resume":"Repeat plan_job with the original arguments and resume_job_id. Review it before run_job.",
+                "requires_same_roots":true,"digest":"sha256","on_conflict":"block"},
             "original_actions": ["keep"], "path_mode": "relative_to_root",
             "on_conflict": "skip", "max_active_jobs": 1, "max_session_plans": SESSION_LIMIT,
             "reports": {"views":["auto","summary","page"],"file_root":"output","digest":"sha256",
@@ -303,22 +343,30 @@ impl Jobs {
         }))
     }
 
-    pub(crate) fn plan_job(
-        &self,
-        recipe: Value,
-        files: Option<Vec<PathBuf>>,
-        input: Option<PathBuf>,
-        output: PathBuf,
-        delivery_mode: Option<DeliveryMode>,
-    ) -> Result<Value> {
+    fn plan_job(&self, args: crate::PlanArgs) -> Result<Value> {
         self.open()?;
-        let recipe: Recipe = serde_json::from_value(recipe).context("Ungültiges Rezept")?;
+        let crate::PlanArgs {
+            recipe,
+            files,
+            input,
+            output,
+            delivery_mode,
+            resume_job_id,
+            ..
+        } = args;
+        let recipe: Recipe =
+            serde_json::from_value(Value::Object(recipe)).context("Ungültiges Rezept")?;
         ensure!(
             recipe.original_action == OriginalAction::Keep,
             "MCP bewahrt die Originaldateien (original_action: keep)"
         );
         recipe.validate_settings()?;
-        let target = self.access.output.directory(&output)?;
+        let request = json!({"recipe":recipe,"files":files,"input":input,"output":output,"delivery_mode":delivery_mode});
+        let target = self
+            .access
+            .output
+            .directory(&output)
+            .context("--output-root: Zielordner prüfen")?;
         let mut folders = Vec::new();
         for variant in &recipe.outputs {
             let folder = self
@@ -333,7 +381,9 @@ impl Jobs {
         // existing output trees before it resolves names against the filesystem.
         for folder in &folders {
             if folder.exists() {
-                self.access.check_tree(folder, &[], &self.closing)?;
+                self.access
+                    .check_tree(folder, &[], &self.closing)
+                    .context("--output-root: Zielbaum lesen")?;
             }
         }
         let plan = match (files, input) {
@@ -341,12 +391,21 @@ impl Jobs {
                 ensure!(!files.is_empty(), "Dateiliste ist leer");
                 let paths = files
                     .iter()
-                    .map(|file| self.access.source.file(file))
+                    .map(|file| {
+                        self.access
+                            .source
+                            .file(file)
+                            .with_context(|| format!("--source-root: {} prüfen", file.display()))
+                    })
                     .collect::<Result<Vec<_>>>()?;
                 plan_recipe_files_with_diagnostics(recipe, &paths, &target, &self.closing, |_| {})?
             }
             (None, Some(input)) => {
-                let source = self.access.source.container(&input)?;
+                let source = self
+                    .access
+                    .source
+                    .container(&input)
+                    .context("--source-root: Eingabe öffnen")?;
                 if source.is_dir() {
                     let same = target.exists() && same_file::is_same_file(&source, &target)?;
                     let excluded = if same {
@@ -354,7 +413,9 @@ impl Jobs {
                     } else {
                         std::slice::from_ref(&target)
                     };
-                    self.access.check_tree(&source, excluded, &self.closing)?;
+                    self.access
+                        .check_tree(&source, excluded, &self.closing)
+                        .context("--source-root: Quellbaum lesen")?;
                 }
                 plan_recipe_with_diagnostics(recipe, &source, &target, &self.closing, |_| {})?
             }
@@ -363,6 +424,10 @@ impl Jobs {
         .context("Planung abgebrochen")?;
         self.access.validate_plan(&plan, &target)?;
         if matches!(delivery_mode, Some(DeliveryMode::Check)) {
+            ensure!(
+                resume_job_id.is_none(),
+                "Lieferprüfung und Fortsetzen getrennt aufrufen"
+            );
             return self.check_delivery(plan, target);
         }
         let record = matches!(delivery_mode, Some(DeliveryMode::Record));
@@ -370,17 +435,8 @@ impl Jobs {
             let path = delivery::manifest_path(&self.access, &target)?;
             compression_core::delivery::validate_manifest_export(&path, &plan)?;
         }
-        let workload = Workload::from_plan(&plan);
-        let view = serde_json::to_value(&plan)?;
-        let id = self.register(
-            Approved::Images {
-                plan,
-                output: target,
-                record,
-            },
-            workload.total_outputs,
-        )?;
-        Ok(json!({"plan_id":id, "plan":view, "workload":workload}))
+        let checkpoint = storage::Definition::new(&self.access, &plan, request, resume_job_id)?;
+        self.preview(plan, target, record, checkpoint)
     }
 
     pub(crate) fn inspect_video(&self, source: &Path) -> Result<Value> {
@@ -539,7 +595,20 @@ impl Jobs {
                 .any(|entry| matches!(entry.phase, Phase::Running(_))),
             "Ein anderer Export läuft bereits"
         );
-        approved.validate(&self.access)?;
+        // A fresh image plan has already been checked. Repeat expensive path checks
+        // inside its worker so starting a large job does not block status calls.
+        let journal = if let Approved::Images { checkpoint, .. } = approved {
+            self.access.check_read()?;
+            self.access.check_write(None)?;
+            Some(storage::Log::begin(
+                Arc::clone(&self.access),
+                &job_id,
+                checkpoint,
+            )?)
+        } else {
+            approved.validate(&self.access)?;
+            None
+        };
         let cancel = Arc::new(AtomicBool::new(false));
         let entry = registry.entries.get_mut(&key).unwrap();
         let completed = Arc::clone(&entry.completed);
@@ -555,7 +624,7 @@ impl Jobs {
             .name("mcp-export".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    approved.run(&access, &job_id, &cancel, &completed)
+                    approved.run(&access, &job_id, &cancel, &completed, journal)
                 }));
                 let phase = match result {
                     Ok(Ok(finished)) => {
@@ -579,12 +648,12 @@ impl Jobs {
     }
 
     pub(crate) fn get_job_status(&self, job_id: &str) -> Result<Value> {
-        let key = self.key(job_id, "job")?;
-        lock(&self.registry)
-            .entries
-            .get(&key)
-            .context("Unbekannter Auftrag")?
-            .status(job_id)
+        if let Ok(key) = self.key(job_id, "job")
+            && let Some(entry) = lock(&self.registry).entries.get(&key)
+        {
+            return entry.status(job_id);
+        }
+        storage::status(&self.access, job_id)
     }
 
     pub(crate) fn cancel_job(&self, job_id: &str) -> Result<Value> {
@@ -598,13 +667,16 @@ impl Jobs {
     }
 
     pub(crate) fn get_report(&self, args: &ReportArgs) -> Result<Value> {
-        let key = self.key(&args.job_id, "job")?;
-        let report = match &lock(&self.registry)
-            .entries
-            .get(&key)
-            .context("Unbekannter Auftrag")?
-            .phase
-        {
+        let registry = lock(&self.registry);
+        let Some(entry) = self
+            .key(&args.job_id, "job")
+            .ok()
+            .and_then(|k| registry.entries.get(&k))
+        else {
+            drop(registry);
+            return self.saved_report(args);
+        };
+        let report = match &entry.phase {
             Phase::Finished(report) => Arc::clone(report),
             Phase::Failed(error) => bail!("Export ohne Abschlussbericht beendet: {error}"),
             _ => bail!("Abschlussbericht liegt noch nicht vor"),
@@ -644,6 +716,9 @@ impl Jobs {
         };
         if let Some(worker) = worker {
             let _ = worker.join();
+        }
+        if let Some(task) = self.planning.lock().unwrap().take() {
+            let _ = task.worker.join();
         }
     }
 }
