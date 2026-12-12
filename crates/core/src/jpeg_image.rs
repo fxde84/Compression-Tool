@@ -282,7 +282,7 @@ pub(crate) fn copyright_segments(
     data: &[u8],
     exif: &[u8],
     xmp: Option<&[u8]>,
-    notice: &str,
+    notice: Option<&str>,
     xmp_has_iptc_digest: bool,
 ) -> Result<Vec<(Range<usize>, Vec<u8>)>> {
     let markers = scan_markers(data, MarkerUse::Copyright)?;
@@ -312,6 +312,7 @@ pub(crate) fn copyright_segments(
     let mut separate_digest = false;
     for range in markers.app13 {
         let original = &data[range.start + 4..range.end];
+        let Some(notice) = notice else { break };
         let Some(body) = iptc::replace_copyright(original, notice)? else {
             separate_digest |= iptc::has_digest(original)?;
             continue;
@@ -340,7 +341,7 @@ pub(crate) fn with_copyright_metadata(
     data: &[u8],
     exif: &[u8],
     xmp: Option<&[u8]>,
-    notice: &str,
+    notice: Option<&str>,
     xmp_has_iptc_digest: bool,
 ) -> Result<Vec<u8>> {
     let changes = copyright_segments(data, exif, xmp, notice, xmp_has_iptc_digest)?;

@@ -237,13 +237,16 @@ pub(crate) fn read_sources(
     }))
 }
 
-fn attribute_range(text: &str, attr: Attribute) -> Range<usize> {
+pub(crate) fn attribute_range(text: &str, attr: Attribute) -> Range<usize> {
     let full = attr.range();
     let quote = text[full.clone()].find(['\'', '"']).unwrap();
     full.start + quote + 1..full.end - 1
 }
 
-fn property_value<'a>(node: Node<'a, '_>, packet: &str) -> Result<(Range<usize>, &'a str)> {
+pub(crate) fn property_value<'a>(
+    node: Node<'a, '_>,
+    packet: &str,
+) -> Result<(Range<usize>, &'a str)> {
     let container = node
         .children()
         .find(|n| n.has_tag_name((RDF, "Description")))
@@ -379,7 +382,7 @@ fn descriptions<'a, 'i>(rdf: Node<'a, 'i>) -> Result<Vec<Node<'a, 'i>>> {
     Ok(nodes)
 }
 
-fn escaped(value: &str) -> String {
+pub(crate) fn escaped(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('"', "&quot;")
@@ -389,7 +392,7 @@ fn escaped(value: &str) -> String {
         .replace('\r', "&#13;")
 }
 
-fn document(text: &str) -> Result<Document<'_>> {
+pub(crate) fn document(text: &str) -> Result<Document<'_>> {
     ensure!(text.len() <= MAX_BYTES, "XMP-Paket überschreitet 8 MiB");
     Document::parse_with_options(
         text,

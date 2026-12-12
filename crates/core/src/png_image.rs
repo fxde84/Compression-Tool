@@ -8,7 +8,9 @@ mod adaptive;
 mod copyright;
 mod palette;
 mod strict;
-pub(crate) use copyright::{copyright_metadata, text_copyright, with_copyright_metadata};
+pub(crate) use copyright::{
+    copyright_metadata, edit_text, read_info, text_copyright, with_copyright_metadata,
+};
 
 pub const MAX_BYTES: usize = 128 * 1024 * 1024;
 pub(crate) use adaptive::MAX_SEARCH_PIXELS;

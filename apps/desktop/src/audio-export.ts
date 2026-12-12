@@ -223,6 +223,7 @@ export function createAudioExport(onStateChange: () => void) {
 
   return {
     get busy() { return phase !== "idle"; },
+    get metadataSources() { return paths.map(source => ({ source, included: !excluded.has(source) })); },
     get hasSources() { return paths.length > 0; },
     reset() {
       if (phase !== "idle") return;

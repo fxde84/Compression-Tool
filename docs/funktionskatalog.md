@@ -4,6 +4,10 @@
 
 Dieser Katalog beschreibt die Funktionen und Referenztests für FX Compress & Convert 0.1.0. Die Tabellen zur ursprünglichen Planung sind als solche gekennzeichnet. Die Schritt-für-Schritt-Anleitungen stehen im [Windows-Handbuch](handbuch.md).
 
+## Medienübergreifende Metadatenbearbeitung
+
+Der Windows-Reiter [Metadaten](handbuch.md#metadaten-bearbeiten) verbindet die vorhandenen Quelllisten der Bereiche Bilder, Video und Audio. Der Einstieg aus einer Rezeptspalte wählt den Herkunftsfilter. Änderungen und Zielpfad gehören zur einzelnen Quelle einschließlich ZIP-Eintrag. Der Kopie-Export arbeitet unabhängig von Konvertierungsrezepten und überprüft die geänderten Felder vor der Veröffentlichung. [Windows-Test mit elf Formaten](../tests/integration/desktop_metadata.py)
+
 ## Audioexport
 
 Die Windows-App, die Kommandozeile (CLI) und der lokale MCP-Server erzeugen FLAC, WAV, MP3, M4A (AAC) und Opus. In der Windows-App lassen sich mehrere Dateien gemeinsam exportieren.

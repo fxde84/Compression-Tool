@@ -21,6 +21,7 @@ pub use job::series_crop::{SeriesCrop, SeriesCropSettings};
 mod jpeg_image;
 mod jxl_image;
 mod media;
+pub mod metadata;
 mod originals;
 pub mod performance;
 pub use performance::{PerformanceLimits, PerformanceOptions, with_performance};

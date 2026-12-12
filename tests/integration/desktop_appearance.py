@@ -48,8 +48,9 @@ def check_appearance(page, dark):
     expect(mark).to_have_css("color", rgb(ink))
     logo = mark.locator("img:visible")
     expect(logo).to_have_count(1)
-    expect(logo).to_have_css("width", "29px")
-    expect(logo).to_have_css("height", "29px")
+    # Fractional Windows scaling can report 28.9974 CSS pixels for a 29 px logo.
+    box = logo.bounding_box()
+    assert box and all(abs(box[axis] - 29) < 0.02 for axis in ("width", "height")), box
     # Inspect the displayed asset, including fully transparent and opaque pixels.
     logo_color = logo.evaluate("""async el => {
         await el.decode();
@@ -111,7 +112,7 @@ def exercise(page, root, check_columns, screenshot=None):
         chooser.select_option(scheme)
         surface = rgb("#202023" if dark else "#FFFFFF")
         accent = rgb("#C0ADFF" if dark else "#5940B4")
-        for name in ("Video", "Audio", "Bilder"):
+        for name in ("Video", "Audio", "Metadaten", "Bilder"):
             tab = page.get_by_role("tab", name=name)
             tab.click()
             expect(tab).to_have_attribute("aria-selected", "true")
@@ -119,6 +120,13 @@ def exercise(page, root, check_columns, screenshot=None):
             expect(tab).to_have_css("color", accent)
             panel = page.get_by_role("tabpanel", name=name)
             check_columns(panel)
+            if name == "Metadaten":
+                files = panel.locator("#metadata-sources button")
+                expect(files).to_have_count(3)
+                current = panel.locator('#metadata-sources button[aria-current="true"]')
+                expect(current).to_have_css("background-color", rgb("#30283E" if dark else "#EEE9FE"))
+                readable_surface(current.locator("strong"), dark)
+                expect(panel.locator('[data-field="PNG/Title"]')).to_be_visible()
             result_area = panel.locator('[data-column="results"] .result-body, [data-column="results"] .media-card-body')
             expect(result_area).to_have_css("background-color", rgb("#131316" if dark else "#ECECF1"))
             for column in ("sources", "settings", "results"):

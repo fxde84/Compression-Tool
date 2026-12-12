@@ -310,6 +310,7 @@ export function createVideoBatch(onStateChange: () => void) {
 
   return {
     get busy() { return phase !== "idle"; },
+    get metadataSources() { return rows.map(row => ({ source: row.path, included: row.include.checked })); },
     get hasSources() { return rows.length > 0; },
     reset() {
       if (phase !== "idle") return;
