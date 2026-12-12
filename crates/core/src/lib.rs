@@ -47,9 +47,10 @@ pub use xmp::report::{
 pub use copyright::{CopyrightAction, CopyrightChange, CopyrightEdit, CopyrightMode};
 pub use job::{
     BlockedOutput, DeferredPreview, Input, InputPlan, Job, JobPlan, JobProgress, JobReport,
-    OmittedVariant, Output, OutputReport, PlanningFailures, PreviewImages, PreviewMeasurement,
-    PreviewStart, SizeEstimate, SizeTotals, VariantPreview, plan_job, plan_job_cancellable,
-    run_job, run_job_with_diagnostics, run_job_with_output_digests, run_job_with_progress,
+    OmittedVariant, Output, OutputCheckpoints, OutputReport, PlanningFailures, PreviewImages,
+    PreviewMeasurement, PreviewStart, SizeEstimate, SizeTotals, VariantPreview, plan_job,
+    plan_job_cancellable, run_job, run_job_with_checkpoints, run_job_with_diagnostics,
+    run_job_with_output_digests, run_job_with_progress,
 };
 pub use originals::{OriginalAction, OriginalReport};
 use recipe::Target;
@@ -831,7 +832,7 @@ pub fn run_cancellable(job: Prepared, cancelled: &AtomicBool) -> Result<Option<R
 
 enum Publication<'a> {
     Normal,
-    WithDigest,
+    WithDigest(Option<&'a dyn OutputCheckpoints>),
     Replacement(&'a mut NamedTempFile),
     Delivery(&'a mut NamedTempFile),
     Preview {
@@ -861,7 +862,7 @@ impl Publication<'_> {
     fn output_digest(&self, bytes: &[u8]) -> Option<[u8; 32]> {
         matches!(
             self,
-            Self::WithDigest | Self::Replacement(_) | Self::Delivery(_)
+            Self::WithDigest(_) | Self::Replacement(_) | Self::Delivery(_)
         )
         .then(|| Sha256::digest(bytes).into())
     }
@@ -1023,6 +1024,11 @@ fn publish_or_skip(
     fs::create_dir_all(parent)?;
     let mut temp = NamedTempFile::new_in(parent)?;
     write_candidate(&mut temp, bytes, plan)?;
+    if let Publication::WithDigest(Some(checkpoints)) = publication {
+        // Save the verified digest before the atomic rename. After a crash only
+        // an existing, matching file can be reused. A missing file is retried.
+        checkpoints.prepared(plan, Sha256::digest(bytes).into())?;
+    }
     match temp.persist_noclobber(destination) {
         Ok(_) => Ok(None),
         Err(e) if e.error.kind() == ErrorKind::AlreadyExists => Ok(Some(skipped(plan.clone()))),

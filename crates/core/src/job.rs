@@ -689,24 +689,45 @@ pub(crate) fn check_plan_paths(plan: &JobPlan) -> Result<HashMap<&Path, PathBuf>
     )
 }
 
+/// Optional durable evidence for verified outputs of a keep-original batch.
+pub trait OutputCheckpoints: Sync {
+    fn prepared(&self, plan: &Plan, digest: [u8; 32]) -> Result<()>;
+    fn reuse(&self, plan: &Plan) -> Result<Option<([u8; 32], usize)>>;
+}
+
 fn run_output(
     source: &Source,
     resize_source: Option<&ResizeSource>,
     expected: &Plan,
     action: OriginalAction,
     staged: &mut Option<tempfile::NamedTempFile>,
-    output_digests: bool,
-    cancelled: &AtomicBool,
+    work: &ExportWork<'_>,
 ) -> Result<Report> {
     let publication = match action {
-        OriginalAction::Keep if !output_digests => crate::Publication::Normal,
+        OriginalAction::Keep if !work.output_digests => crate::Publication::Normal,
         OriginalAction::Replace if expected.source == expected.destination => {
             let parent = expected.source.parent().context("Quellordner fehlt")?;
             crate::Publication::Replacement(staged.insert(tempfile::NamedTempFile::new_in(parent)?))
         }
-        _ => crate::Publication::WithDigest,
+        _ => crate::Publication::WithDigest(work.checkpoints),
     };
-    encode_planned_output(source, resize_source, expected, publication, cancelled)
+    let mut report =
+        encode_planned_output(source, resize_source, expected, publication, work.cancelled)?;
+    if report.reason == "destination_exists"
+        && let Some(checkpoints) = work.checkpoints
+        && let Some((digest, size)) = checkpoints.reuse(&report.plan)?
+    {
+        report.status = "reused";
+        report.reason = "sha256_verified";
+        report.verified = true;
+        report.output_digest = Some(digest);
+        report.output_bytes = Some(size);
+        report.size_change = Some(SizeChange::between(
+            report.plan.input_bytes as u64,
+            size as u64,
+        ));
+    }
+    Ok(report)
 }
 
 fn encode_planned_output(
@@ -838,6 +859,7 @@ struct ExportWork<'a> {
     total: usize,
     cancelled: &'a AtomicBool,
     output_digests: bool,
+    checkpoints: Option<&'a dyn OutputCheckpoints>,
     usage: JobUsage,
     archive: std::sync::Mutex<SourceReader>,
 }
@@ -910,8 +932,7 @@ impl<'a> ExportWork<'a> {
                         expected,
                         input.original_action,
                         &mut staged,
-                        self.output_digests,
-                        self.cancelled,
+                        self,
                     ),
                 };
                 outputs.push(match result {
@@ -1012,6 +1033,32 @@ pub fn run_job_with_output_digests(
     plan: JobPlan,
     cancelled: &AtomicBool,
     output_digests: bool,
+    progress: impl FnMut(JobProgress<'_>),
+    on_original: impl FnMut(&OriginalReport),
+) -> Result<JobReport> {
+    execute(plan, cancelled, output_digests, None, progress, on_original)
+}
+
+pub fn run_job_with_checkpoints(
+    plan: JobPlan,
+    cancelled: &AtomicBool,
+    checkpoints: &dyn OutputCheckpoints,
+    progress: impl FnMut(JobProgress<'_>),
+) -> Result<JobReport> {
+    ensure!(
+        plan.inputs
+            .iter()
+            .all(|i| i.original_action == OriginalAction::Keep),
+        "Fortsetzbare Aufträge müssen Originale behalten"
+    );
+    execute(plan, cancelled, true, Some(checkpoints), progress, |_| {})
+}
+
+fn execute(
+    plan: JobPlan,
+    cancelled: &AtomicBool,
+    output_digests: bool,
+    checkpoints: Option<&dyn OutputCheckpoints>,
     mut progress: impl FnMut(JobProgress<'_>),
     mut on_original: impl FnMut(&OriginalReport),
 ) -> Result<JobReport> {
@@ -1058,6 +1105,7 @@ pub fn run_job_with_output_digests(
         total,
         cancelled,
         output_digests,
+        checkpoints,
         usage: JobUsage::default(),
         archive: std::sync::Mutex::default(),
     };

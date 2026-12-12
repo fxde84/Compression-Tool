@@ -6,7 +6,7 @@ use std::io::{self, BufWriter, Seek, Write};
 use std::path::Path;
 use tempfile::NamedTempFile;
 
-const DIRECTORY: &str = ".bildkompression-berichte";
+pub(crate) const DIRECTORY: &str = ".bildkompression-berichte";
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct ReportFile {
