@@ -43,9 +43,10 @@ function defaultTarget(row: Source) {
   return mediaFolder(row.source) + fileName(row).replace(/(\.[^.]+)$/, "-meta$1");
 }
 
-function node(tag: string, value: string) {
+function node(tag: string, value: string, className = "") {
   const item = document.createElement(tag);
   item.textContent = value;
+  item.className = className;
   return item;
 }
 
@@ -81,33 +82,51 @@ export function createMetadataEditor(onStateChange: () => void) {
     byId("empty").hidden = !!rows.length;
     byId("empty").textContent = sources.length ? t("Keine Dateien in diesem Bereich. Wähle „Alle“ für die gemeinsame Liste.") :
       t("Füge Dateien in Bilder, Video oder Audio hinzu. Sie erscheinen hier automatisch.");
-    list.replaceChildren(...rows.map(row => {
+    const hadFocus = list.contains(document.activeElement);
+    list.replaceChildren(...rows.map((row, index) => {
       const id = keyOf(row);
       const li = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.origin = row.kind;
       button.setAttribute("aria-current", String(id === key));
+      button.tabIndex = id === key ? 0 : -1;
       const draft = drafts.get(id);
-      const details = [t(origins[row.kind])];
-      if (!row.included) details.push(t("Im Rezept abgewählt"));
-      if (draft?.changes.size) details.push(draft.saved ? t("Gespeichert") : t("Geändert"));
-      button.append(node("small", details.join(" · ")), node("strong", fileName(row)), node("span", pathLabel(row)));
+      const details = node("span", "", "metadata-source-origin");
+      details.append(node("span", t(origins[row.kind])));
+      if (draft?.changes.size) details.append(node("span", t(draft.saved ? "Gespeichert" : "Geändert"), "metadata-source-state"));
+      button.append(details, node("strong", fileName(row)));
+      if (!row.included) button.append(node("small", t("Im Rezept abgewählt")));
+      if (row.archive_member) {
+        const memberFolder = mediaFolder(row.archive_member);
+        if (memberFolder) button.append(node("span", memberFolder, "metadata-source-path"));
+      }
+      button.append(node("span", row.archive_member ? row.source : mediaFolder(row.source), "metadata-source-path"));
       button.title = pathLabel(row);
-      button.onclick = () => {
-        if (key !== id) {
-          select(row);
-          list.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus({ preventScroll: true });
+      button.onclick = () => { if (key !== id) select(row); };
+      button.onkeydown = event => {
+        let next: number;
+        switch (event.key) {
+          case "ArrowUp": next = Math.max(0, index - 1); break;
+          case "ArrowDown": next = Math.min(rows.length - 1, index + 1); break;
+          case "Home": next = 0; break;
+          case "End": next = rows.length - 1; break;
+          default: return;
         }
+        event.preventDefault();
+        select(rows[next]);
+        list.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus();
       };
       li.append(button);
       return li;
     }));
+    if (hadFocus) list.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus({ preventScroll: true });
   }
 
   function preview() {
     const draft = drafts.get(key);
-    byId("filename").textContent = destination.value.trim().split(/[\\/]/).pop() || "";
+    destination.title = destination.value.trim();
+    byId("filename").textContent = destination.title.split(/[\\/]/).pop() || "";
     const busy = phase !== "idle";
     list.inert = busy;
     fields.disabled = origin.disabled = destination.disabled = browse.disabled = reload.disabled = busy;
@@ -115,11 +134,14 @@ export function createMetadataEditor(onStateChange: () => void) {
     const panel = byId("preview");
     panel.replaceChildren();
     byId("target").hidden = !draft?.inspection.fields.some(f => f.editable);
-    if (!changes.length) panel.append(node("p", t("Noch keine Änderungen.")));
+    if (!changes.length) panel.append(node("p", t("Noch keine Änderungen."), "metadata-empty-preview"));
     for (const field of changes) {
-      const change = node("div", "");
-      change.append(node("strong", label(field) + " · " + field.group),
-        node("span", field.value || "—"), node("span", "→ " + (draft!.changes.get(field.id) || t("Entfernen"))));
+      const change = node("div", "", "metadata-change");
+      const values = node("dl", "");
+      const updated = draft!.changes.get(field.id)!;
+      values.append(node("dt", t("Bisher")), node("dd", field.value || "—"),
+        node("dt", t("Neu")), node("dd", updated || t("Entfernen"), updated ? "metadata-new-value" : "metadata-remove-value"));
+      change.append(node("strong", label(field)), node("small", field.group + " · " + field.name), values);
       panel.append(change);
     }
     const blocked = changes.some(f => f.group === "Copyright" && !draft!.changes.get(f.id)?.trim());
@@ -127,11 +149,13 @@ export function createMetadataEditor(onStateChange: () => void) {
     undo.disabled = busy || !changes.length;
     action.disabled = busy || !changes.length || !destination.value.trim() || Boolean(same) || blocked || !!draft?.saved;
     cancel.hidden = phase !== "export";
-    status.toggleAttribute("data-error", !!draft?.error || !!same || blocked);
+    const error = !!draft?.error || !!same || blocked;
+    status.toggleAttribute("data-error", error);
+    status.dataset.state = phase === "export" ? "progress" : error ? "error" : draft?.saved ? "success" : "";
     status.textContent = phase === "export" ? t("Kopie wird geschrieben und geprüft …") :
       draft?.error ? diagnostic(draft.error) : same ? t("Bitte eine andere Zieldatei wählen.") :
       blocked ? t("Copyright kann nur ersetzt werden.") :
-      draft?.saved ? t("Kopie gespeichert · {0}", draft.saved) : "";
+      draft?.saved ? t("Kopie gespeichert.") : "";
   }
 
   function search() {
@@ -155,8 +179,8 @@ export function createMetadataEditor(onStateChange: () => void) {
     reload.textContent = draft?.changes.size ? t("Verwerfen und neu laden") : t("Neu laden");
     byId("info").textContent = loading ? t("Metadaten werden gelesen …") :
       loadError ? diagnostic(loadError) : !active ? t("Wähle links eine Datei aus.") :
-      !editable ? t("Für diese Datei sind keine bearbeitbaren Felder verfügbar.") :
-      t("Die Änderungen gelten nur für die gewählte Datei.");
+      !editable ? t("Für diese Datei sind keine bearbeitbaren Felder verfügbar.") : "";
+    byId("info").toggleAttribute("data-error", !!loadError);
     fields.replaceChildren();
     if (draft) {
       for (const writable of [true, false]) {
@@ -167,10 +191,11 @@ export function createMetadataEditor(onStateChange: () => void) {
           item.append(node("span", label(field)), node("small", field.group + " · " + field.name));
           if (writable) {
             const input = document.createElement("textarea");
-            input.rows = 1;
             input.dataset.field = field.id;
             input.maxLength = 16384;
             input.value = draft.changes.get(field.id) ?? field.value;
+            const longText = /description|comment|lyrics|synopsis/i.test(field.name) || input.value.length > 80 || input.value.includes("\n");
+            input.rows = longText ? 3 : 1;
             item.classList.toggle("changed", draft.changes.has(field.id));
             input.oninput = () => {
               const dirty = draft.changes.size > 0;
