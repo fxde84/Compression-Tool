@@ -49,7 +49,7 @@ impl Log {
 
     pub fn status(&self) -> Value {
         let writer = self.writer.lock().unwrap();
-        json!({"path":writer.path, "error":writer.error})
+        json!({"path":writer.path, "error":writer.error, "version":compression_core::VERSION})
     }
 
     pub fn save_report(&self, id: u64, report: &JobReport) -> Result<PathBuf> {

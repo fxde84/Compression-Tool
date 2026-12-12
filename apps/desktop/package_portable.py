@@ -1,7 +1,6 @@
 """Prepare the portable Windows x64 download from a release build and the pinned FFmpeg archive."""
 import argparse
 import hashlib
-import json
 import os
 import shutil
 import subprocess
@@ -9,7 +8,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from package_windows import desktop, root, stage_desktop
+from package_windows import desktop, package_version, root, stage_desktop
 
 
 FFMPEG_BUILD = "ffmpeg-n9.0.2-17-g2a571b6068-win64-lgpl-shared-9.0"
@@ -59,7 +58,7 @@ def stage_ffmpeg(archive, dest):
 
 
 def package(release, codec_licenses, archive, output):
-    version = json.loads((desktop / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"]
+    version = package_version(release)
     name = f"FX-Compress-Convert-{version}-Windows-x64-portabel"
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:

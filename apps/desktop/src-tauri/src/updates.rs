@@ -24,6 +24,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn previews_offer_the_matching_stable_release() {
+        for version in ["0.2.0-dev.11", "0.2.0-rc.1"] {
+            let current = Version::parse(version).unwrap();
+            assert!(newer_stable(&current, "v0.1.1").is_none());
+            assert!(newer_stable(&current, "v0.2.0-rc.2").is_none());
+            assert_eq!(
+                newer_stable(&current, "v0.2.0"),
+                Some(Version::new(0, 2, 0))
+            );
+        }
+    }
+
+    #[test]
     fn offers_only_newer_stable_versions() {
         let current = Version::new(1, 2, 9);
         for tag in ["v1.2.10", "1.10.0", "v2.0.0+windows"] {

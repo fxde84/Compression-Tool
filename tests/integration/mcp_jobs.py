@@ -2,6 +2,7 @@
 import hashlib
 import json
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -60,7 +61,10 @@ def run(server, source, output):
     def fingerprint(data):
         return hashlib.sha256(data).hexdigest()
 
+    tool = Path(__file__).resolve().parents[2] / "tools/version.py"
+    version = subprocess.check_output([sys.executable, tool], text=True).strip()
     with McpClient([server, "--source-root", source, "--output-root", output]) as client:
+        assert client.initialized["serverInfo"]["version"] == version
         names = {tool["name"] for tool in client.tools()}
         assert {"get_capabilities", "check_images", "plan_job", "run_job", "get_job_status", "get_report", "cancel_job"} <= names
         info, = client.call("check_images", {"files": ["A.png"]})["images"]

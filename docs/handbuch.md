@@ -192,7 +192,7 @@ Die Auswahl gilt für einen Export. Für die Abschlussaktionen muss jede geplant
 
 ### Sitzungsprotokoll
 
-Öffne unten im Fenster **Protokoll**. Dort siehst du den Pfad zur Datei der laufenden Sitzung. **Protokollordner öffnen** öffnet den zugehörigen Ordner im Explorer.
+Öffne unten im Fenster **Protokoll**. Dort siehst du die Versionsnummer und den Pfad zur Datei der laufenden Sitzung. In der Kommandozeile zeigt `compression-tool --version` dieselbe Nummer an. Eine Endung wie `-dev.2` kennzeichnet einen Entwicklungsstand, `-rc.1` einen Veröffentlichungskandidaten. **Protokollordner öffnen** öffnet den zugehörigen Ordner im Explorer.
 
 | Windows-Version | Speicherort der Sitzungsprotokolle |
 | --- | --- |
@@ -267,7 +267,7 @@ python apps/desktop/package_portable.py --ffmpeg-archive "C:\Downloads\ffmpeg-n9
 Der Paketierer prüft das Originalarchiv per SHA-256 und legt das versionierte ZIP samt Prüfsumme unter `target/portable-windows` ab. Der Integrationstest entpackt das fertige Paket, prüft den Start bei fehlender Runtime und exportiert Bild, Audio und Video ohne systemweites FFmpeg. Mit den unten genannten Testabhängigkeiten auf einem Windows-Testdesktop ausführen:
 
 ```powershell
-python tests/integration/portable_windows.py target/portable-windows/FX-Compress-Convert-0.1.1-Windows-x64-portabel.zip
+python tests/integration/portable_windows.py "target/portable-windows/FX-Compress-Convert-$(python tools/version.py --check)-Windows-x64-portabel.zip"
 ```
 
 Für das Windows-Setup denselben Desktop-Build, dieselben Codec-Lizenzen und dasselbe FFmpeg-Archiv verwenden. Der Paketierer benötigt den Compiler `ISCC.exe` aus Inno Setup 6 (getestet mit 6.7.4). Liegt der Compiler bereits im Suchpfad, kann `--iscc` entfallen.
@@ -275,7 +275,7 @@ Beide Paketierer kopieren die MIT-Lizenz aus der Datei `LICENSE` im Projektordne
 
 ```powershell
 python apps/desktop/package_installer.py --ffmpeg-archive "C:\Downloads\ffmpeg-n9.0.2-17-g2a571b6068-win64-lgpl-shared-9.0.zip" --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-python tests/integration/installer_windows.py target/installer-windows/FX-Compress-Convert-0.1.1-Windows-x64-Setup.exe
+python tests/integration/installer_windows.py "target/installer-windows/FX-Compress-Convert-$(python tools/version.py --check)-Windows-x64-Setup.exe"
 ```
 
 Der Paketierer legt das Setup und seine SHA-256-Datei nebeneinander unter `target/installer-windows` ab. Der Integrationstest benötigt ein normales Windows-Testkonto mit WebView2 und den Abhängigkeiten des Fenstertests. Dort installiert er das Setup, startet die Anwendung über die Startmenü-Verknüpfung, prüft Medienexporte und deinstalliert die Anwendung wieder. Bei einer bestehenden Installation stoppt der Test vor dem ersten Eingriff. Mit `--reference-portable <Pfad-zum-ZIP>` vergleicht der Test außerdem die installierten Medienwerkzeuge und Lizenzdateien mit der portablen Ausgabe.
@@ -316,7 +316,7 @@ Fotostapel lassen sich nach Bildtitel und Aufnahmedatum aus den Metadaten benenn
 
 Für gemischte Hoch- und Querformate kannst du pro Ausgabe die kurze oder die lange Kante festlegen. Das Beispiel begrenzt die jeweils gewählte Seite auf höchstens 1200 Pixel und erzeugt beide Varianten in einem Durchlauf. [Kantenrezept](../examples/fotokanten.json)
 
-Der Build benötigt stabiles Rust, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools mit den Komponenten C++ Clang-Compiler und ClangCL-Toolset sowie das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif, libaom und libjxl werden beim Bauen in das Programm eingebunden.
+Der Build benötigt stabiles Rust, Python ab 3.11 für die Versionsberechnung, CMake, einen C/C++-Compiler, NASM und Perl im Suchpfad. Unter Windows werden die MSVC Build Tools mit den Komponenten C++ Clang-Compiler und ClangCL-Toolset sowie das Windows SDK verwendet. Unter Ubuntu können NASM und Perl über die Paketverwaltung installiert werden. Die Bildcodecs einschließlich libavif, libaom und libjxl werden beim Bauen in das Programm eingebunden. Für nummerierte Builds brauchst du die vollständige Git-Historie. Bei einem Quellarchiv oder einer gekürzten Historie kennzeichnet `-dev.0+local` den lokalen Build. Mit `FX_PYTHON` kannst du bei Bedarf den Pfad zum Python-Interpreter festlegen.
 
 ```sh
 cargo build --release --locked --workspace

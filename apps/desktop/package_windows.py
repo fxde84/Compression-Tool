@@ -1,12 +1,27 @@
 """Stage the checked Windows executable with its codec and desktop licenses."""
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
 desktop = Path(__file__).resolve().parent
 root = desktop.parents[1]
+
+
+def package_version(release):
+    version = subprocess.check_output(
+        [sys.executable, root / "tools/version.py", "--check"], text=True).strip()
+    exe = release / "compression-desktop.exe"
+    product = subprocess.check_output([
+        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+        "[Diagnostics.FileVersionInfo]::GetVersionInfo($env:FX_PACKAGE_EXE).ProductVersion",
+    ], env={**os.environ, "FX_PACKAGE_EXE": str(exe)}, text=True).strip()
+    if product != version:
+        raise ValueError(f"{exe.name} has version {product}, expected {version}")
+    return version
 
 
 def copy_notices(package, source, licenses):
@@ -49,4 +64,5 @@ def stage_desktop(release, codec_licenses, dest):
 
 if __name__ == "__main__":
     release = root / "target/release"
+    package_version(release)
     stage_desktop(release, release / "licenses", root / "target/desktop-windows")

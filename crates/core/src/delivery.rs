@@ -22,7 +22,7 @@ pub use repair::{repair_file, repair_file_cancellable};
 pub const MANIFEST_NAME: &str = "bildlieferung.json";
 const LOCK_NAME: &str = ".bildlieferung.lock";
 // Bump the renderer revision when a change invalidates previously approved exports.
-const CORE_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/1");
+const CORE_VERSION: &str = concat!(env!("FX_VERSION"), "/1");
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
