@@ -153,7 +153,7 @@ jobs:
         run: python tests/integration/reconcile_xmp_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: XMP-Konfliktbericht und Vorrang mit den exportierten Werten vergleichen
         run: python tests/integration/xmp_conflict_cli.py target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
-      - name: Lizenzhinweise, MCP-Anleitung und Katalogrezepte zum Build beilegen
+      - name: Lizenzen, MCP-Installationshilfe, Anleitungen und Katalogrezepte beilegen
         run: python apps/cli/package_files.py
       - uses: actions/upload-artifact@v4
         with:
@@ -161,12 +161,21 @@ jobs:
           path: |
             target/release/compression-tool${{ runner.os == 'Windows' && '.exe' || '' }}
             target/release/compression-mcp${{ runner.os == 'Windows' && '.exe' || '' }}
+            target/release/LICENSE
+            target/release/tools/install_mcp.py
             target/release/docs/mcp.md
+            target/release/docs/en/mcp.md
             target/release/docs/mcp-bericht-comic-look.md
             target/release/docs/rgba-stapel.md
             target/release/examples/icon-katalog*.json
             target/release/licenses/
           if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        with:
+          name: compression-tool-${{ runner.os }}-x64
+          path: target/cli-package
+      - name: Programme, Lizenzen und MCP-Installation im entpackten Paket prüfen
+        run: python tests/integration/cli_package.py target/cli-package
       - uses: actions/setup-node@v4
         if: runner.os == 'Windows'
         with:

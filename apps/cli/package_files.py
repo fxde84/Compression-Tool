@@ -10,7 +10,12 @@ parser.add_argument("--release-dir", type=Path, default=Path("target/release"))
 release = parser.parse_args().release_dir
 notices = release / "licenses"
 
-for relative in (Path("docs/mcp.md"), Path("docs/mcp-bericht-comic-look.md"), Path("docs/rgba-stapel.md"), *sorted(Path("examples").glob("icon-katalog*.json"))):
+for relative in (
+    Path("LICENSE"), Path("tools/install_mcp.py"),
+    Path("docs/mcp.md"), Path("docs/en/mcp.md"),
+    Path("docs/mcp-bericht-comic-look.md"), Path("docs/rgba-stapel.md"),
+    *sorted(Path("examples").glob("icon-katalog*.json")),
+):
     dest = release / relative
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(relative, dest)
@@ -85,9 +90,10 @@ for package in ("webp", "libwebp-sys"):
     for path in roots[package].glob("LICENSE*"):
         if path.is_file():
             shutil.copyfile(path, dest / f"{package}-{path.name}")
-for package in ("fast_image_resize", "ctrlc", "nix", "roxmltree", "oxiri"):
+for package in ("fast_image_resize", "ctrlc", "nix", "roxmltree", "oxiri",
+                "kamadak-exif", "mutate_once", "mp4ameta"):
     dest = notices / package
     dest.mkdir(parents=True, exist_ok=True)
-    names = ("LICENSE",) if package == "nix" else ("LICENSE-APACHE", "LICENSE-MIT")
+    names = ("LICENSE",) if package in ("nix", "kamadak-exif", "mutate_once") else ("LICENSE-APACHE", "LICENSE-MIT")
     for name in names:
         shutil.copyfile(roots[package] / name, dest / name)
