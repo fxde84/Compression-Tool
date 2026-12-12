@@ -1,6 +1,6 @@
 # Integration test reference files
 
-[Deutsch](README.md) · **English**
+**English** · [Deutsch](README.md)
 
 ## Photoshop references
 

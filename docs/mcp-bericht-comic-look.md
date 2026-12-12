@@ -1,6 +1,6 @@
 # MCP-Abschlussbericht bei 5.408 Ausgaben
 
-**Deutsch** · [English](en/technical-notes.md#large-mcp-report-measurement)
+[English](en/technical-notes.md#large-mcp-report-measurement) · **Deutsch**
 
 Bei einem Stapeltest am 5. Dezember 2026 meldete der Server einen abgeschlossenen Export (`completed`). Beim anschließenden Abruf des vollständigen Berichts brach die Verbindung mit `Transport closed` ab. Laut Lieferprüfung waren alle 5.408 PNGs vorhanden und geprüft.
 

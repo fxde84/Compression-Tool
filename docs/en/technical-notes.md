@@ -10,6 +10,8 @@
 - **Video**. Convert supported H.264 OBS MP4 and MKV recordings to MP4 or WebM, with per-file track choice and byte limit. Batch reports identify successful, occupied, failed, and canceled outputs. [Video guide](handbook.md#obs-video)
 - **Quality checks**. Reference outputs check decoded pixels and alpha, JPEG coefficients where applicable, profiles, oriented dimensions, source fingerprints, and size totals. The image engine estimates memory per source and limits concurrent processing. [Feature catalog and regression coverage](../funktionskatalog.md)
 
+The development build also supports rotation and cropping per image recipe variant and a shared editor for tags on loaded images, video, and audio. The metadata editor writes a separate copy. [Rotate and crop](handbook.md#rotate-and-crop-photos) · [Edit metadata](handbook.md#edit-metadata)
+
 ## Adaptive PNG optimization
 
 The `adaptive` preset starts from the fast lossless result. For appropriate images up to 4,194,304 pixels it can try an exact palette of at most 256 entries, including distinct colors under zero alpha. When useful, it also tries another PNG filter. Larger images use the fast result. Use `fast_rgba` or `smallest_pixel_exact_rgba` when RGBA is required.

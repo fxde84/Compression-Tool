@@ -1,6 +1,6 @@
 # Local MCP server
 
-[Deutsch](../mcp.md) · **English** · [All English guides](README.md)
+**English** · [Deutsch](../mcp.md) · [All English guides](README.md)
 
 `compression-mcp` exposes local image, audio, and video operations over MCP via STDIO on Windows and Linux. A client starts the executable with a source folder and a destination folder that you grant it access to. The CLI and MCP programs are in the manually built platform artifacts. To build them locally, run `cargo build --release --locked -p compression-mcp -p compression-tool`.
 

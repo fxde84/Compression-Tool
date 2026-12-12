@@ -1,6 +1,8 @@
 # Windows handbook
 
-[Deutsch](../handbuch.md) · **English** · [All English guides](README.md)
+**English** · [Deutsch](../handbuch.md) · [All English guides](README.md)
+
+This handbook follows the development version. For guides for your installed version, see the [release notes](https://github.com/fxde84/FX-Compress-and-Convert/releases). [Windows screenshots](../screenshots/README.md)
 
 ## Install or run portable
 
@@ -10,13 +12,15 @@ Both downloads include FFmpeg and FFprobe and use the Microsoft Edge WebView2 Ru
 
 ## Use the main window
 
-Choose **Images**, **Video**, or **Audio**. Add sources on the left, choose settings and a destination in the middle, and preview or export on the right. Switching tabs preserves their selections and settings. **New job** clears the current tab. Drag files into the window or paste files copied in Explorer with **Ctrl+V** to open the matching tab. Focus an **i** button with Tab, open it with Enter, and close it with Esc.
+Choose **Images**, **Video**, or **Audio** to prepare an export. Use **Metadata** for tags on loaded files. Add sources on the left, choose settings and a destination in the middle, and preview or export on the right. Switching tabs preserves their selections and settings. **New job** clears the current tab. Drag files into the window or paste files copied in Explorer with **Ctrl+V** to open the matching tab. Focus an **i** button with Tab, open it with Enter, and close it with Esc.
 
 **Language** offers **System**, **Deutsch**, and **English**. German variants of the Windows display language select German. Other Windows display languages select English. The app applies the language immediately and remembers your selection. **Appearance** offers **System**, **Light**, and **Dark**. System follows the Windows theme while the app runs.
 
 At launch, the app checks GitHub for a newer stable release. **Open download** opens the official release page. **Later** dismisses the notice for that session. Exports run locally and work offline.
 
 ## Edit metadata
+
+[Metadata screenshot](../screenshots/development/metadata-en.png)
 
 Choose **Metadata** to see files already loaded in **Images**, **Video**, and **Audio**. **Edit metadata** in the middle column of a media tab opens the same view filtered to that tab. Choose **All** to see every source, including files excluded from a recipe. Paths and ZIP member names distinguish files with identical names.
 
@@ -45,7 +49,7 @@ Click **Image preview** on a planned variant to generate a temporary candidate i
 
 After export, **Compare images** opens the saved variant alongside the original. Use **1:1** to inspect pixels and switch backgrounds to check transparent edges. The visual comparison supports static PNG, JPEG, and WebP, plus PSD composite to WebP.
 
-**Open proof sheet** shows twelve outputs per page at actual pixel size. Filters apply to all pages. Use them to view a specific recipe variant or find missing or omitted files. **Recheck files** refreshes their status. Select an output for an individual view or an original comparison.
+**Open proof sheet** shows twelve outputs per page at actual pixel size. Filters apply to all pages. Use them to view a specific recipe variant or find missing or omitted files. **Recheck files** refreshes their status. Select an output for an individual view or an original comparison. [Proof sheet screenshot](../screenshots/development/proof-sheet-en.png)
 
 ### Edit recipes
 
@@ -62,6 +66,8 @@ Choose **New** to start a draft, **Open…** to edit a JSON recipe, or **Save as
 
 ### Rotate and crop photos
 
+[Recipe editor screenshot](../screenshots/development/rotate-and-crop-en.png)
+
 Under **More variant options → Rotate and crop**, choose a clockwise quarter turn or enable **Set crop rectangle**. Enter the left and top offsets and the width and height in pixels. The top-left pixel is (0, 0). **Rotate, then crop** uses coordinates in the rotated photo. **Crop, then rotate** uses the upright original, including camera orientation. The variant size applies afterwards. Create two variants to use different crops for a shop image and a banner. Preview the plan to see the order and dimensions, then open the image comparison for supported formats.
 
 ### Size limits and PNG optimization
@@ -74,7 +80,7 @@ For a static PNG, **Adaptive · Lossless PNG** starts with a quick encoder and t
 
 Under **More recipe options**, enable **Edit copyright notice** for supported JPEG, static PNG, and static WebP outputs. Fill empty notices or replace existing ones. To edit only the notice, use **Same as source** and **Original dimensions** and leave quality blank. The preview lists the proposed change for each photo.
 
-Enable **Save a verification manifest during export** before an export that keeps the originals. The file `bildlieferung.json` records verified outputs. Later, choose the same sources and destination and select **Check delivery**. The app identifies missing, changed, and outdated outputs. Review the repair plan before choosing **Regenerate files**. Valid outputs are preserved.
+Enable **Save a verification manifest during export** before an export that keeps the originals. The file `bildlieferung.json` records verified outputs. Later, choose the same sources and destination and select **Check delivery**. The app identifies missing, changed, and outdated outputs. Review the repair plan before choosing **Regenerate files**. Valid outputs are preserved. [Delivery check screenshot](../screenshots/development/delivery-check-en.png)
 
 ### Completion actions and logs
 

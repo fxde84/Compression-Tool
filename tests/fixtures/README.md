@@ -1,6 +1,6 @@
 # Referenzdateien für die Integrationstests
 
-**Deutsch** · [English](README.en.md)
+[English](README.en.md) · **Deutsch**
 
 ## Photoshop-Referenzen
 

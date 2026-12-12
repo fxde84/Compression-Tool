@@ -1,10 +1,10 @@
 # Kommandozeile für Bild-, Audio- und Videoexporte
 
-**Deutsch** · [English](en/cli.md)
+[English](en/cli.md) · **Deutsch**
 
 Mit `compression-tool` kannst du Bilder, Audio und Video per Skript exportieren. Für ein Bild genügen Quell- und Zielpfad. Für mehrere Ausgaben pro Bild kannst du ein Rezept oder eine JSON-Auftragsdatei verwenden.
 
-Die Windows-Downloads von Version 0.1.0 enthalten die Desktop-App. Die Kommandozeile kannst du aus dem Quellcode bauen oder aus dem passenden CLI-Artefakt eines manuellen GitHub-Builds entpacken. Die Beispiele verwenden `compression-tool` im Suchpfad. Nach einem lokalen Build unter Windows kannst du im Projektordner stattdessen `.\target\release\compression-tool.exe` eingeben. [Bauanleitung](handbuch.md#cli-bauen-und-verwenden)
+Die [offiziellen Windows-Downloads](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest) enthalten die Desktop-App. Die Kommandozeile kannst du aus dem Quellcode bauen oder aus dem passenden CLI-Artefakt eines manuellen GitHub-Builds entpacken. Die Beispiele verwenden `compression-tool` im Suchpfad. Nach einem lokalen Build unter Windows kannst du im Projektordner stattdessen `.\target\release\compression-tool.exe` eingeben. [Bauanleitung](handbuch.md#cli-bauen-und-verwenden)
 
 **Erstes Beispiel.** Lege eine Kopie deines PNGs unter `input/Bild.png` ab. Der erste Befehl zeigt die verfügbaren Funktionen. Mit dem zweiten prüfst du den Auftrag und speicherst ihn in `plan.json`. Erst der dritte schreibt die Ausgabe.
 

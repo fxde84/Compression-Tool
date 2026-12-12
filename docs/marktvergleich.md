@@ -1,6 +1,6 @@
 # Bildkompression im Vergleich
 
-**Deutsch** · [English](en/technical-notes.md#png-comparison-with-other-tools)
+[English](en/technical-notes.md#png-comparison-with-other-tools) · **Deutsch**
 
 Die Messungen und der Wettbewerbsvergleich stammen vom 4. Dezember 2026 (Commit `9c07933`). Die damaligen Vorschläge sind unten von der späteren Umsetzung getrennt.
 

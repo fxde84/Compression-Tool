@@ -1,6 +1,6 @@
 # Verify and repair an image delivery
 
-[Deutsch](../lieferpruefung.md) · **English** · [All English guides](README.md)
+**English** · [Deutsch](../lieferpruefung.md) · [All English guides](README.md)
 
 The verification manifest `bildlieferung.json` records relative output paths, source files or ZIP entries, and SHA-256 digests of the source, effective settings, and output. It includes the image engine version and outputs deliberately omitted by size rules. Keep the originals and the original output folder with its manifest.
 

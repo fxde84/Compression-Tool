@@ -1,47 +1,43 @@
 # FX Compress & Convert
 
-**Deutsch** · [English](README.en.md)
+**English** · [Deutsch](README.de.md)
 
-Mit FX Compress & Convert kannst du Bilder, Videos und Audiodateien auf deinem Windows-PC verkleinern und umwandeln. Exportiere zum Beispiel mehrere Photoshop-Grafiken als WebP oder bereite eine OBS-Aufnahme mit der gewünschten Tonspur für ein Uploadlimit von 25 MB vor.
+Compress and convert images, audio, and video files locally on Windows. Export Photoshop graphics as WebP, convert a voice recording to lossless FLAC, or prepare an OBS recording with your preferred audio track and a 25 MB upload limit.
 
-**[Für Windows herunterladen](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest)** · [Handbuch öffnen](docs/handbuch.md) · **[Roadmap](ROADMAP.md)**
+**[Download for Windows](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest)** · [Windows guide](docs/en/handbook.md) · [English documentation](docs/en/README.md) · **[Roadmap](docs/en/roadmap.md)**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vergleich-dunkel.png">
-  <img src="docs/screenshots/vergleich-hell.png" alt="Das Motiv Abendlicht als PNG und WebP nebeneinander im Bildvergleich. Beide Bilder sind 1536 × 864 Pixel groß.">
-</picture>
+The download page provides the stable Windows release. The screenshots below show the development build. [Screenshot gallery](docs/screenshots/README.md)
 
-Beim Beispielbild „Abendlicht“ sinkt die Dateigröße durch den verlustfreien WebP-Export von 11.080 auf 3.282 Byte. Das Bild behält seine 1536 × 864 Pixel. [Vergleich in Hell](docs/screenshots/vergleich-hell.png) · [Vergleich in Dunkel](docs/screenshots/vergleich-dunkel.png)
+![Image preview comparing the original PNG and a lossless WebP variant](docs/screenshots/development/comparison-en.png)
 
-## Was möchtest du exportieren?
+## What can you export?
 
-| Bereich | Was du damit machen kannst | Screenshots |
+| Tab | What you can do | Screenshots |
 | --- | --- | --- |
-| **Bilder** | Die Dateigröße eines PNG bei gleicher Auflösung reduzieren, das Gesamtbild einer Photoshop-Datei (PSD) als WebP speichern oder ein Bild in mehreren Größen ausgeben. Die Vorschau zeigt Original und Ausgabe nebeneinander. | [Hell](docs/screenshots/bilder-hell.png) · [Dunkel](docs/screenshots/bilder-dunkel.png) |
-| **Video** | H.264-Aufnahmen aus OBS im MP4- oder MKV-Format einzeln oder gemeinsam als MP4 oder WebM exportieren. Pro Aufnahme kannst du eine Tonspur und eine maximale Dateigröße in MB festlegen. Nach dem Export siehst du, wie groß die fertige Datei ist. | [Hell](docs/screenshots/video-hell.png) · [Dunkel](docs/screenshots/video-dunkel.png) |
-| **Audio** | Eine Sprachaufnahme, etwa eine 16-Bit-WAV-Datei mit PCM-Ton, verlustfrei als FLAC speichern. Für kleinere Dateien stehen MP3, M4A (AAC) und Opus zur Wahl. Für die Weiterbearbeitung kannst du unkomprimiertes WAV ausgeben. | [Hell](docs/screenshots/audio-hell.png) · [Dunkel](docs/screenshots/audio-dunkel.png) |
+| **Images** | Optimize a PNG at its original dimensions, export the composite stored in a Photoshop PSD as WebP, or create multiple sizes from one image. Preview original and output side by side. | [View](docs/screenshots/development/images-en.png) |
+| **Video** | Export compatible H.264 OBS recordings in MP4 or MKV format as MP4 or WebM, individually or in a batch. Choose an audio track and an upload limit for each recording. | [View](docs/screenshots/development/video-en.png) |
+| **Audio** | Save a 16-bit PCM WAV recording as lossless FLAC. Choose MP3, M4A (AAC), or Opus for smaller files, or uncompressed WAV for editing. | [View](docs/screenshots/development/audio-en.png) |
 
-<p>
-  <a href="docs/screenshots/video-dunkel.png"><img src="docs/screenshots/video-dunkel.png" width="49%" alt="Video in Dunkel. Eine OBS-Aufnahme mit Mikrofonspur und einem Limit von 2 MB wurde als WebM exportiert."></a>
-  <a href="docs/screenshots/audio-hell.png"><img src="docs/screenshots/audio-hell.png" width="49%" alt="Audio in Hell. Die App zeigt den Größenvergleich für den Export einer WAV-Aufnahme als MP3 mit 128 kbit/s."></a>
-</p>
+Select files on the left, choose settings and a destination in the middle, and preview or export on the right. Each tab keeps its own selection and settings.
 
-Du arbeitest von links nach rechts. Wähle zuerst deine Dateien aus. Lege in der Mitte Format und Ziel fest. Rechts prüfst und startest du den Export. Wenn du den Reiter wechselst, bleiben deine Auswahl und Einstellungen erhalten.
+**In development:** Rotate and crop each output variant in the recipe editor. Edit tags in the shared Metadata tab and export a separate copy. [Rotate and crop](docs/screenshots/development/rotate-and-crop-en.png) · [Metadata](docs/screenshots/development/metadata-en.png)
 
-## Unter Windows starten
+## Get started on Windows
 
-- **Für deinen eigenen PC** wählst du auf der Downloadseite die Datei, deren Name auf `Windows-x64-Setup.exe` endet. Starte das Setup und folge dem Assistenten. Danach findest du **FX Compress & Convert** im Startmenü. Die App lässt sich unter **Einstellungen → Apps** deinstallieren. Deine Einstellungen und exportierten Dateien bleiben dabei erhalten.
-- **Für einen USB-Stick oder die Nutzung ohne Installation** wählst du die Datei, deren Name auf `Windows-x64-portabel.zip` endet. Entpacke das ZIP vollständig in einen Ordner, in dem du Dateien speichern kannst. Öffne dort `compression-desktop.exe`. Wenn du die App mitnehmen möchtest, beende sie und kopiere den ganzen Ordner. Er enthält auch deine Einstellungen und Protokolle im Unterordner `Daten`.
+- **Install for your Windows account.** Download the file ending in `Windows-x64-Setup.exe` and follow the setup wizard. Find the app in the Start menu. Windows **Settings → Apps** provides uninstallation. Your preferences and exported files stay available.
+- **Run from a folder or USB drive.** Download the file ending in `Windows-x64-portabel.zip`, extract the entire archive to a writable folder and open `compression-desktop.exe`. To move it, close the app and copy the whole folder, including its `Daten` directory with preferences and logs.
 
-Beide Downloads enthalten die Medienwerkzeuge FFmpeg und FFprobe. Für die Oberfläche nutzt die App die **Microsoft Edge WebView2 Runtime**. Fehlt sie auf deinem PC, kannst du über den Starthinweis die Downloadseite von Microsoft öffnen.
+Both downloads include FFmpeg and FFprobe. The app uses the **Microsoft Edge WebView2 Runtime**. If it is missing, the startup prompt links to Microsoft's download page.
 
-## Anleitungen und Entwicklung
+Open **Language** to switch between **System**, **Deutsch**, and **English**. Open **Appearance** to choose **System**, **Light**, or **Dark**. The language changes immediately, including while an export is running. When GitHub has a newer stable release, the app offers its download page.
 
-- [Handbuch für die Windows-App](docs/handbuch.md) – Rezepte anlegen, Vorschauen vergleichen und Stapelaufträge verarbeiten.
-- [Kommandozeile für Windows und Linux](docs/cli.md) – dieselben Aufträge in Skripten ausführen und Berichte auswerten.
-- [Lokaler MCP-Server](docs/mcp.md) – Medienverarbeitung automatisieren und die erlaubten Quell- und Zielordner festlegen.
-- [Windows-App bauen](docs/handbuch.md#windows-app-bauen-und-prüfen) und [lokal testen](docs/handbuch.md#lokal-testen) – vom Quellcode zur geprüften Anwendung.
+## Guides and development
 
-## Lizenz
+- [Windows guide](docs/en/handbook.md) – create recipes, compare previews, and run batch exports.
+- [Windows and Linux command line](docs/en/cli.md) – run jobs in scripts and read reports.
+- [Local MCP server](docs/en/mcp.md) – automate media processing with access to the folders you choose.
+- [Build and test](docs/en/handbook.md#build-and-test) – build the app and run the relevant checks locally.
 
-Der eigene Programmcode von FX Compress & Convert steht unter der [MIT-Lizenz](LICENSE). Die Lizenzhinweise für mitgelieferte Komponenten wie FFmpeg und FFprobe findest du im Ordner `licenses` der Windows-Version.
+## License
+
+The project's source code is [MIT-licensed](LICENSE). Windows packages ship third-party notices, including the FFmpeg and FFprobe notices, in the `licenses` folder.

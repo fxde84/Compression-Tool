@@ -1,6 +1,6 @@
 # FX Compress & Convert roadmap
 
-[Deutsch](../../ROADMAP.md) · **English** · [Project overview](../../README.en.md) · [Releases](https://github.com/fxde84/FX-Compress-and-Convert/releases)
+**English** · [Deutsch](../../ROADMAP.md) · [Project overview](../../README.md) · [Releases](https://github.com/fxde84/FX-Compress-and-Convert/releases)
 
 How small can a file get while keeping fine edges, readable text and the audio track you need? The next improvements aim to help you answer that question before you export.
 

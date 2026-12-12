@@ -1,6 +1,6 @@
 # Adaptive verlustfreie PNG-Optimierung
 
-**Deutsch** · [English](en/technical-notes.md#adaptive-png-optimization)
+[English](en/technical-notes.md#adaptive-png-optimization) · **Deutsch**
 
 Mit **Adaptiv · verlustfreies PNG** sucht der Windows-Rezepteditor nach einer kleineren PNG-Datei. Bei einem Bild in Originalgröße bleiben Auflösung, Farbwerte und Transparenz erhalten. Änderst du im selben Rezept die Bildgröße, erhält die PNG-Kompression die Pixel des skalierten Bildes. Die Kommandozeile verwendet `--preset adaptive`, ein Rezept für Desktop, CLI oder MCP verwendet `"preset": "adaptive"`.
 

@@ -1,6 +1,6 @@
 # Command-line guide
 
-[Deutsch](../cli.md) · **English** · [All English guides](README.md)
+**English** · [Deutsch](../cli.md) · [All English guides](README.md)
 
 `compression-tool` runs the same local processing as the desktop app. The Windows packages contain the desktop app. At build time, the Windows and Linux CI artifacts contain the CLI and MCP binaries. You can also build them with `cargo build --release --locked -p compression-tool -p compression-mcp`. On Windows the binaries end in `.exe`. For audio and video, keep FFmpeg and FFprobe on PATH.
 

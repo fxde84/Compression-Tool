@@ -1,6 +1,6 @@
 # Laufzeit und RAM für 1.000 Icons und 1.000 Fotoeingaben
 
-**Deutsch** · [English](en/technical-notes.md#batch-performance-and-memory)
+[English](en/technical-notes.md#batch-performance-and-memory) · **Deutsch**
 
 ## Parallelverarbeitung mit 1, 8 und 16 Threads
 

@@ -1,6 +1,6 @@
 # Beispielrezepte und Ideen für den Rezepteditor
 
-**Deutsch** · [English](en/technical-notes.md#example-recipes)
+[English](en/technical-notes.md#example-recipes) · **Deutsch**
 
 Die drei JSON-Rezepte unten lassen sich in der Windows-App öffnen. Die aktuelle Planung findest du in der [Roadmap](../ROADMAP.md). Die anschließenden Vorschläge stammen aus der Recherche vom 5. Dezember 2026 (Commit `2938475`). Die Messwerte beziehen sich auf diesen Stand.
 

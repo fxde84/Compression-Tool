@@ -1,6 +1,6 @@
 # Handbuch für FX Compress & Convert
 
-**Deutsch** · [English](en/handbook.md)
+[English](en/handbook.md) · **Deutsch**
 
 Die Windows-App führt dich von der Dateiauswahl über die Einstellungen bis zur Exportvorschau. Hier findest du die einzelnen Arbeitsschritte sowie die Anleitungen für die Kommandozeile, den Build und die lokalen Tests.
 
@@ -8,7 +8,9 @@ Die Windows-App führt dich von der Dateiauswahl über die Einstellungen bis zur
 - [Eine OBS-Aufnahme exportieren](#eine-obs-aufnahme-als-mp4-oder-webm-exportieren) · [Mehrere Aufnahmen exportieren](#mehrere-obs-aufnahmen-auf-einmal-exportieren) · [Audio umwandeln](#audiodateien-umwandeln-oder-verkleinern)
 - [Windows-App bauen](#windows-app-bauen-und-prüfen) · [Kommandozeile verwenden](#cli-bauen-und-verwenden) · [Lokal testen](#lokal-testen)
 
-[Zur Projektübersicht](../README.md)
+[Zur Projektübersicht](../README.de.md) · [Screenshots](screenshots/README.de.md)
+
+Dieses Handbuch folgt dem Entwicklungsstand. Die Anleitungen für die installierte Version sind in den jeweiligen [Versionshinweisen](https://github.com/fxde84/FX-Compress-and-Convert/releases) verlinkt.
 
 ## Windows-Oberfläche starten
 
@@ -34,6 +36,8 @@ Beim ersten Start folgt die App der Anzeigesprache des Systems. Bei Deutsch, ein
 Unter **Sprache / Language** kannst du **System**, **Deutsch** oder **English** wählen. Die Oberfläche wechselt sofort. Deine Dateien, Einstellungen und laufenden Exporte bleiben erhalten. Die App merkt sich deine Wahl für den nächsten Start.
 
 ### Metadaten bearbeiten
+
+[Metadatenansicht](screenshots/development/metadata-de.png)
 
 Öffne **Metadaten** oben im Fenster. Links siehst du die bereits geladenen Quellen aus **Bilder**, **Video** und **Audio**. Du kannst auch in der mittleren Spalte eines Medienbereichs auf **Metadaten bearbeiten** klicken. Dann ist dieser Bereich vorausgewählt. Mit **Alle** kehrst du zur gemeinsamen Liste zurück. Auch im Rezept abgewählte Dateien bleiben sichtbar. Bei gleichnamigen Dateien hilft der Pfad, bei ZIP-Dateien zusätzlich der Eintrag im Archiv.
 
@@ -107,6 +111,8 @@ Wähle eine Rezeptvariante, um zum Beispiel alle Icons mit 64 Pixeln Breite aus 
 
 Klicke auf ein Bild, um es genauer anzusehen. Bei unterstützten Paaren öffnet sich der Vergleich mit dem Original. [Prüfung mit Ordner und ZIP](../tests/integration/desktop_proof.py)
 
+[Prüfbogen ansehen](screenshots/development/proof-sheet-de.png)
+
 ### Eigene Ausgabegrößen im Rezepteditor
 
 Unter **Bedingungen für das Quellbild** kannst du für jede Variante festlegen, für welche Originale sie gilt. Wähle zum Beispiel JPEG und eine Mindestbreite von 1.600 Pixeln für ein Webfoto. Für Icons kannst du PNG und WebP zulassen und tatsächlich transparente Pixel verlangen. Ohne Bedingungen gilt die Variante für alle ausgewählten Quellen. In der Exportvorschau siehst du auch die entfallenen Varianten mit dem Grund. [Beispielrezept für Fotos, transparente Icons und Originalkopien](../examples/fotos-und-transparente-icons.json)
@@ -130,6 +136,8 @@ Für eine unveränderte Masterdatei in der Lieferung wähle in einer Variante **
 Wenn du mit einer anderen Vorlage weiterarbeitest, bleibt die vorherige ungespeicherte Fassung während der Sitzung unter **Weitere ungespeicherte Entwürfe** erreichbar. Für spätere Sitzungen verwende **Speichern unter …**. **Neuer Auftrag** leert die Bildauswahl.
 
 ### Fotos drehen und zuschneiden
+
+[Rezepteditor ansehen](screenshots/development/rotate-and-crop-de.png)
 
 Öffne im Reiter **Bilder** eine Ausgabevariante im Rezepteditor. Unter **Weitere Variantenoptionen → Drehen und Zuschneiden** wählst du eine Drehung im Uhrzeigersinn oder aktivierst **Ausschnitt festlegen**. Gib den Abstand von links und oben sowie Breite und Höhe in Pixeln ein. Links oben ist die Position (0, 0).
 
@@ -178,6 +186,8 @@ Unterstützt werden JPEG, statisches PNG und statisches WebP. Die Einstellung l�
 ### Eine Bildlieferung prüfen und reparieren
 
 Öffne in der mittleren Spalte des Reiters **Bilder** den Abschnitt **Lieferprüfung**. Aktiviere vor dem ersten Export **Prüfliste beim Export speichern**. Die App legt im Zielordner die Datei `bildlieferung.json` an. Für eine spätere Prüfung dieselben Quellen und denselben Zielordner mit dem gewünschten Rezept wählen. **Lieferung prüfen** zeigt pro Datei den Zustand und die geplante Aktion. Erst **Dateien neu erzeugen** startet die angezeigte Reparatur. [Status, CLI und MCP](lieferpruefung.md)
+
+[Lieferprüfung ansehen](screenshots/development/delivery-check-de.png)
 
 ### Nach dem Export
 
@@ -296,7 +306,7 @@ Mit `--metadata-only` prüft der Windows-Test gemeinsame Quellen, ZIP-Einträge,
 
 Mit `--proof-only` prüft derselbe Aufruf den Stapel-Prüfbogen, mit `--conditions-only` die Rezeptbedingungen. `--psd-only` prüft PSD-Import und Bildvergleich. `--obs-video-only` prüft Einzel- und Stapelexport mit beiden Formaten, Tonspurwahl, Dateilimits und Größenvergleich. `--media-tabs-only` prüft mit FFmpeg und FFprobe, dass der Wechsel zwischen Bilder, Video und Audio alle drei vorbereiteten Aufträge ausführbar hält.
 
-`--workspace-only` prüft die drei Spalten in einem normalen, kleinen und maximierten Windows-Fenster. Mit `--screenshot arbeitsflaeche.png` speichert der Test die Ansicht für Video sowie je eine Aufnahme der Reiter Bilder und Audio.
+`--workspace-only` prüft die drei Spalten in einem normalen, kleinen und maximierten Windows-Fenster. Mit `--screenshot arbeitsflaeche.png` speichert der Test die Ansicht für Video sowie je eine Aufnahme der Reiter Bilder, Audio und Metadaten.
 
 `--preview-loading-only` prüft die Ladeanzeige bei laufender Vorschau, Abschluss, Fehler und Abbruch sowie mit reduzierter Bewegung.
 

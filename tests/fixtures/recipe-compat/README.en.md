@@ -1,6 +1,6 @@
 # Reference names for saved recipes
 
-[Deutsch](README.md) · **English**
+**English** · [Deutsch](README.md)
 
 `referenz.json` records the output paths that earlier Windows builds displayed and wrote for each fixture. The compatibility test compares against these saved results offline.
 

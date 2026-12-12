@@ -1,6 +1,6 @@
 # Roadmap für FX Compress & Convert
 
-**Deutsch** · [English](docs/en/roadmap.md) · [Zurück zur Startseite](README.md) · [Veröffentlichte Versionen](https://github.com/fxde84/FX-Compress-and-Convert/releases)
+[English](docs/en/roadmap.md) · **Deutsch** · [Zurück zur Startseite](README.de.md) · [Veröffentlichte Versionen](https://github.com/fxde84/FX-Compress-and-Convert/releases)
 
 Wie klein kann eine Datei werden, ohne dass feine Bildränder, gut lesbare Schrift oder die gewünschte Tonspur verloren gehen? Die nächsten Verbesserungen sollen dir diese Entscheidung direkt beim Export erleichtern.
 

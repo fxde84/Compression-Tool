@@ -1,8 +1,8 @@
 # Funktionskatalog
 
-**Deutsch** · [English](en/technical-notes.md#feature-catalog)
+[English](en/technical-notes.md#feature-catalog) · **Deutsch**
 
-Dieser Katalog beschreibt die Funktionen und Referenztests für FX Compress & Convert 0.1.0. Die Tabellen zur ursprünglichen Planung sind als solche gekennzeichnet. Die Schritt-für-Schritt-Anleitungen stehen im [Windows-Handbuch](handbuch.md).
+Dieser Katalog beschreibt die Funktionen und Referenztests für den Entwicklungsstand von FX Compress & Convert. Die veröffentlichten Funktionen findest du in den [Versionshinweisen](https://github.com/fxde84/FX-Compress-and-Convert/releases). Die Tabellen zur ursprünglichen Planung sind als solche gekennzeichnet. Die Schritt-für-Schritt-Anleitungen stehen im [Windows-Handbuch](handbuch.md).
 
 ## Medienübergreifende Metadatenbearbeitung
 

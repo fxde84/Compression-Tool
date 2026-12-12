@@ -1,6 +1,6 @@
 # Bildlieferung prüfen und reparieren
 
-**Deutsch** · [English](en/delivery.md)
+[English](en/delivery.md) · **Deutsch**
 
 Mit einer Prüfliste kannst du einen früheren Bildexport erneut prüfen. Du siehst, welche Dateien fehlen, welche sich verändert haben und welche noch zum aktuellen Rezept passen. Eine Reparatur erzeugt nur die betroffenen Varianten neu.
 
