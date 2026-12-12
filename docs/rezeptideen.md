@@ -2,7 +2,7 @@
 
 **Deutsch** · [English](en/technical-notes.md#example-recipes)
 
-Die drei JSON-Rezepte unten lassen sich in der Windows-App öffnen. Die anschließenden Vorschläge stammen aus der Recherche vom 5. Dezember 2026 (Commit `2938475`). Die Messwerte beziehen sich auf diesen Stand.
+Die drei JSON-Rezepte unten lassen sich in der Windows-App öffnen. Die aktuelle Planung findest du in der [Roadmap](../ROADMAP.md). Die anschließenden Vorschläge stammen aus der Recherche vom 5. Dezember 2026 (Commit `2938475`). Die Messwerte beziehen sich auf diesen Stand.
 
 **In Version 0.1.0 verfügbar:** bytegleiche Originalkopien, eigene Dateinamen und Bedingungen je Variante, Dateigrößenlimits für JPEG und verlustbehaftetes WebP, Bildvorschau, Prüfbogen und gemeinsamer Zuschnitt für Icon-Serien. [Bedienung](handbuch.md#eigene-ausgabegrößen-im-rezepteditor) · [Beispiel für ein Größenlimit](../examples/shopfoto-500kb.json) · [Bedingungen](cli.md#bedingungen-pro-rezeptvariante)
 

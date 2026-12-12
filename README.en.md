@@ -4,7 +4,7 @@
 
 Compress and convert images, audio, and video files locally on Windows. Export Photoshop graphics as WebP, convert a voice recording to lossless FLAC, or prepare an OBS recording with your preferred audio track and a 25 MB upload limit.
 
-**[Download for Windows](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest)** · [Windows guide](docs/en/handbook.md) · [English documentation](docs/en/README.md)
+**[Download for Windows](https://github.com/fxde84/FX-Compress-and-Convert/releases/latest)** · [Windows guide](docs/en/handbook.md) · [English documentation](docs/en/README.md) · **[Roadmap](docs/en/roadmap.md)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/vergleich-dunkel.png">
@@ -36,7 +36,7 @@ Open **Language** to switch between **System**, **Deutsch**, and **English**. Op
 
 - [Windows guide](docs/en/handbook.md) – create recipes, compare previews, and run batch exports.
 - [Windows and Linux command line](docs/en/cli.md) – run jobs in scripts and read reports.
-- [Local MCP server](docs/en/mcp.md) – use the same features from an AI client with access to folders you approve.
+- [Local MCP server](docs/en/mcp.md) – automate media processing with access to the folders you choose.
 - [Build and test](docs/en/handbook.md#build-and-test) – build the app and run the relevant checks locally.
 
 ## License

@@ -62,12 +62,10 @@ A reproducible Windows STDIO test used 1,352 sources and 5,408 outputs. With the
 
 The shared image, audio, and video engine is Rust. The Windows application wraps it with Tauri and WebView2. The CLI and MCP server use the same Rust engine, with FFmpeg and FFprobe for audio and video. Native codec dependencies handle the image formats. See the architecture notes for the codec paths, verification strategy, and directory layout. [Architecture decision](../technikempfehlung.md) · [Build guide](handbook.md#build-and-test)
 
-## OBS and PSD development handover
+## OBS and PSD test coverage
 
-The first video probes covered MKV and fragmented MP4, H.264/AAC and VP9/Opus export, and track selection verified by decoded frequencies. The Photoshop probes exercised a merged RGBA8 composite, a channel beyond the required components, a placeholder, and an absent merged data section. Later Windows acceptance used a real finalized OBS Hybrid MP4 and verifiable PSD composite references. The current CLI and app provide the integrated workflows. [Handover and acceptance evidence](../uebergabe-video-und-psd.md) · [Windows guide](handbook.md)
+The video tests cover OBS recordings, track selection and MP4 and WebM export. The Photoshop tests compare the saved composite with a reference image and check how the importer handles missing image data. [Test files and verification](../../tests/fixtures/README.en.md) · [Windows guide](handbook.md)
 
-## Project scope and contributions
+## Project scope
 
-FX Compress & Convert is a standalone local media converter. Windows is the desktop target, while the CLI and MCP server also support Linux. Lossless image optimization is the default. Presets, batch plans, reporting, and validation are shared by the entry points. The icon catalog is an optional workflow example. The original brief includes comparisons with Caesium, PNGGauntlet, and XnConvert and details the checks for each workstream. [Original project brief](../../uebergabe-bildkompression.md)
-
-Check active worktrees and the shared Git state before modifying the project. Integrate changes to `main` through a pull request. Run the relevant local tests and start the full Windows/Linux workflow manually when needed. [Project instructions](../../AGENTS.md)
+FX Compress & Convert processes media locally. The Windows app, CLI and MCP server share the same engine for presets, batch planning, reporting and validation. The CLI and MCP server also support Linux. See the [roadmap](roadmap.md) for planned improvements.

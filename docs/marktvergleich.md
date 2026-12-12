@@ -8,7 +8,7 @@ Die Messungen und der Wettbewerbsvergleich stammen vom 4. Dezember 2026 (Commit 
 
 Die [ergänzende Recherche zu Rezepten und Einstellungen](rezeptideen.md) enthält drei mit Ordner und ZIP geprüfte Beispielrezepte sowie einen JPEG-Versuch mit zwei unterschiedlichen Farbauflösungen.
 
-Am 4. Dezember hatte ein verbindliches Größenlimit pro Ausgabe die höchste Priorität. Ein typischer Auftrag lautete: „Dieses Shopfoto soll bei 1.600 Pixeln unter 500 kB bleiben.“ Damals ließ sich die Größe schätzen, der passende Qualitätswert musste aber von Hand gewählt werden. Als weitere Schritte waren ein visueller Probeexport und eine motivabhängige PNG-Optimierung vorgesehen. [Entwicklungsauftrag](../uebergabe-bildkompression.md) · [Bedienung der veröffentlichten App](handbuch.md#windows-oberfläche-starten)
+Ein typischer Anwendungsfall war ein Shopfoto mit 1.600 Pixeln und einer Dateigröße unter 500 kB. Damals ließ sich die Größe schätzen, der passende Qualitätswert musste aber von Hand gewählt werden. Als weitere Schritte waren ein visueller Probeexport und eine motivabhängige PNG-Optimierung vorgesehen. [Roadmap](../ROADMAP.md) · [Bedienung der veröffentlichten App](handbuch.md#windows-oberfläche-starten)
 
 ## Funktionsstand am 4. Dezember 2026
 
@@ -80,7 +80,7 @@ PyPNG dekodierte Ein- und Ausgaben unabhängig und verglich die auf 16 Bit normi
 
 Bei der PNG-Suche sind zwei Wünsche auseinanderzuhalten. Für reproduzierbare Kataloglieferungen kann das Rezept Anzahl und Reihenfolge der Versuche festlegen. Für einen einmaligen Webexport darf ein optionales Zeitlimit die Suche früher beenden. Im zweiten Fall können zwei Rechner auf unterschiedliche Dateibytes kommen. Der Bericht sollte den tatsächlich gewählten Kandidaten festhalten.
 
-**Weitere Vorschläge vom 4. Dezember.** Für die Veröffentlichung waren ein Windows-Installer mit dauerhaftem Programmpfad, ein zweiter Testrechner mit weniger RAM und eine geprüfte Linux-Oberfläche empfohlen. Das Windows-Setup gehört inzwischen zu Version 0.1.0. Eine Erkennung abgebrochener Sitzungen und ein vor der Weitergabe einsehbarer Fehlerbericht waren als Ergänzung zu den lokalen JSONL-Protokollen gedacht. Vor Arbeiten zur GPU-Beschleunigung sollte gemessen werden, wie viel Zeit Dekodieren, Skalieren, Kodieren und Prüfen jeweils benötigen. [Projektauftrag](../uebergabe-bildkompression.md) · [Sitzungsprotokoll](handbuch.md#sitzungsprotokoll) · [Durchsatz und gemessener Speicherbedarf](leistung-stapel.md)
+**Weitere Vorschläge vom 4. Dezember.** Für die Veröffentlichung waren ein Windows-Installer mit dauerhaftem Programmpfad, ein zweiter Testrechner mit weniger RAM und eine geprüfte Linux-Oberfläche empfohlen. Das Windows-Setup gehört inzwischen zu Version 0.1.0. Eine Erkennung abgebrochener Sitzungen und ein vor der Weitergabe einsehbarer Fehlerbericht waren als Ergänzung zu den lokalen JSONL-Protokollen gedacht. Vor Arbeiten zur GPU-Beschleunigung sollte gemessen werden, wie viel Zeit Dekodieren, Skalieren, Kodieren und Prüfen jeweils benötigen. [Roadmap](../ROADMAP.md) · [Sitzungsprotokoll](handbuch.md#sitzungsprotokoll) · [Durchsatz und gemessener Speicherbedarf](leistung-stapel.md)
 
 ## Wie wir Fortschritt belegen
 

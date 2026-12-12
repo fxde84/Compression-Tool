@@ -10,23 +10,21 @@ Beginne mit der [Einrichtung](#einmalige-einrichtung). Einen Beispielauftrag fü
 
 1. Besorge die Kommandozeilenprogramme für dein Betriebssystem. Die Windows-Downloads im Release 0.1.0 enthalten die Desktop-App. Die CLI und der MCP-Server liegen im Artefakt `compression-tool-Windows-x64` bzw. `compression-tool-Linux-x64` eines erfolgreichen manuellen Builds. Entpacke das Artefakt. Unter Windows heißen die Programme `compression-mcp.exe` und `compression-tool.exe`. Unter Linux führe im entpackten Ordner `chmod +x compression-mcp compression-tool` aus. Du kannst beide Programme auch lokal mit `cargo build --release --locked -p compression-mcp -p compression-tool` bauen. Sie liegen dann unter `target/release`. [Bauanleitung](https://github.com/fxde84/FX-Compress-and-Convert/blob/v0.1.0/docs/handbuch.md#cli-bauen-und-verwenden)
 2. Lege zwei Testordner an, etwa `D:/Icon-MCP-Test/Quelle` und `D:/Icon-MCP-Test/Lieferungen`. Für den optionalen Katalogtest kopierst du vier eigene 512 × 512 Pixel große RGBA-PNGs nach `Quelle/Master`, je zwei Farbvarianten von zwei Motiven. Behalte Kategorien und Dateinamen bei, etwa `Quelle/Master/livestreaming/mikrofon__lavendel.png`.
-3. Für Codex den folgenden Eintrag in die projektbezogene `.codex/config.toml` deines **vertrauenswürdigen** Projekts aufnehmen. Die drei Pfade an die tatsächlichen Ordner anpassen. Eine vorhandene Konfiguration um den Abschnitt ergänzen. Unter Linux dieselben Argumente mit absoluten Linux-Pfaden und ohne `.exe` verwenden. [Codex-MCP-Konfiguration](https://developers.openai.com/codex/mcp/) · [Projektbezogene Einstellungen](https://developers.openai.com/codex/config-basic/)
+3. Richte im MCP-Client einen lokalen STDIO-Server ein. Gib den Programmpfad und die Startargumente wie im folgenden Beispiel an. Passe die drei Pfade an deine Ordner an. Falls dein Client eine Argumentliste anbietet, trage Optionen und Pfade einzeln ein. Unter Linux verwendest du absolute Pfade und den Programmnamen `compression-mcp` ohne `.exe`.
 
-```toml
-[mcp_servers.bildkompression]
-command = 'D:/Werkzeuge/FX-Compress-Convert/compression-mcp.exe'
-args = ['--source-root', 'D:/Icon-MCP-Test/Quelle', '--output-root', 'D:/Icon-MCP-Test/Lieferungen']
+```text
+D:/Werkzeuge/FX-Compress-Convert/compression-mcp.exe --source-root D:/Icon-MCP-Test/Quelle --output-root D:/Icon-MCP-Test/Lieferungen
 ```
 
-In einer neuen Sitzung im konfigurierten Projekt `get_capabilities` des Servers **bildkompression** aufrufen. Die Antwort zeigt die aktiven Freigaben. Gib Mediendateien relativ zum freigegebenen Quellordner an, die gewünschten Zielpfade relativ zum freigegebenen Ausgabeordner. Quell- und Zielordner müssen beim Start existieren. Unterverzeichnisse für die geplanten Ausgaben erzeugt der Export. Normale lokale Testordner verwenden und während eines Laufs dort keine Verzeichnisse durch Links oder Junctions ersetzen.
+Rufe in einer neuen Sitzung `get_capabilities` auf. Die Antwort zeigt die aktiven Freigaben. Gib Mediendateien relativ zum freigegebenen Quellordner an, die gewünschten Zielpfade relativ zum freigegebenen Ausgabeordner. Quell- und Zielordner müssen beim Start existieren. Unterverzeichnisse für die geplanten Ausgaben erzeugt der Export. Normale lokale Testordner verwenden und während eines Laufs dort keine Verzeichnisse durch Links oder Junctions ersetzen.
 
 ### Windows-Freigaben nach einem Pfadwechsel prüfen
 
-1. Im betreffenden Katalogprojekt die absoluten Pfade für die EXE, `--source-root` und `--output-root` prüfen. Nach einer Änderung in den MCP-Einstellungen den Server speichern und **Neu starten**. Bei einer per Hand bearbeiteten Projektkonfiguration einen frischen Client im vertrauenswürdigen Projekt öffnen. Mit `get_capabilities` die tatsächlich laufenden Werte von `source_root` und `output_root` mit der Konfiguration vergleichen. [MCP-Einrichtung in Codex](https://developers.openai.com/codex/mcp/)
+1. Prüfe den Programmpfad sowie die Werte für `--source-root` und `--output-root`. Starte den Server nach einer Änderung neu und vergleiche die Angaben in `get_capabilities` mit der Konfiguration.
 2. Zum Lesetest `check_images` für eine bekannte Datei mit `{"root":"source","files":["Master/Probe.png"]}` aufrufen. Die gemeldete SHA-256 lässt sich in PowerShell mit `Get-FileHash -LiteralPath 'D:/Icon-MCP-Test/Quelle/Master/Probe.png'` vergleichen.
 3. Für einen Schreibtest einen eigenen temporären Lieferordner freigeben. Eine Bildkopie mit `plan_job` für einen neuen Unterordner planen, `run_job` ausführen und nach Abschluss `get_report` abrufen. Eine verifizierte Ausgabe und die passende Prüfsumme über `check_images` mit `root: "output"` bestätigen den Schreib- und Lesezugriff an diesem Ziel. Ein erfolgreicher Plan allein prüft die Schreibrechte noch nicht.
 
-Scheitert bereits die Verbindung, enthält die Standardfehlerausgabe des Servers das betroffene Argument, den Ordnerpfad und die Ursache. Bei **„Vollständigen Ordnerpfad auflösen … Zugriff verweigert (os error 5)“** konnte der MCP-Prozess die Freigabe nicht kanonisch auflösen. Das kann in einer Windows-Sandbox auch dann passieren, wenn dieselbe Bilddatei über ihren bekannten Pfad lesbar ist. Für diesen Ordner den erlaubten Dateizugriff des Clients und die Windows-Ordnerrechte prüfen. Die Quelle benötigt Lesezugriff, der Zielordner benötigt für den Export zusätzlich Rechte zum Anlegen von Unterordnern und Dateien. Tritt die Zugriffsverweigerung erst beim Export auf, stehen Zielpfad und Dateifehler in der betroffenen Ausgabe von `get_report`. [Windows-Sandbox](https://developers.openai.com/codex/windows/)
+Scheitert bereits die Verbindung, enthält die Standardfehlerausgabe des Servers das betroffene Argument, den Ordnerpfad und die Ursache. Bei **„Vollständigen Ordnerpfad auflösen … Zugriff verweigert (os error 5)“** konnte der MCP-Prozess die Freigabe nicht kanonisch auflösen. Das kann in einer Windows-Sandbox auch dann passieren, wenn dieselbe Bilddatei über ihren bekannten Pfad lesbar ist. Für diesen Ordner den erlaubten Dateizugriff des Clients und die Windows-Ordnerrechte prüfen. Die Quelle benötigt Lesezugriff, der Zielordner benötigt für den Export zusätzlich Rechte zum Anlegen von Unterordnern und Dateien. Tritt die Zugriffsverweigerung erst beim Export auf, stehen Zielpfad und Dateifehler in der betroffenen Ausgabe von `get_report`.
 
 ## Audiodateien exportieren
 
@@ -62,9 +60,9 @@ Prüfe in `plan.items` alle Ziele und mögliche Zeilenfehler. Starte den Stapel 
 
 ## Erster Katalogtest mit vier Mastern
 
-Dem Katalog-Chat das [Vier-Größen-Rezept](../examples/icon-katalog.json) als JSON-Inhalt oder Datei mitgeben. Der Client übergibt den **Inhalt des Rezepts** im Feld `recipe`. Das folgende Beispiel ist ein Startauftrag für den Chat.
-
-> Nutze den lokalen MCP-Server bildkompression. Prüfe meine vier Testmaster unter Master mit check_images auf 512 × 512 Pixel und RGBA. Plane mit dem beigefügten Vier-Größen-Rezept, input „Master“ und output „Erstlauf/Teststil“. Zeige mir die 16 Zielpfade, bevor du exportierst. Nach meiner Freigabe führe den Plan aus und prüfe Bericht, tatsächliche Maße, Transparenz und die Pixelprüfsummen der 512er.
+1. Prüfe mit `check_images`, ob die vier PNG-Dateien unter `Master` jeweils 512 × 512 Pixel und RGBA haben.
+2. Übergib den Inhalt des [Vier-Größen-Rezepts](../examples/icon-katalog.json) im Feld `recipe` an `plan_job`. Verwende `Master` als `input` und `Erstlauf/Teststil` als `output`.
+3. Prüfe die 16 Zielpfade. Starte den Export mit `run_job` und der erhaltenen `plan_id`. Rufe nach Abschluss den Bericht mit `get_report` ab und prüfe Maße, Transparenz und Pixelprüfsummen der Ausgaben.
 
 Das Rezept erzeugt je Master `PNG-512`, `PNG-256`, `PNG-128` und `PNG-64` und übernimmt die darunterliegenden Kategorieordner. Die drei kleineren Bilder entstehen jeweils direkt aus dem 512er-Master. Für die 512er-Originalgröße vergleicht man Breite, Höhe und `rgba16_sha256` zwischen Quelle und Lieferung. Der Dateihash `sha256` darf sich bei der verlustfreien Optimierung ändern. Wenn der Auftrag bytegleiche Master vorschreibt, verwende das [Rezept mit bytegleicher Masterkopie](../examples/icon-katalog-original-und-kleingroessen.json). `get_capabilities` führt dafür `copy_original` unter `core.operations`. Der Bericht bestätigt den Dateihash jeder erfolgreich erstellten Kopie unter `output_sha256` und den zugehörigen Quellhash unter `plan.source_sha256`.
 
@@ -72,7 +70,7 @@ Das Rezept erzeugt je Master `PNG-512`, `PNG-256`, `PNG-128` und `PNG-64` und ü
 
 1. Einen separaten Testbestand aus **15** geprüften Dateien vorbereiten und ihre relativen Pfade und SHA-256-Werte festhalten. Genau eine 128er-Datei eines Motivs und einer Farbe auslassen.
 2. Das [128er-Rezept](../examples/icon-katalog-128.json) mit genau einem Eintrag in `files` planen, beispielsweise `["Master/livestreaming/mikrofon__lavendel.png"]`. Als `output` einen neuen Lieferordner wie `Nachtrag/Teststil/PNG-128/livestreaming` verwenden. Bei Einzeldateiauswahl gibt dieses Ziel die Kategorie vor. Der Plan muss genau einen Zielpfad ausweisen.
-3. Nach dem Export die Lieferdatei mit `check_images` und `root: "output"` prüfen. Der Katalog-Prüfer ordnet die Lieferung über Motiv-ID, Farbe und Größe zu. Beim anschließenden Kopieren in den **Testbestand** muss die neue Datei denselben Dateihash wie die Lieferung haben. Die 15 vorhandenen Pfade und Dateihashes müssen weiter übereinstimmen.
+3. Nach dem Export die Lieferdatei mit `check_images` und `root: "output"` prüfen. Ordne die Ausgabe anhand von Motiv, Farbe und Größe zu. Beim anschließenden Kopieren in den **Testbestand** muss die neue Datei denselben Dateihash wie die Lieferung haben. Die 15 vorhandenen Pfade und Dateihashes müssen weiter übereinstimmen.
 
 ## Werkzeuge und Rückgaben
 
@@ -130,14 +128,14 @@ Bei jedem neuen Stapel zeigt `plan.performance` das wirksame Threadlimit, das RA
 
 ## Prüfung ohne Katalogdaten
 
-Im Quellrepository verwenden die Integrationstests Python mit Pillow und PyPNG. Sie erzeugen eigene Testmotive und vergleichen die Ergebnisse von MCP und CLI. Für den optionalen echten Katalog-Prüfer kann `--catalog-checker` mit dem Pfad zu `04_dokumentation/werkzeuge/icon_alpha_rueckimport.py` ergänzt werden. Alle Prüfdaten dafür liegen im temporären Verzeichnis des Tests.
+Im Quellrepository verwenden die Integrationstests Python mit Pillow und PyPNG. Sie erzeugen eigene Testmotive und vergleichen die Ergebnisse von MCP und CLI. Alle Prüfdaten dafür liegen im temporären Verzeichnis des Tests.
 
 ```powershell
 python tests/integration/icon_mcp.py target/release/compression-tool.exe target/release/compression-mcp.exe
 python tests/integration/mcp_jobs.py target/release/compression-mcp.exe
 ```
 
-Der offizielle MCP Inspector lässt sich mit `npx --yes @modelcontextprotocol/inspector@2.17.0` starten. Getestet mit Node.js 24.22.1. Im Browser **STDIO** wählen. Als **Command** den absoluten Programmpfad und als **Args** die beiden Ordnerargumente wie in der Codex-Konfiguration eintragen. Unter **Tools** die Werkzeugliste laden und `get_capabilities` aufrufen. Zum Test einer einzelnen Datei in `plan_job` die folgenden Argumente verwenden und den Bildnamen an die Testquelle anpassen. [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector)
+Der offizielle MCP Inspector lässt sich mit `npx --yes @modelcontextprotocol/inspector@2.17.0` starten. Getestet mit Node.js 24.22.1. Im Browser **STDIO** wählen. Als **Command** den absoluten Programmpfad und als **Args** die beiden Ordnerargumente wie im [Einrichtungsbeispiel](#einmalige-einrichtung) eintragen. Unter **Tools** die Werkzeugliste laden und `get_capabilities` aufrufen. Zum Test einer einzelnen Datei in `plan_job` die folgenden Argumente verwenden und den Bildnamen an die Testquelle anpassen. [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector)
 
 ```json
 {

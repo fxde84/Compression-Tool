@@ -59,7 +59,7 @@ Der mittlere RGB-Abstand sank um 41 %. Alle finalen Lanczos-64er hatten gegenüb
 
 ## Windows-Freigaben
 
-Ein frischer Codex-Prozess im vertrauenswürdigen Katalogprojekt hat die für den Katalog gespeicherte Konfiguration geladen. `get_capabilities` meldete die erwarteten Quell- und Zielwurzeln. `check_images` las einen echten 512er-Master mit unabhängig bestätigter Datei-SHA-256. Der Produktionszielordner war leer und lesbar. Den Schreibtest führten zwei neu gestartete Clients jeweils mit eigenen temporären Quell- und Zielordnern durch, einschließlich Exportbericht und erneutem Einlesen der Ausgabe.
+Ein neu gestarteter MCP-Client lud die gespeicherte Konfiguration. `get_capabilities` meldete die erwarteten Quell- und Zielwurzeln. `check_images` las einen echten 512er-Master mit unabhängig bestätigter Datei-SHA-256. Der Produktionszielordner war leer und lesbar. Den Schreibtest führten zwei neu gestartete Clients jeweils mit eigenen temporären Quell- und Zielordnern durch, einschließlich Exportbericht und erneutem Einlesen der Ausgabe.
 
 Im separat eingeschränkten Windows-Prozess ließ sich für beide Produktionswurzeln das Auflösen des vollständigen Verzeichnispfads mit Fehler 5 reproduzieren. Die Startmeldung nennt das betroffene Argument, den absoluten Ordner, den fehlgeschlagenen Vorgang und die Windows-Ursache. Fehlt bei lesbarem Ziel allein das Schreibrecht, erreicht der Prozess die Vorschau. Der Exportbericht zeigt dann den betroffenen Ausgabepfad und den Fehler. [Prüfschritte unter Windows](mcp.md#windows-freigaben-nach-einem-pfadwechsel-prüfen)
 

@@ -68,7 +68,7 @@ Für die SHA-256 des Ausgabesatzes alle relativen POSIX-Dateipfade lexikografisc
 Benötigt werden die Release-CLI, CPython ab 3.11 und für die Vorbereitung der Kamerafotos Pillow 13.0.0 und pillow-heif 1.9.0. Die Katalogquellen liegen lokal. Die beiden HEIC-Dateien sind im verlinkten Herkunftsnachweis mit ihrer Revision angegeben. Für jede Wiederholung einen neuen Laufordner verwenden und die beiden Aufrufe nacheinander ausführen.
 
 ```powershell
-python tests/benchmarks/prepare_icon_batch.py "D:\Icon Katalog" target/vergleich/icons
+python tests/benchmarks/prepare_icon_batch.py "D:\Beispiele\Icon-Sammlung" target/vergleich/icons
 python tests/benchmarks/prepare_photo_batch.py IMG_5195.HEIC iphone_13_pro_max.HEIC target/vergleich/kamera
 $cli = 'target/release/compression-tool.exe'
 python tests/benchmarks/cli_batch.py --cli $cli --recipe examples/icon-katalog-kleingroessen-schnell.json --input target/vergleich/icons --run-dir target/vergleich/lauf-icons --expected-inputs 1000 --outputs-per-input 3
